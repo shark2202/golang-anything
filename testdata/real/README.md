@@ -6,6 +6,7 @@
 | 源语言 | 案例 | 来源 | 规模 | 记录用例 | 结果 |
 | --- | --- | --- | --- | ---: | --- |
 | TypeScript/JavaScript | vercel/ms | https://github.com/vercel/ms commit `4ff48ce`，MIT | 245 行，4 个导出函数 | 207 | **207/207**，gate 通过 |
+| TypeScript/JavaScript | Fuse.js `relevance` | https://github.com/krisk/Fuse commit `edf2fb6`，Apache-2.0 | 适配器 + 3,414 条官方用例 | 3,414 | **3,414/3,414**，gate 通过（float 1e-15） |
 | Python | CPython 3.13 `Lib/colorsys.py` | CPython 3.13，PSF-2.0 | 167 行，6 个函数 | 246 | **246/246**，gate 通过 |
 | Java | JDK 21 facade `original/Jdk.java` | rust-anything `demo/real-world/java-jdk-rs`（MIT OR Apache-2.0） | 56 行，11 个方法 | 229 | **229/229**，gate 通过 |
 
@@ -18,8 +19,11 @@
   一元负零；原函数无注解，golang-anything 从函数体推断数值参数。
 - **Jdk.java**：真实 JDK 行为门面；覆盖整数基数转换、溢出、`floorMod`、位反转、
   UTF-8 URL 编码、Base64、Java `Double.toString` 和 `Locale.ROOT` 大写。
+- **Fuse.js `relevance`**：官方 3,414 条用例；覆盖 Bitap 搜索、UTF-16、大小写、
+  变音符号 NFD、field norm、浮点评分和非法 options。Go `math.Pow` 与 Rust `powf`
+  有 1 ULP 差异，以 `1e-15` 相对容差复核。
 
-未放入第一批的官方案例：Fuse.js、json-server、Prettier、ESLint（规模更大，留作下一阶段）。
+未放入的官方案例：json-server、Prettier、ESLint（规模更大，留作下一阶段）。
 
 ## 复现
 

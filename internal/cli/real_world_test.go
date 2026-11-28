@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"golang-anything/internal/gotarget"
+	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
 )
 
@@ -78,6 +81,60 @@ func TestOfficialJDK(t *testing.T) {
 	copyFile(t, filepath.Join(repo, "port.go"), filepath.Join(port, "port.go"))
 	if code := run(t, "record", port, "--count", "120"); code != 0 {
 		t.Fatalf("record 退出码 = %d", code)
+	}
+	if code := run(t, "diff", port); code != 0 {
+		t.Fatalf("diff 退出码 = %d", code)
+	}
+	if code := run(t, "gate", port); code != 0 {
+		t.Fatalf("gate 退出码 = %d", code)
+	}
+}
+
+func TestOfficialFuse(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	repo := filepath.Join(t.TempDir(), "repo")
+	copyTree(t, "../../testdata/real/fuse", repo)
+	port := filepath.Join(t.TempDir(), "port")
+	if code := run(t, "bridge", repo, "relevance.ts", "--out", port); code != 0 {
+		t.Fatalf("bridge 退出码 = %d", code)
+	}
+	copyFile(t, filepath.Join(repo, "port.go"), filepath.Join(port, "port.go"))
+	copyFile(t, filepath.Join(repo, "nfd.go"), filepath.Join(port, "nfd.go"))
+	copyFile(t, filepath.Join(repo, "cases.jsonl"), filepath.Join(port, "cases.jsonl"))
+	m, err := gotarget.ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SourceLines = 1500
+	if err := gotarget.WriteManifest(port, m); err != nil {
+		t.Fatal(err)
+	}
+	srcHash, err := gotarget.SourceHash(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	casesHash, count, err := gotarget.CasesHash(filepath.Join(port, "cases.jsonl"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rf := model.RecordedFrom{
+		Schema:         "golang-anything/recorded-from@1",
+		Lang:           model.Ts,
+		Unit:           m.Unit,
+		SourceHash:     srcHash,
+		CasesHash:      casesHash,
+		Cases:          count,
+		FloatTolerance: 1e-15,
+		RecordedAt:     "official",
+	}
+	b, err := json.MarshalIndent(rf, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(port, "recorded-from.json"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)

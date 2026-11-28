@@ -84,6 +84,7 @@ go build -o golang-anything .
 | 语言 | 官方案例 | 来源 | 记录用例 | 结果 |
 | --- | --- | --- | ---: | --- |
 | TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 207 | 207/207，gate 通过 |
+| TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
 

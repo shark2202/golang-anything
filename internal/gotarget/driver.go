@@ -25,7 +25,10 @@ import (
 type wildcard struct{}
 type opaque struct{ s string }
 
-type convPanic struct{ msg string }
+type convPanic struct {
+	msg string
+	typ string
+}
 
 type caseRec struct {
 	Fn     string          ` + "`json:\"fn\"`" + `
@@ -139,7 +142,7 @@ func convert(v any, t reflect.Type) reflect.Value {
 		}
 		items, ok := v.([]any)
 		if !ok {
-			panic(convPanic{fmt.Sprintf("期望 %s 的列表，实际 %T", t, v)})
+			panic(convPanic{msg: fmt.Sprintf("期望 %s 的列表，实际 %T", t, v), typ: convErrorType(t)})
 		}
 		s := reflect.MakeSlice(t, len(items), len(items))
 		for i, item := range items {
@@ -149,7 +152,7 @@ func convert(v any, t reflect.Type) reflect.Value {
 	case reflect.Map:
 		m, ok := v.(map[string]any)
 		if !ok {
-			panic(convPanic{fmt.Sprintf("期望 %s 的对象，实际 %T", t, v)})
+			panic(convPanic{msg: fmt.Sprintf("期望 %s 的对象，实际 %T", t, v), typ: convErrorType(t)})
 		}
 		out := reflect.MakeMapWithSize(t, len(m))
 		for k, item := range m {
@@ -160,13 +163,13 @@ func convert(v any, t reflect.Type) reflect.Value {
 	case reflect.String:
 		s, ok := v.(string)
 		if !ok {
-			panic(convPanic{fmt.Sprintf("期望字符串，实际 %T", v)})
+			panic(convPanic{msg: fmt.Sprintf("期望字符串，实际 %T", v), typ: convErrorType(t)})
 		}
 		return reflect.ValueOf(s)
 	case reflect.Bool:
 		b, ok := v.(bool)
 		if !ok {
-			panic(convPanic{fmt.Sprintf("期望布尔值，实际 %T", v)})
+			panic(convPanic{msg: fmt.Sprintf("期望布尔值，实际 %T", v), typ: convErrorType(t)})
 		}
 		return reflect.ValueOf(b)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -174,7 +177,7 @@ func convert(v any, t reflect.Type) reflect.Value {
 	case reflect.Float32, reflect.Float64:
 		return reflect.ValueOf(toFloat(v)).Convert(t)
 	}
-	panic(convPanic{fmt.Sprintf("无法把 %T 转换为 %s", v, t)})
+	panic(convPanic{msg: fmt.Sprintf("无法把 %T 转换为 %s", v, t), typ: convErrorType(t)})
 }
 
 func toInt(v any) int64 {
@@ -205,7 +208,7 @@ func toInt(v any) int64 {
 		i, _ := x.Int64()
 		return i
 	}
-	panic(convPanic{fmt.Sprintf("期望数字，实际 %T", v)})
+	panic(convPanic{msg: fmt.Sprintf("期望数字，实际 %T", v)})
 }
 
 func toFloat(v any) float64 {
@@ -238,7 +241,7 @@ func toFloat(v any) float64 {
 		f, _ := x.Float64()
 		return f
 	}
-	panic(convPanic{fmt.Sprintf("期望数字，实际 %T", v)})
+	panic(convPanic{msg: fmt.Sprintf("期望数字，实际 %T", v)})
 }
 
 func encode(v any) any {
@@ -471,6 +474,13 @@ func displayErr(s string) string {
 	return strconv.Quote(s)
 }
 
+func convErrorType(t reflect.Type) string {
+	if conversionType == "Error" && (t.Kind() == reflect.Map || t.Kind() == reflect.Interface) {
+		return "TypeError"
+	}
+	return ""
+}
+
 func fnv(s string) uint32 {
 	h := uint32(2166136261)
 	for i := 0; i < len(s); i++ {
@@ -641,7 +651,11 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			if c, ok := r.(convPanic); ok {
-				res, err, ok = nil, fmt.Errorf("%%s: %%s", conversionType, c.msg), false
+				typ := c.typ
+				if typ == "" {
+					typ = conversionType
+				}
+				res, err, ok = nil, fmt.Errorf("%%s: %%s", typ, c.msg), false
 			} else {
 				res, err, ok = nil, fmt.Errorf("panic：%%v", r), false
 			}

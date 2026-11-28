@@ -269,7 +269,7 @@
 - [x] Python 默认参数展开 [E7][E19]
 - [x] Java 泛型容器转换 [E7][E20]
 - [x] TypeScript/JavaScript 与 Ruby 闭环 [E33][E34]
-- [x] 三个官方案例（vercel/ms、colorsys、Jdk） [E36][E37][E38]
+- [x] 四个官方案例（vercel/ms、Fuse.js、colorsys、Jdk） [E36][E37][E38][E39]
 - [x] Unicode/UTF-16 用例 [E19][E20]
 - [x] map 顺序变通配 [E7]
 - [ ] 覆盖行 [E9][E30]
@@ -347,6 +347,7 @@
 | E36 | R | vercel/ms 207/207；`TestOfficialVercelMS` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/vercel-ms/` | `go test ./internal/cli -run TestOfficialVercelMS` |
 | E37 | R | CPython colorsys 246/246；`TestOfficialColorsys` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/python-colorsys/` | `go test ./internal/cli -run TestOfficialColorsys` |
 | E38 | R | JDK Jdk.java 229/229；`TestOfficialJDK` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/java-jdk/` | `go test ./internal/cli -run TestOfficialJDK` |
+| E39 | R | Fuse.js relevance 3,414/3,414；`TestOfficialFuse` @ `internal/cli/real_world_test.go`；官方 cases/Go 端口在 `testdata/real/fuse/` | `go test ./internal/cli -run TestOfficialFuse` |
 
 ## 6. 如何复现证据
 
@@ -434,6 +435,7 @@ git log --oneline -1
 | 语言 | 官方案例 | 来源 | 记录用例 | 结果 | 证据 |
 | --- | --- | --- | ---: | --- | --- |
 | TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 207 | 207/207，gate 通过 | [E36] |
+| TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） | [E39] |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 | [E37] |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 | [E38] |
 
