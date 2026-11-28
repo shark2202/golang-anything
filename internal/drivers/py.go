@@ -108,5 +108,46 @@ def main():
             out.write(json.dumps(case, ensure_ascii=False, allow_nan=False) + "\n")
 
 
-main()
+def bench():
+    import time
+    source_root, module, cases_in, min_ms = sys.argv[2:6]
+    sys.path.insert(0, source_root)
+    try:
+        mod = importlib.import_module(module)
+    except BaseException as e:
+        sys.stderr.write("import %s failed: %s: %s\n" % (module, type(e).__name__, e))
+        sys.exit(1)
+    groups = {}
+    with open(cases_in, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            call = json.loads(line)
+            groups.setdefault(call["fn"], []).append(dec(call.get("args", [])))
+    min_ns = max(1, int(float(min_ms) * 1000000))
+    for fn, calls in groups.items():
+        func = getattr(mod, fn)
+        for args in calls:
+            try:
+                func(*args)
+            except BaseException:
+                pass
+        n = 0
+        start = time.perf_counter_ns()
+        while n == 0 or time.perf_counter_ns() - start < min_ns:
+            for args in calls:
+                try:
+                    func(*args)
+                except BaseException:
+                    pass
+                n += 1
+        elapsed = time.perf_counter_ns() - start
+        print(json.dumps({"fn": fn, "calls": n, "ns": elapsed}))
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--bench":
+    bench()
+else:
+    main()
 `

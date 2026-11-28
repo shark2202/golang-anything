@@ -41,6 +41,8 @@ func Run(args []string) int {
 		return cmdDiff(args[1:])
 	case "gate":
 		return cmdGate(args[1:])
+	case "bench":
+		return cmdBench(args[1:])
 	case "map":
 		return cmdMap(args[1:])
 	case "doctor":
@@ -76,6 +78,9 @@ func usage() {
 
   gate <port-dir> [--json]
       fmt、vet、build、test、回放、API、unsafe、panic、字面量、测试、录制、体积。
+
+  bench <port-dir> [--min-ms 200] [--json]
+      在原始运行时和 Go 端口进程内计时，报告每条函数的 ns/call 和加速比。
 
   map <repo> [--json]
       列出仓库下的每个端口。
@@ -507,6 +512,53 @@ func cmdGate(args []string) int {
 		return 1
 	}
 	fmt.Println("\ngate 通过")
+	return 0
+}
+
+func cmdBench(args []string) int {
+	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
+	minMs := fs.Int("min-ms", 200, "每条函数至少计时的毫秒数")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	python := fs.String("python", "", "python3 可执行文件")
+	java := fs.String("java", "", "java 可执行文件")
+	node := fs.String("node", "", "node 可执行文件")
+	ruby := fs.String("ruby", "", "ruby 可执行文件")
+	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything bench [port-dir] [--min-ms 200] [--json]")
+	}
+	portDir := fs.Arg(0)
+	if portDir == "" {
+		portDir = "."
+	}
+	res, err := gotarget.Bench(portDir, *minMs, gotarget.BenchOptions{
+		Timeout: 10 * time.Minute, Python: *python, Java: *java, Node: *node, Ruby: *ruby,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	if len(res.Rows) == 0 {
+		fmt.Println("没有可计时的函数")
+		return 0
+	}
+	fmt.Printf("%-24s %14s %12s %10s\n", "函数", "原实现 ns/call", "Go ns/call", "加速比")
+	slow := false
+	for _, row := range res.Rows {
+		if row.Speedup > 0 && row.Speedup < 0.9 {
+			slow = true
+		}
+		fmt.Printf("%-24s %14.1f %12.1f %9.2fx\n", row.Fn, row.OriginalNsPerCall, row.GoNsPerCall, row.Speedup)
+	}
+	if slow {
+		fmt.Println("\n结论：至少一条函数比原实现慢；保留原实现，或考虑 batch。")
+	} else {
+		fmt.Println("\n结论：所有函数都不慢于原实现；可以上线。")
+	}
 	return 0
 }
 

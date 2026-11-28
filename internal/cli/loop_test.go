@@ -216,6 +216,36 @@ func TestPythonLoop(t *testing.T) {
 	}
 }
 
+// 驱动以 .golang-anything 为工作目录运行，相对端口路径曾被再解析一次，
+// 找不到 record_driver.py。
+func TestRelativePortDir(t *testing.T) {
+	root := t.TempDir()
+	copyTree(t, "../../testdata/python", filepath.Join(root, "repo"))
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(wd)
+	if code := run(t, "bridge", "repo", "textkit/slug.py", "--out", "slug"); code != 0 {
+		t.Fatalf("bridge 退出码 = %d", code)
+	}
+	if err := os.WriteFile(filepath.Join("slug", "port.go"), []byte(pythonPort), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "record", "slug"); code != 0 {
+		t.Fatalf("record 退出码 = %d", code)
+	}
+	if _, err := os.Stat(filepath.Join("slug", "cases.jsonl")); err != nil {
+		t.Fatalf("cases.jsonl：%v", err)
+	}
+	if code := run(t, "diff", "slug"); code != 0 {
+		t.Fatalf("diff 退出码 = %d", code)
+	}
+}
+
 func TestPythonStubFails(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repo")
 	copyTree(t, "../../testdata/python", repo)

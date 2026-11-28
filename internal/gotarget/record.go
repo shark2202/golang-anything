@@ -51,6 +51,12 @@ type RecordResult struct {
 // 可见，而不是被静默固定。
 func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 	var res RecordResult
+	// 驱动以 work 为工作目录运行，拼进 work 的路径会再相对 work 解析一次，
+	// 所以这里先把端口目录变成绝对路径。
+	portDir, err := filepath.Abs(portDir)
+	if err != nil {
+		return res, err
+	}
 	m, err := ReadManifest(portDir)
 	if err != nil {
 		return res, err

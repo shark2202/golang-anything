@@ -12,6 +12,10 @@ import java.util.*;
 
 public final class RecordDriver {
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("--bench")) {
+            bench(args[1], args[2], Long.parseLong(args[3]));
+            return;
+        }
         Class<?> cls = Class.forName(args[0]);
         List<String> lines = Files.readAllLines(Paths.get(args[1]), StandardCharsets.UTF_8);
         Path outPath = Paths.get(args[2]).toAbsolutePath();
@@ -45,6 +49,55 @@ public final class RecordDriver {
                 w.write(Json.write(out));
                 w.write("\n");
             }
+        }
+    }
+
+    static void bench(String className, String casesIn, long minMs) throws Exception {
+        Class<?> cls = Class.forName(className);
+        List<String> lines = Files.readAllLines(Paths.get(casesIn), StandardCharsets.UTF_8);
+        Map<String, List<List<Object>>> groups = new LinkedHashMap<String, List<List<Object>>>();
+        for (String line : lines) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> call = (Map<String, Object>) Json.parse(line);
+            String fn = (String) call.get("fn");
+            @SuppressWarnings("unchecked")
+            List<Object> raw = (List<Object>) call.get("args");
+            if (raw == null) raw = new ArrayList<Object>();
+            List<Object> args = new ArrayList<Object>();
+            for (Object a : raw) args.add(decode(a));
+            groups.computeIfAbsent(fn, k -> new ArrayList<List<Object>>()).add(args);
+        }
+        long minNs = Math.max(1, minMs * 1000000L);
+        for (Map.Entry<String, List<List<Object>>> e : groups.entrySet()) {
+            String fn = e.getKey();
+            List<List<Object>> calls = e.getValue();
+            Method m = find(cls, fn, calls.get(0).size());
+            Class<?>[] types = m.getParameterTypes();
+            List<Object[]> prepared = new ArrayList<Object[]>();
+            for (List<Object> args : calls) {
+                Object[] conv = new Object[args.size()];
+                for (int i = 0; i < conv.length; i++) conv[i] = convert(args.get(i), types[i]);
+                prepared.add(conv);
+            }
+            for (Object[] conv : prepared) {
+                try { m.invoke(null, conv); } catch (Throwable t) {}
+            }
+            long n = 0;
+            long start = System.nanoTime();
+            while (n == 0 || System.nanoTime() - start < minNs) {
+                for (Object[] conv : prepared) {
+                    try { m.invoke(null, conv); } catch (Throwable t) {}
+                    n++;
+                }
+            }
+            long ns = System.nanoTime() - start;
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("fn", fn);
+            out.put("calls", n);
+            out.put("ns", ns);
+            System.out.println(Json.write(out));
         }
     }
 

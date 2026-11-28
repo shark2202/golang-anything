@@ -57,7 +57,10 @@ go build -o golang-anything .
 # 4. 实现 ./go/slug/port.go，然后用 Go 端口回放每一条用例
 ./golang-anything diff ./go/slug
 
-# 5. 一次跑完所有检查
+# 5. 计时（可选）
+./golang-anything bench ./go/slug
+
+# 6. 一次跑完所有检查
 ./golang-anything gate ./go/slug
 ```
 
@@ -72,6 +75,7 @@ go build -o golang-anything .
 | 录制 | `record <port-dir>` | 按参数类型生成边界用例，在原始运行时里跑两遍，写 `cases.jsonl`；两次不一致的值变成通配符并列出。 |
 | 移植 | （由 agent 完成） | 实现 `port.go`。 |
 | 回放 | `diff <port-dir>` | 按调用方的方式调用 Go 端口，回放每一条用例，报告用例和第一个差异。 |
+| 计时 | `bench <port-dir>` | 在原始运行时和 Go 端口进程内分别计时，报告每条函数的 ns/call 和加速比；需要先 `record`。 |
 | 门禁 | `gate <port-dir>` | gofmt、vet、build、test、干净回放、原始 API、无 `unsafe`/cgo、原始程序返回错误处无 `panic`、无硬编码录制值、测试未减少、录制未被编辑、体积上限。 |
 
 录制同时保存指纹：原始程序所在目录的文件和 `cases.jsonl` 都取哈希。原始程序变化后，`diff`
@@ -87,6 +91,10 @@ go build -o golang-anything .
 | TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
+
+`bench` 已在 vercel/ms、colorsys、Jdk 和 Ruby fixture 上验证；叶子函数通常比原语言慢，
+这与 rust-anything 对 Go/Java 的结论一致。官方 Fuse 用例未在本地重新录制，因此不参与
+原实现计时。
 
 源码、Go 端口、许可证说明和复现命令见 [testdata/real/README.md](testdata/real/README.md)。
 测试：`go test ./internal/cli -run TestOfficial`。

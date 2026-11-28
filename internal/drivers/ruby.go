@@ -7,7 +7,12 @@ const RubyRecord = `# 由 golang-anything 生成。为 record 运行原始文件
 require 'json'
 require 'base64'
 
-source_root, unit, cases_in, out, receiver = ARGV
+bench_mode = ARGV[0] == '--bench'
+if bench_mode
+  source_root, unit, cases_in, min_ms, receiver = ARGV[1], ARGV[2], ARGV[3], ARGV[4].to_f, ARGV[5]
+else
+  source_root, unit, cases_in, out, receiver = ARGV
+end
 $LOAD_PATH.unshift(source_root)
 require File.expand_path(unit, source_root)
 
@@ -64,6 +69,33 @@ def enc(v)
 end
 
 target = receiver.to_s.empty? ? Object : Object.const_get(receiver)
+if bench_mode
+  groups = Hash.new { |h, k| h[k] = [] }
+  order = []
+  File.readlines(cases_in, chomp: true).each do |line|
+    next if line.strip.empty?
+    call = JSON.parse(line)
+    fn = call['fn']
+    order << fn unless groups.key?(fn)
+    groups[fn] << dec(call['args'] || [])
+  end
+  min_ns = [1, (min_ms * 1_000_000).to_i].max
+  order.each do |fn|
+    calls = groups[fn]
+    calls.each { |args| begin target.send(fn, *args) rescue Exception end }
+    n = 0
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
+    while n == 0 || Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) - start < min_ns
+      calls.each do |args|
+        begin target.send(fn, *args) rescue Exception end
+        n += 1
+      end
+    end
+    ns = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) - start
+    puts JSON.generate({'fn' => fn, 'calls' => n, 'ns' => ns})
+  end
+  exit 0
+end
 File.open(out, 'w') do |f|
   File.readlines(cases_in, chomp: true).each do |line|
     next if line.strip.empty?

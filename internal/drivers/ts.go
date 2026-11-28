@@ -9,7 +9,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
-const [sourceRoot, unit, casesIn, out] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const benchMode = argv[0] === '--bench';
+const sourceRoot = benchMode ? argv[1] : argv[0];
+const unit = benchMode ? argv[2] : argv[1];
+const casesIn = benchMode ? argv[3] : argv[2];
+const out = benchMode ? null : argv[3];
+const minMs = benchMode ? Number(argv[4]) : 0;
 const file = path.resolve(sourceRoot, unit);
 
 function dec(v) {
@@ -74,6 +80,42 @@ function get(name) {
     if (typeof mod.default === 'function' && mod.default.name === name) return mod.default;
   }
   return undefined;
+}
+
+if (benchMode) {
+  const groups = new Map();
+  const order = [];
+  for (const line of fs.readFileSync(casesIn, 'utf8').split('\n')) {
+    const text = line.trim();
+    if (!text) continue;
+    const call = JSON.parse(text);
+    const fn = call.fn;
+    if (!groups.has(fn)) {
+      groups.set(fn, []);
+      order.push(fn);
+    }
+    groups.get(fn).push(dec(call.args || []));
+  }
+  const minNs = Math.max(1, minMs * 1000000);
+  for (const fn of order) {
+    const calls = groups.get(fn);
+    const f = get(fn);
+    if (!f) continue;
+    for (const args of calls) {
+      try { f(...args); } catch (e) {}
+    }
+    let n = 0;
+    const start = process.hrtime.bigint();
+    while (n === 0 || Number(process.hrtime.bigint() - start) < minNs) {
+      for (const args of calls) {
+        try { f(...args); } catch (e) {}
+        n++;
+      }
+    }
+    const ns = Number(process.hrtime.bigint() - start);
+    console.log(JSON.stringify({ fn, calls: n, ns }));
+  }
+  process.exit(0);
 }
 
 const lines = fs.readFileSync(casesIn, 'utf8').split('\n');

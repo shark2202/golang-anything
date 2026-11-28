@@ -43,6 +43,9 @@ func TestOfficialVercelMS(t *testing.T) {
 	if code := run(t, "gate", port); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
 	}
+	if code := run(t, "bench", port, "--min-ms", "10"); code != 0 {
+		t.Fatalf("bench 退出码 = %d", code)
+	}
 }
 
 func TestOfficialColorsys(t *testing.T) {
@@ -64,6 +67,9 @@ func TestOfficialColorsys(t *testing.T) {
 	}
 	if code := run(t, "gate", port); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+	if code := run(t, "bench", port, "--min-ms", "10"); code != 0 {
+		t.Fatalf("bench 退出码 = %d", code)
 	}
 }
 
@@ -87,6 +93,9 @@ func TestOfficialJDK(t *testing.T) {
 	}
 	if code := run(t, "gate", port); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+	if code := run(t, "bench", port, "--min-ms", "10"); code != 0 {
+		t.Fatalf("bench 退出码 = %d", code)
 	}
 }
 
