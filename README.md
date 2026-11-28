@@ -168,5 +168,6 @@ go test ./...
 ## 与 rust-anything 的对齐
 
 完整矩阵见 [ALIGNMENT.md](ALIGNMENT.md)：CLI 命令/参数/输入输出，以及通过 AST 解析出的
-内部包/函数逐项对照。功能契约、行为等价和交付清单见 [CONSISTENCY.md](CONSISTENCY.md)。
+内部包/函数逐项对照。功能契约、行为等价和交付清单见 [CONSISTENCY.md](CONSISTENCY.md)；
+自包含的 HTML 版本见 [consistency.html](consistency.html)（状态徽章、证据编号跳转、搜索与过滤）。
 核心闭环的语义已经对齐；CLI 表面和大量命令仍是部分实现。

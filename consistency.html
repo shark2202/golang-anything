@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>一致性矩阵清单（含证据追踪） · golang-anything</title>
+<style>
+:root {
+  --bg: #f6f8fa;
+  --panel: #ffffff;
+  --text: #1f2328;
+  --muted: #59636e;
+  --border: #d1d9e0;
+  --hover: #f3f6f9;
+  --code-bg: #eff2f5;
+  --accent: #0969da;
+  --ok: #1a7f37;
+  --partial: #9a6700;
+  --missing: #cf222e;
+  --na: #6e7781;
+  --warn: #8250df;
+  --shadow: 0 1px 2px rgba(31, 35, 40, .06), 0 8px 24px rgba(31, 35, 40, .06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --border: #30363d;
+    --hover: #1c2129;
+    --code-bg: #21262d;
+    --accent: #4493f8;
+    --ok: #2ea043;
+    --partial: #d29922;
+    --missing: #f85149;
+    --na: #8b949e;
+    --warn: #a371f7;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC",
+    "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.65;
+  font-size: 15px;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+header.top {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+header.top .inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+header.top .brand { font-weight: 700; font-size: 16px; }
+header.top .meta { color: var(--muted); font-size: 13px; }
+header.top .spacer { flex: 1; }
+header.top nav a {
+  margin-left: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+header.top nav a:hover { color: var(--accent); }
+main {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 20px 80px;
+}
+h1 { font-size: 30px; line-height: 1.25; margin: 8px 0 6px; }
+h2 {
+  font-size: 22px;
+  margin: 38px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+h3 { font-size: 17px; margin: 26px 0 10px; }
+p { margin: 10px 0; }
+.lead { color: var(--muted); font-size: 14px; }
+.dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 20px 0 8px;
+}
+.stat {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+}
+.stat .n { display: block; font-size: 26px; font-weight: 700; line-height: 1.1; }
+.stat .l { color: var(--muted); font-size: 12px; }
+.stat.ok .n { color: var(--ok); }
+.stat.partial .n { color: var(--partial); }
+.stat.missing .n { color: var(--missing); }
+.stat.na .n { color: var(--na); }
+.stat.warn .n { color: var(--warn); }
+.toc {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 4px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 14px 0 8px;
+  font-size: 13px;
+}
+.toc a { display: block; padding: 2px 0; }
+.filters {
+  position: sticky;
+  top: 58px;
+  z-index: 40;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--bg);
+  padding: 10px 0;
+}
+.filters input {
+  flex: 1 1 240px;
+  min-width: 180px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+}
+.filters button {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.filters button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 12px 0 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+table {
+  width: 100%;
+  min-width: 960px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: left;
+  font-size: 12px;
+  letter-spacing: .02em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 10px;
+}
+td, th { border-bottom: 1px solid var(--border); padding: 8px 10px; vertical-align: top; }
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover { background: var(--hover); }
+tbody tr:target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.badge {
+  display: inline-block;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.badge.ok { background: var(--ok); color: #fff; }
+.badge.partial { background: var(--partial); color: #fff; }
+.badge.missing { background: var(--missing); color: #fff; }
+.badge.na { background: var(--na); color: #fff; }
+.badge.warn { background: var(--warn); color: #fff; }
+.note { color: var(--muted); font-size: 12.5px; }
+.ev {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 6px;
+  margin: 1px 2px 1px 0;
+  color: var(--accent);
+  background: var(--panel);
+}
+.ev:hover { border-color: var(--accent); text-decoration: none; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+pre code { background: none; padding: 0; }
+ul.checklist { list-style: none; padding-left: 0; }
+ul.checklist li { margin: 5px 0; padding-left: 26px; position: relative; }
+ul.checklist li::before {
+  content: "☐";
+  position: absolute;
+  left: 4px;
+  color: var(--muted);
+}
+ul.checklist li.done::before { content: "☑"; color: var(--ok); }
+blockquote {
+  margin: 14px 0;
+  padding: 10px 16px;
+  border-left: 4px solid var(--accent);
+  background: var(--panel);
+  color: var(--muted);
+  border-radius: 0 8px 8px 0;
+}
+footer {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+@media (max-width: 720px) {
+  h1 { font-size: 24px; }
+  main { padding: 16px 12px 60px; }
+  .filters { top: 0; position: static; }
+  header.top nav { display: none; }
+}
+@media print {
+  header.top, .filters, footer { display: none; }
+  body { background: #fff; color: #000; }
+  .table-wrap { overflow: visible; box-shadow: none; }
+  table { min-width: 0; font-size: 10.5px; }
+  a { color: #000; }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="inner"><span class="brand">golang-anything · 一致性矩阵</span><span class="meta">证据追踪 · 静态结构 / 功能契约 / 行为等价</span><span class="spacer"></span><nav><a href="https://github.com/shark2202/golang-anything">GitHub</a><a href="CONSISTENCY.md">Markdown</a><a href="#5-证据索引">证据索引</a><a href="#一致性矩阵清单-含证据追踪">清单</a></nav></div></header>
+<main>
+<h1>一致性矩阵清单（含证据追踪）</h1>
+<p class="lead">从 <code>CONSISTENCY.md</code> 生成。每一行带证据编号 <span class="ev">E#</span>，点击可跳到证据索引；支持按状态过滤和全文搜索。生成时间：2026-11-28 03:36 UTC。</p>
+<div class="dashboard"><div class="stat ok"><span class="n">44</span><span class="l">✅ 一致</span></div><div class="stat partial"><span class="n">46</span><span class="l">🟡 部分</span></div><div class="stat missing"><span class="n">40</span><span class="l">❌ 缺失</span></div><div class="stat na"><span class="n">2</span><span class="l">➖ 不适用</span></div><div class="stat warn"><span class="n">1</span><span class="l">⚠️ 同名不同义</span></div><div class="stat"><span class="n">133</span><span class="l">矩阵行合计</span></div></div>
+<div class="toc"><a href="#0-结论摘要"> 0. 结论摘要</a><a href="#1-静态结构矩阵"> 1. 静态结构矩阵</a><a href="#1-1-模块-包">&nbsp;&nbsp; 1.1 模块/包</a><a href="#1-2-类型-数据结构">&nbsp;&nbsp; 1.2 类型/数据结构</a><a href="#1-3-核心函数-调用路径">&nbsp;&nbsp; 1.3 核心函数/调用路径</a><a href="#2-功能契约核对"> 2. 功能契约核对</a><a href="#2-1-cli-命令-参数">&nbsp;&nbsp; 2.1 CLI 命令/参数</a><a href="#2-2-输入-输出契约">&nbsp;&nbsp; 2.2 输入/输出契约</a><a href="#2-3-函数签名契约">&nbsp;&nbsp; 2.3 函数签名契约</a><a href="#2-4-文件-产物契约">&nbsp;&nbsp; 2.4 文件/产物契约</a><a href="#3-行为等价核对"> 3. 行为等价核对</a><a href="#3-1-录制-回放">&nbsp;&nbsp; 3.1 录制/回放</a><a href="#3-2-语义陷阱">&nbsp;&nbsp; 3.2 语义陷阱</a><a href="#3-3-验证证据">&nbsp;&nbsp; 3.3 验证证据</a><a href="#4-一致性矩阵清单"> 4. 一致性矩阵清单</a><a href="#4-1-静态结构">&nbsp;&nbsp; 4.1 静态结构</a><a href="#4-2-功能契约">&nbsp;&nbsp; 4.2 功能契约</a><a href="#4-3-行为等价">&nbsp;&nbsp; 4.3 行为等价</a><a href="#4-4-工程交付">&nbsp;&nbsp; 4.4 工程交付</a><a href="#5-证据索引"> 5. 证据索引</a><a href="#5-1-源码符号-s-c">&nbsp;&nbsp; 5.1 源码符号（S/C）</a><a href="#5-2-测试与运行-t-r">&nbsp;&nbsp; 5.2 测试与运行（T/R）</a><a href="#5-3-仓库与文档-g">&nbsp;&nbsp; 5.3 仓库与文档（G）</a><a href="#6-如何复现证据"> 6. 如何复现证据</a><a href="#7-优先级"> 7. 优先级</a></div>
+<div class="filters"><input id="search" type="search" placeholder="搜索矩阵（函数、文件、命令、证据编号）…" aria-label="搜索"><button data-filter="all" class="active">全部</button><button data-filter="ok">✅ 一致</button><button data-filter="partial">🟡 部分</button><button data-filter="missing">❌ 缺失</button><button data-filter="na">➖ 不适用</button><button data-filter="warn">⚠️ 同名不同义</button></div>
+<h1 id="一致性矩阵清单-含证据追踪">一致性矩阵清单（含证据追踪）</h1>
+<p class="lead">本文从三个维度核对 <code>rust-anything</code> 与 <code>golang-anything</code>：</p>
+<p>1. <strong>静态结构</strong>：模块、包、类型、函数的对应关系。 2. <strong>功能契约</strong>：CLI 命令、参数、退出码、输入输出、产物格式。 3. <strong>行为等价</strong>：录制/回放、错误、数值、字符串、容器、并发等语义。</p>
+<p>每一行都带 <strong>证据编号</strong>（<code>[E1]</code>…<code>[E30]</code>），编号在 §5 证据索引中给出 <code>文件:行号</code>、CodeGraph 查询、测试或运行命令。证据类型：</p>
+<div class="table-wrap"><table>
+<thead><tr><th>标记</th><th>含义</th></tr></thead>
+<tbody>
+<tr data-search="s 源码符号（file:line，codegraph/ast 确认）"><td><code>S</code></td><td>源码符号（<code>file:line</code>，CodeGraph/AST 确认）</td></tr>
+<tr data-search="c codegraph 调用路径（callees/callers）"><td><code>C</code></td><td>CodeGraph 调用路径（<code>callees</code>/<code>callers</code>）</td></tr>
+<tr data-search="t 测试（go test 中的用例）"><td><code>T</code></td><td>测试（<code>go test</code> 中的用例）</td></tr>
+<tr data-search="r 实际运行（record/diff/gate 输出）"><td><code>R</code></td><td>实际运行（record/diff/gate 输出）</td></tr>
+<tr data-search="g git 提交/远程仓库"><td><code>G</code></td><td>git 提交/远程仓库</td></tr>
+</tbody></table></div>
+<p>状态：✅ 一致；🟡 部分一致；❌ 缺失；➖ 目标语言专属，不适用；⚠️ 同名不同义。</p>
+<h2 id="0-结论摘要">0. 结论摘要</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>维度</th><th>结论</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-search="静态结构 核心闭环的包和函数已建立对应；cli 表面和大部分命令缺失 e1e2e3e4e5–e18"><td>静态结构</td><td>核心闭环的包和函数已建立对应；CLI 表面和大部分命令缺失</td><td><a class="ev" href="#E1">E1</a><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a><a class="ev" href="#E4">E4</a><a class="ev" href="#E5">E5</a>–<a class="ev" href="#E18">E18</a></td></tr>
+<tr data-search="功能契约 退出码和 cases.jsonl 产物一致；参数、默认值、json schema 未完全一致 e2e3e17e25"><td>功能契约</td><td>退出码和 <code>cases.jsonl</code> 产物一致；参数、默认值、JSON schema 未完全一致</td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a><a class="ev" href="#E17">E17</a><a class="ev" href="#E25">E25</a></td></tr>
+<tr data-search="行为等价 核心闭环在 fixture 上 91/91、105/105；真实仓库未验证 e19e20e21e22"><td>行为等价</td><td>核心闭环在 fixture 上 91/91、105/105；真实仓库未验证</td><td><a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a><a class="ev" href="#E21">E21</a><a class="ev" href="#E22">E22</a></td></tr>
+<tr data-search="总体 核心闭环可用，未达到完全对齐 §4 清单"><td>总体</td><td><strong>核心闭环可用，未达到完全对齐</strong></td><td>§4 清单</td></tr>
+</tbody></table></div>
+<h2 id="1-静态结构矩阵">1. 静态结构矩阵</h2>
+<h3 id="1-1-模块-包">1.1 模块/包</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>rust-anything</th><th>golang-anything</th><th>公共项（CodeGraph）</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="partial" data-search="src/main.rs main.go + internal/cli cmd(23)、appcmd(7)、run、runapp 🟡 go 7 命令 + version/help e2e3e4"><td><code>src/main.rs</code></td><td><code>main.go</code> + <code>internal/cli</code></td><td><code>Cmd</code>(23)、<code>AppCmd</code>(7)、<code>run</code>、<code>run_app</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">Go 7 命令 + version/help</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a><a class="ev" href="#E4">E4</a></td></tr>
+<tr data-status="partial" data-search="src/lib.rs 各包入口 模块导出 🟡 只导出已实现包 e1"><td><code>src/lib.rs</code></td><td>各包入口</td><td>模块导出</td><td><span class="badge partial">🟡 部分</span> <span class="note">只导出已实现包</span></td><td><a class="ev" href="#E1">E1</a></td></tr>
+<tr data-status="partial" data-search="src/analyze.rs internal/analyze 15 公共项 🟡 缺 whole-app/入口点/依赖图 e5"><td><code>src/analyze.rs</code></td><td><code>internal/analyze</code></td><td>15 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 whole-app/入口点/依赖图</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+<tr data-status="partial" data-search="src/bridge.rs internal/gotarget + internal/model 28 公共项 🟡 缺别名解析/--keep/--batch e6e13"><td><code>src/bridge.rs</code></td><td><code>internal/gotarget</code> + <code>internal/model</code></td><td>28 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">缺别名解析/<code>--keep</code>/<code>--batch</code></span></td><td><a class="ev" href="#E6">E6</a><a class="ev" href="#E13">E13</a></td></tr>
+<tr data-status="partial" data-search="src/codegen.rs internal/gotarget/codegen.go + driver.go ~102 公共项 🟡 只有 port.go 桩 + diff 驱动 e6e8"><td><code>src/codegen*.rs</code></td><td><code>internal/gotarget/codegen.go</code> + <code>driver.go</code></td><td>~102 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">只有 <code>port.go</code> 桩 + diff 驱动</span></td><td><a class="ev" href="#E6">E6</a><a class="ev" href="#E8">E8</a></td></tr>
+<tr data-status="partial" data-search="src/harness.rs internal/cases + internal/drivers + record.go ~67 公共项 🟡 缺 bench/场景/陷阱目录 e7e10"><td><code>src/harness*.rs</code></td><td><code>internal/cases</code> + <code>internal/drivers</code> + <code>record.go</code></td><td>~67 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 bench/场景/陷阱目录</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E10">E10</a></td></tr>
+<tr data-status="partial" data-search="src/gate.rs internal/gotarget/gate.go 11 公共项 🟡 12 项检查 e9e14"><td><code>src/gate.rs</code></td><td><code>internal/gotarget/gate.go</code></td><td>11 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">12 项检查</span></td><td><a class="ev" href="#E9">E9</a><a class="ev" href="#E14">E14</a></td></tr>
+<tr data-status="partial" data-search="src/recording.rs record.go + model.recordedfrom 12 公共项 🟡 缺 known-diffs/coverage e18"><td><code>src/recording.rs</code></td><td><code>record.go</code> + <code>model.RecordedFrom</code></td><td>12 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 known-diffs/coverage</span></td><td><a class="ev" href="#E18">E18</a></td></tr>
+<tr data-status="partial" data-search="src/mismatch.rs internal/cases/codec.go + 生成驱动 18 公共项 🟡 缺 path/聚类/redact e17"><td><code>src/mismatch.rs</code></td><td><code>internal/cases/codec.go</code> + 生成驱动</td><td>18 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 path/聚类/redact</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="ok" data-search="src/process.rs internal/proc 9 公共项 ✅ e11"><td><code>src/process.rs</code></td><td><code>internal/proc</code></td><td>9 公共项</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E11">E11</a></td></tr>
+<tr data-status="partial" data-search="src/walk.rs 标准库 filepath.walkdir 6 公共项 🟡 跳过规则分散 e1"><td><code>src/walk.rs</code></td><td>标准库 <code>filepath.WalkDir</code></td><td>6 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">跳过规则分散</span></td><td><a class="ev" href="#E1">E1</a></td></tr>
+<tr data-status="partial" data-search="src/lang/mod.rs internal/model + 两个解析器 23 公共项 🟡 只支持 python/java e12"><td><code>src/lang/mod.rs</code></td><td><code>internal/model</code> + 两个解析器</td><td>23 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">只支持 Python/Java</span></td><td><a class="ev" href="#E12">E12</a></td></tr>
+<tr data-status="ok" data-search="src/lang/python.rs internal/pyparse 9 公共项 ✅ 核心 e5"><td><code>src/lang/python.rs</code></td><td><code>internal/pyparse</code></td><td>9 公共项</td><td><span class="badge ok">✅ 一致</span> <span class="note">核心</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+<tr data-status="ok" data-search="src/lang/java.rs internal/javaparse 9 公共项 ✅ 核心 e5"><td><code>src/lang/java.rs</code></td><td><code>internal/javaparse</code></td><td>9 公共项</td><td><span class="badge ok">✅ 一致</span> <span class="note">核心</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+<tr data-status="missing" data-search="其余 src/lang/.rs — 72 公共项 ❌ e30"><td>其余 <code>src/lang/*.rs</code></td><td>—</td><td>72 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/ts/ — 45 公共项 ❌ e30"><td><code>src/ts/*</code></td><td>—</td><td>45 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="partial" data-search="src/risks.rs pyparse/javaparse 风险表 11 公共项 🟡 34 标题 vs 30 条 e15"><td><code>src/risks.rs</code></td><td><code>pyparse</code>/<code>javaparse</code> 风险表</td><td>11 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">34 标题 vs 30 条</span></td><td><a class="ev" href="#E15">E15</a></td></tr>
+<tr data-status="missing" data-search="src/crates.rs + crates.toml — 2 公共项 ❌ e30"><td><code>src/crates.rs</code> + <code>crates.toml</code></td><td>—</td><td>2 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/profile.rs — 11 公共项 ❌ e30"><td><code>src/profile.rs</code></td><td>—</td><td>11 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/fuzz.rs — 4 公共项 ❌ e30"><td><code>src/fuzz.rs</code></td><td>—</td><td>4 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/shadow.rs — 2 公共项 ❌ e30"><td><code>src/shadow.rs</code></td><td>—</td><td>2 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/enable.rs — 8 公共项 ❌ e30"><td><code>src/enable.rs</code></td><td>—</td><td>8 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/report.rs + src/card.rs — 8 公共项 ❌ e30"><td><code>src/report.rs</code> + <code>src/card.rs</code></td><td>—</td><td>8 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/mcp.rs + src/mcpprompts.rs — 4 公共项 ❌ e30"><td><code>src/mcp.rs</code> + <code>src/mcp_prompts.rs</code></td><td>—</td><td>4 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/setup.rs — 8 公共项 ❌ e30"><td><code>src/setup.rs</code></td><td>—</td><td>8 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/package.rs — 8 公共项 ❌ e30"><td><code>src/package.rs</code></td><td>—</td><td>8 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/wholeapp.rs + src/app.rs + src/appshadow.rs — 31 公共项 ❌ e30"><td><code>src/whole_app.rs</code> + <code>src/app.rs</code> + <code>src/app_shadow.rs</code></td><td>—</td><td>31 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/lift.rs + src/wire.rs + src/drift.rs — 15 公共项 ❌ e30"><td><code>src/lift.rs</code> + <code>src/wire.rs</code> + <code>src/drift.rs</code></td><td>—</td><td>15 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/frontdoor.rs — 14 公共项 ❌ e30"><td><code>src/front_door*.rs</code></td><td>—</td><td>14 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/http.rs + src/effects.rs — 16 公共项 ❌ e30"><td><code>src/http.rs</code> + <code>src/effects.rs</code></td><td>—</td><td>16 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="na" data-search="src/android.rs — 13 公共项 ➖ android 专属 e30"><td><code>src/android*.rs</code></td><td>—</td><td>13 公共项</td><td><span class="badge na">➖ 不适用</span> <span class="note">Android 专属</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/cache.rs — 8 公共项 ❌ e30"><td><code>src/cache.rs</code></td><td>—</td><td>8 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/errorpaths.rs — 6 公共项 ❌ e30"><td><code>src/error_paths.rs</code></td><td>—</td><td>6 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/fromtests.rs — 3 公共项 ❌ e30"><td><code>src/from_tests.rs</code></td><td>—</td><td>3 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/pin.rs — 5 公共项 ❌ e30"><td><code>src/pin.rs</code></td><td>—</td><td>5 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="na" data-search="src/jsnumber.rs — 2 公共项 ➖ go 数值映射 e30"><td><code>src/js_number.rs</code></td><td>—</td><td>2 公共项</td><td><span class="badge na">➖ 不适用</span> <span class="note">Go 数值映射</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="src/library.rs + src/portmap.rs + src/rules.rs — 14 公共项 ❌ e30"><td><code>src/library.rs</code> + <code>src/port_map.rs</code> + <code>src/rules.rs</code></td><td>—</td><td>14 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="partial" data-search="src/doctor.rs internal/cli 的 doctor 15 公共项 🟡 缺 --json e3"><td><code>src/doctor.rs</code></td><td><code>internal/cli</code> 的 <code>doctor</code></td><td>15 公共项</td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 <code>--json</code></span></td><td><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="missing" data-search="src/go.rs — 10 公共项 ❌ e30"><td><code>src/go.rs</code></td><td>—</td><td>10 公共项</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+</tbody></table></div>
+<h3 id="1-2-类型-数据结构">1.2 类型/数据结构</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>概念</th><th>rust-anything</th><th>golang-anything</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="partial" data-search="源语言 lang enum @ src/lang/mod.rs:28，16 个成员 lang @ internal/model/types.go:12，python/java 🟡 e12"><td>源语言</td><td><code>Lang</code> enum @ <code>src/lang/mod.rs:28</code>，16 个成员</td><td><code>Lang</code> @ <code>internal/model/types.go:12</code>，Python/Java</td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E12">E12</a></td></tr>
+<tr data-status="partial" data-search="类型方言 rtype/ts 类型 type @ internal/model/types.go:40，8 个方法 🟡 子集 e26"><td>类型方言</td><td><code>RType</code>/<code>ts</code> 类型</td><td><code>Type</code> @ <code>internal/model/types.go:40</code>，8 个方法</td><td><span class="badge partial">🟡 部分</span> <span class="note">子集</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+<tr data-status="ok" data-search="参数 ts::exports::param model.param ✅ 概念 e26"><td>参数</td><td><code>ts::exports::Param</code></td><td><code>model.Param</code></td><td><span class="badge ok">✅ 一致</span> <span class="note">概念</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+<tr data-status="ok" data-search="函数 ts::exports::func model.func ✅ 概念 e26"><td>函数</td><td><code>ts::exports::Func</code></td><td><code>model.Func</code></td><td><span class="badge ok">✅ 一致</span> <span class="note">概念</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+<tr data-status="partial" data-search="单元 analyze/report 的 unit model.unit 🟡 e26"><td>单元</td><td><code>analyze</code>/<code>report</code> 的 unit</td><td><code>model.Unit</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+<tr data-status="ok" data-search="报告 analyze::report @ src/analyze.rs:113 analyze.report @ analyze.go:21 ✅ e5"><td>报告</td><td><code>analyze::Report</code> @ <code>src/analyze.rs:113</code></td><td><code>analyze.Report</code> @ <code>analyze.go:21</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+<tr data-status="ok" data-search="单元报告 analyze::unitreport analyze.unitreport @ analyze.go:31 ✅ e5"><td>单元报告</td><td><code>analyze::UnitReport</code></td><td><code>analyze.UnitReport</code> @ <code>analyze.go:31</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+<tr data-status="partial" data-search="manifest bridge::manifest @ src/bridge.rs:71（load/save/libname） model.manifest @ model/model.go:74 + readmanifest/writemanifest 🟡 方法拆分 e13"><td>Manifest</td><td><code>bridge::Manifest</code> @ <code>src/bridge.rs:71</code>（<code>load</code>/<code>save</code>/<code>lib_name</code>）</td><td><code>model.Manifest</code> @ <code>model/model.go:74</code> + <code>ReadManifest</code>/<code>WriteManifest</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">方法拆分</span></td><td><a class="ev" href="#E13">E13</a></td></tr>
+<tr data-status="ok" data-search="检查结果 gate::check @ src/gate.rs:17 gotarget.check @ gate.go:27 ✅ e14"><td>检查结果</td><td><code>gate::Check</code> @ <code>src/gate.rs:17</code></td><td><code>gotarget.Check</code> @ <code>gate.go:27</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E14">E14</a></td></tr>
+<tr data-status="partial" data-search="风险 risks::risk @ src/risks.rs:8，34 个成员 model.risk @ model/model.go:46 + riskpattern 🟡 e15"><td>风险</td><td><code>risks::Risk</code> @ <code>src/risks.rs:8</code>，34 个成员</td><td><code>model.Risk</code> @ <code>model/model.go:46</code> + <code>riskPattern</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E15">E15</a></td></tr>
+<tr data-status="warn" data-search="录制行 app::recorded @ src/app.rs:1752（cli 结构） cases.recorded @ cases/gen.go:169（用例行） ⚠️ 同名不同义 e16e25"><td>录制行</td><td><code>app::Recorded</code> @ <code>src/app.rs:1752</code>（CLI 结构）</td><td><code>cases.Recorded</code> @ <code>cases/gen.go:169</code>（用例行）</td><td><span class="badge warn">⚠️ 同名不同义</span> <span class="note">同名不同义</span></td><td><a class="ev" href="#E16">E16</a><a class="ev" href="#E25">E25</a></td></tr>
+<tr data-status="partial" data-search="通配 app 的噪声处理 cases.wildcard 🟡 e17"><td>通配</td><td><code>app</code> 的噪声处理</td><td><code>cases.Wildcard</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="partial" data-search="不可建模值 mismatch/js 的 $repr cases.opaque 🟡 e17"><td>不可建模值</td><td><code>mismatch</code>/<code>js</code> 的 <code>$repr</code></td><td><code>cases.Opaque</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="ok" data-search="指纹 recording::recordedfrom model.recordedfrom ✅ e18"><td>指纹</td><td><code>recording::RecordedFrom</code></td><td><code>model.RecordedFrom</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E18">E18</a></td></tr>
+<tr data-status="partial" data-search="端口条目 portmap::port analyze.port 🟡 e5"><td>端口条目</td><td><code>port_map::Port</code></td><td><code>analyze.Port</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+</tbody></table></div>
+<h3 id="1-3-核心函数-调用路径">1.3 核心函数/调用路径</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>能力</th><th>rust-anything</th><th>golang-anything</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="partial" data-search="入口 run @ src/main.rs:856 → runapp @ 1750 → appcmd:: run @ cli.go:27 → cmdanalyze…cmddoctor 🟡 e2e3e4e23"><td>入口</td><td><code>run</code> @ <code>src/main.rs:856</code> → <code>run_app</code> @ <code>1750</code> → <code>AppCmd::*</code></td><td><code>Run</code> @ <code>cli.go:27</code> → <code>cmdAnalyze</code>…<code>cmdDoctor</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a><a class="ev" href="#E4">E4</a><a class="ev" href="#E23">E23</a></td></tr>
+<tr data-status="partial" data-search="分析 analyze @ src/analyze.rs:254 → analyzeopts analyze @ analyze.go:50 → parse×2、summarize 🟡 e5e23"><td>分析</td><td><code>analyze</code> @ <code>src/analyze.rs:254</code> → <code>analyze_opts</code></td><td><code>Analyze</code> @ <code>analyze.go:50</code> → <code>Parse</code>×2、<code>summarize</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E5">E5</a><a class="ev" href="#E23">E23</a></td></tr>
+<tr data-status="partial" data-search="桥接 bridge @ src/bridge.rs:1202 cmdbridge @ cli.go:179 + writeport @ codegen.go:22 🟡 e6e23"><td>桥接</td><td><code>bridge</code> @ <code>src/bridge.rs:1202</code></td><td><code>cmdBridge</code> @ <code>cli.go:179</code> + <code>WritePort</code> @ <code>codegen.go:22</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E6">E6</a><a class="ev" href="#E23">E23</a></td></tr>
+<tr data-status="ok" data-search="生成 generatecases @ src/harness.rs:151 generate @ cases/gen.go:25 ✅ e10"><td>生成</td><td><code>generate_cases</code> @ <code>src/harness.rs:151</code></td><td><code>Generate</code> @ <code>cases/gen.go:25</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E10">E10</a></td></tr>
+<tr data-status="partial" data-search="录制 record @ src/harness.rs:309 record @ record.go:41 🟡 e7e23"><td>录制</td><td><code>record</code> @ <code>src/harness.rs:309</code></td><td><code>Record</code> @ <code>record.go:41</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E23">E23</a></td></tr>
+<tr data-status="partial" data-search="回放 diff @ src/harness.rs:1077 diff @ diff.go:27 + diffmain @ driver.go:491 🟡 e8e23"><td>回放</td><td><code>diff</code> @ <code>src/harness.rs:1077</code></td><td><code>Diff</code> @ <code>diff.go:27</code> + <code>diffMain</code> @ <code>driver.go:491</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E8">E8</a><a class="ev" href="#E23">E23</a></td></tr>
+<tr data-status="partial" data-search="门禁 gate @ src/gate.rs:811 gate @ gate.go:37 🟡 e9e23"><td>门禁</td><td><code>gate</code> @ <code>src/gate.rs:811</code></td><td><code>Gate</code> @ <code>gate.go:37</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E9">E9</a><a class="ev" href="#E23">E23</a></td></tr>
+<tr data-status="ok" data-search="进程 output/status/limit @ src/process.rs run @ proc.go:14 ✅ e11"><td>进程</td><td><code>output</code>/<code>status</code>/<code>limit</code> @ <code>src/process.rs</code></td><td><code>Run</code> @ <code>proc.go:14</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E11">E11</a></td></tr>
+<tr data-status="ok" data-search="语言检测 lang::detect detect @ analyze.go:256 ✅ e12"><td>语言检测</td><td><code>Lang::detect</code></td><td><code>Detect</code> @ <code>analyze.go:256</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E12">E12</a></td></tr>
+<tr data-status="partial" data-search="端口清单 portmap::map ports @ analyze.go 🟡 e5"><td>端口清单</td><td><code>port_map::map</code></td><td><code>Ports</code> @ <code>analyze.go</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+</tbody></table></div>
+<h2 id="2-功能契约核对">2. 功能契约核对</h2>
+<h3 id="2-1-cli-命令-参数">2.1 CLI 命令/参数</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>命令</th><th>rust-anything</th><th>golang-anything</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="partial" data-search="analyze --json --out/-o --lang --whole-app --lang --json 🟡 缺 --out/-o、--whole-app、默认 . e2e3"><td><code>analyze</code></td><td><code>--json --out/-o --lang --whole-app</code></td><td><code>--lang --json</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 <code>--out/-o</code>、<code>--whole-app</code>、默认 <code>.</code></span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="bridge --kind --out/-o --name --force --keep --batch --as-json --allocator --lang --out --package --force 🟡 缺 --name、--keep、--batch、-o e2e3"><td><code>bridge</code></td><td><code>--kind --out/-o --name --force --keep --batch --as-json --allocator</code></td><td><code>--lang --out --package --force</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 <code>--name</code>、<code>--keep</code>、<code>--batch</code>、<code>-o</code></span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="record --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock --runs --timeout --python --java --javac 🟡 缺 --count、--inputs、--float-tolerance 等 e2e3"><td><code>record</code></td><td><code>--count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock</code></td><td><code>--runs --timeout --python --java --javac</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 <code>--count</code>、<code>--inputs</code>、<code>--float-tolerance</code> 等</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="diff --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg --float-tolerance 🟡 缺 --redact、--json e2e3"><td><code>diff</code></td><td><code>--profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg</code></td><td><code>--float-tolerance</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">缺 <code>--redact</code>、<code>--json</code></span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="gate --json --node-arg --json 🟡 检查名/schema e2e3"><td><code>gate</code></td><td><code>--json --node-arg</code></td><td><code>--json</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">检查名/schema</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="map --crates --write --check --json --json 🟡 e2e3"><td><code>map</code></td><td><code>--crates --write --check --json</code></td><td><code>--json</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="doctor --json — 🟡 e2e3"><td><code>doctor</code></td><td><code>--json</code></td><td>—</td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="missing" data-search="build --profile --abi --api --ndk --jni-libs — ❌ e2e30"><td><code>build</code></td><td><code>--profile --abi --api --ndk --jni-libs</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="bench --min-ms --resolve-from --json --node-arg — ❌ e2e30"><td><code>bench</code></td><td><code>--min-ms --resolve-from --json --node-arg</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="fuzz --cases --seed --time --keep --resolve-from --json --node-arg — ❌ e2e30"><td><code>fuzz</code></td><td><code>--cases --seed --time --keep --resolve-from --json --node-arg</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="profile --json --lang — ❌ e2e30"><td><code>profile</code></td><td><code>--json --lang</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="go --root --agent --function --lang --count --rounds --json — ❌ e2e30"><td><code>go</code></td><td><code>--root --agent --function --lang --count --rounds --json</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="enable/disable --only --partial --force --json / --json — ❌ e2e30"><td><code>enable</code>/<code>disable</code></td><td><code>--only --partial --force --json</code> / <code>--json</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="report --out/-o --min-ms --json --node-arg --resolve-from — ❌ e2e30"><td><code>report</code></td><td><code>--out/-o --min-ms --json --node-arg --resolve-from</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="clean --dry-run --force --json — ❌ e2e30"><td><code>clean</code></td><td><code>--dry-run --force --json</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="shadow --out/-o — ❌ e2e30"><td><code>shadow</code></td><td><code>--out/-o</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="package --name --version --out --fallback --bin --original --dry-run --json — ❌ e2e30"><td><code>package</code></td><td><code>--name --version --out --fallback --bin --original --dry-run --json</code></td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="app 7 个子命令 — ❌ e4e30"><td><code>app</code></td><td>7 个子命令</td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E4">E4</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="mcp/setup/rules 各自参数 — ❌ e2e30"><td><code>mcp</code>/<code>setup</code>/<code>rules</code></td><td>各自参数</td><td>—</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E30">E30</a></td></tr>
+</tbody></table></div>
+<h3 id="2-2-输入-输出契约">2.2 输入/输出契约</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>契约</th><th>rust-anything</th><th>golang-anything</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="ok" data-search="退出码 0/1/2 0/1/2 ✅ e21"><td>退出码</td><td>0/1/2</td><td>0/1/2</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E21">E21</a></td></tr>
+<tr data-status="missing" data-search="analyze 默认 markdown 人类可读表格 ❌ e3"><td><code>analyze</code> 默认</td><td>Markdown</td><td>人类可读表格</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-status="partial" data-search="analyze json rust-anything/analyze@1 golang-anything/analyze@1 🟡 e5"><td><code>analyze</code> JSON</td><td><code>rust-anything/analyze@1</code></td><td><code>golang-anything/analyze@1</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E5">E5</a></td></tr>
+<tr data-status="partial" data-search="bridge 产物 rust/&lt;name/{cargo.toml,src/lib.rs,src/port.rs,rust-anything.json} go/&lt;pkg/{go.mod,port.go,golang-anything.json} 🟡 e6e13"><td><code>bridge</code> 产物</td><td><code>rust/&lt;name&gt;/{Cargo.toml,src/lib.rs,src/port.rs,rust-anything.json}</code></td><td><code>go/&lt;pkg&gt;/{go.mod,port.go,golang-anything.json}</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E6">E6</a><a class="ev" href="#E13">E13</a></td></tr>
+<tr data-status="ok" data-search="record 产物 cases.jsonl + recorded-from.json 同名同格式 ✅ e7e18e19e20"><td><code>record</code> 产物</td><td><code>cases.jsonl</code> + <code>recorded-from.json</code></td><td>同名同格式</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E18">E18</a><a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a></td></tr>
+<tr data-status="missing" data-search="record 默认用例数 200/函数 固定 150 ❌ e7"><td><code>record</code> 默认用例数</td><td>200/函数</td><td>固定 150</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E7">E7</a></td></tr>
+<tr data-status="partial" data-search="diff 输出 passed/total + path + 聚类 + --redact passed/total + 用例号 + want/got 🟡 e8e19e20"><td><code>diff</code> 输出</td><td><code>passed/total</code> + path + 聚类 + <code>--redact</code></td><td><code>passed/total</code> + 用例号 + want/got</td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E8">E8</a><a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a></td></tr>
+<tr data-status="missing" data-search="diff --json 有 无 ❌ e8"><td><code>diff --json</code></td><td>有</td><td>无</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E8">E8</a></td></tr>
+<tr data-status="partial" data-search="gate 输出 pass/fail + --json pass/fail + --json 🟡 检查名/字段 e9e22"><td><code>gate</code> 输出</td><td>PASS/FAIL + <code>--json</code></td><td>PASS/FAIL + <code>--json</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">检查名/字段</span></td><td><a class="ev" href="#E9">E9</a><a class="ev" href="#E22">E22</a></td></tr>
+<tr data-status="partial" data-search="临时目录 共享 cargo target go 构建缓存 + .golang-anything 🟡 e6"><td>临时目录</td><td>共享 cargo target</td><td>Go 构建缓存 + <code>.golang-anything</code></td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E6">E6</a></td></tr>
+</tbody></table></div>
+<h3 id="2-3-函数签名契约">2.3 函数签名契约</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>契约</th><th>实现</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="ok" data-search="所有端口函数返回尾部 error portsource 生成 (..., error) ✅ e6e27"><td>所有端口函数返回尾部 <code>error</code></td><td><code>portSource</code> 生成 <code>(..., error)</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E6">E6</a><a class="ev" href="#E27">E27</a></td></tr>
+<tr data-status="ok" data-search="python 默认参数展开 recorddriver.py 用 inspect.signature ✅ e7e19"><td>Python 默认参数展开</td><td><code>record_driver.py</code> 用 <code>inspect.signature</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="java 泛型容器逐元素转换 recorddriver.convertgeneric ✅ e7e20"><td>Java 泛型容器逐元素转换</td><td><code>RecordDriver.convertGeneric</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E20">E20</a></td></tr>
+<tr data-status="ok" data-search="错误按 type: message 的类型段比较 生成驱动的 errtype ✅ e8e19"><td>错误按 <code>Type: message</code> 的类型段比较</td><td>生成驱动的 <code>errType</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E8">E8</a><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="api 签名逐参数/返回类型检查 gate.apicheck 用 go/parser ✅ e9e27"><td>API 签名逐参数/返回类型检查</td><td><code>gate.apiCheck</code> 用 <code>go/parser</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E9">E9</a><a class="ev" href="#E27">E27</a></td></tr>
+<tr data-status="partial" data-search="类型方言 model.type + gotype/zero/bridgeable 🟡 子集 e26"><td>类型方言</td><td><code>model.Type</code> + <code>GoType</code>/<code>Zero</code>/<code>Bridgeable</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">子集</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+<tr data-status="ok" data-search="不可桥接类型保留 type.bridgeable/func.bridgeable ✅ e26"><td>不可桥接类型保留</td><td><code>Type.Bridgeable</code>/<code>Func.Bridgeable</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+</tbody></table></div>
+<h3 id="2-4-文件-产物契约">2.4 文件/产物契约</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>文件</th><th>内容</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="ok" data-search="cases.jsonl {&quot;fn&quot;,&quot;args&quot;,&quot;ok&quot;|&quot;err&quot;}，$num/$bytes/$any/$repr 标记 ✅ e17e19e20"><td><code>cases.jsonl</code></td><td><code>{"fn","args","ok"|"err"}</code>，<code>$num</code>/<code>$bytes</code>/<code>$any</code>/<code>$repr</code> 标记</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E17">E17</a><a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a></td></tr>
+<tr data-status="ok" data-search="recorded-from.json schema、lang、unit、sourcehash、caseshash、cases、recordedat ✅ e18"><td><code>recorded-from.json</code></td><td><code>schema</code>、<code>lang</code>、<code>unit</code>、<code>sourceHash</code>、<code>casesHash</code>、<code>cases</code>、<code>recordedAt</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E18">E18</a></td></tr>
+<tr data-status="ok" data-search="golang-anything.json schema、lang、root、unit、sourceroot、module、package、gomodule、sourcelines、functions、kept ✅ e13"><td><code>golang-anything.json</code></td><td><code>schema</code>、<code>lang</code>、<code>root</code>、<code>unit</code>、<code>sourceRoot</code>、<code>module</code>、<code>package</code>、<code>goModule</code>、<code>sourceLines</code>、<code>functions</code>、<code>kept</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E13">E13</a></td></tr>
+<tr data-status="ok" data-search="port.go 头部注释、包名、签名、errors.new(&quot;尚未移植: ...&quot;) ✅ e6e27"><td><code>port.go</code></td><td>头部注释、包名、签名、<code>errors.New("尚未移植: ...")</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E6">E6</a><a class="ev" href="#E27">E27</a></td></tr>
+<tr data-status="ok" data-search=".golang-anything/ 录制驱动、diff 模块、测试基线 ✅ e7e8"><td><code>.golang-anything/</code></td><td>录制驱动、diff 模块、测试基线</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E8">E8</a></td></tr>
+<tr data-status="ok" data-search="go.mod module golang-anything.local/&lt;pkg ✅ e6"><td><code>go.mod</code></td><td><code>module golang-anything.local/&lt;pkg&gt;</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E6">E6</a></td></tr>
+</tbody></table></div>
+<h2 id="3-行为等价核对">3. 行为等价核对</h2>
+<h3 id="3-1-录制-回放">3.1 录制/回放</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>行为</th><th>rust-anything</th><th>golang-anything</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="ok" data-search="两次运行去噪 是 是 ✅ e7e21"><td>两次运行去噪</td><td>是</td><td>是</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E21">E21</a></td></tr>
+<tr data-status="ok" data-search="差异变通配 是 是 ✅ e7e21"><td>差异变通配</td><td>是</td><td>是</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E21">E21</a></td></tr>
+<tr data-status="ok" data-search="源码指纹 是 是 ✅ e18"><td>源码指纹</td><td>是</td><td>是</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E18">E18</a></td></tr>
+<tr data-status="ok" data-search="用例指纹 是 是 ✅ e18"><td>用例指纹</td><td>是</td><td>是</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E18">E18</a></td></tr>
+<tr data-status="ok" data-search="用例被编辑/删除检测 是 是 ✅ e9"><td>用例被编辑/删除检测</td><td>是</td><td>是</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E9">E9</a></td></tr>
+<tr data-status="ok" data-search="浮点容差 是 --float-tolerance ✅ e17"><td>浮点容差</td><td>是</td><td><code>--float-tolerance</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="ok" data-search="nan/inf/-0 标记 标记 ✅ e17"><td>NaN/Inf/-0</td><td>标记</td><td>标记</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="ok" data-search="bytes 标记 $bytes ✅ e17"><td>bytes</td><td>标记</td><td><code>$bytes</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="partial" data-search="孤立代理项 标记/跳过 $repr 跳过 🟡 e17"><td>孤立代理项</td><td>标记/跳过</td><td><code>$repr</code> 跳过</td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="ok" data-search="不可建模值 $repr $repr ✅ e17"><td>不可建模值</td><td><code>$repr</code></td><td><code>$repr</code></td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="missing" data-search="覆盖行 是 否 ❌ e9e30"><td>覆盖行</td><td>是</td><td>否</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E9">E9</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="known-diffs 是 否 ❌ e9e30"><td>known-diffs</td><td>是</td><td>否</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E9">E9</a><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="missing" data-search="差异 path/聚类/redact 是 否 ❌ e8e30"><td>差异 path/聚类/redact</td><td>是</td><td>否</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E8">E8</a><a class="ev" href="#E30">E30</a></td></tr>
+</tbody></table></div>
+<h3 id="3-2-语义陷阱">3.2 语义陷阱</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>语义</th><th>处理</th><th>状态</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-status="partial" data-search="unicode 小写/isalnum python 侧 strings.tolower + unicode.isletter/isnumber 🟡 非 bmp 不同 e19"><td>Unicode 小写/<code>isalnum</code></td><td>Python 侧 <code>strings.ToLower</code> + <code>unicode.IsLetter/IsNumber</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">非 BMP 不同</span></td><td><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="utf-16 vs rune java 侧显式 utf-16 辅助函数 ✅ 已测 e20"><td>UTF-16 vs rune</td><td>Java 侧显式 UTF-16 辅助函数</td><td><span class="badge ok">✅ 一致</span> <span class="note">已测</span></td><td><a class="ev" href="#E20">E20</a></td></tr>
+<tr data-status="partial" data-search="整数宽度 go int64/int32，生成值限 int64 🟡 超界未覆盖 e19"><td>整数宽度</td><td>Go <code>int64</code>/<code>int32</code>，生成值限 <code>int64</code></td><td><span class="badge partial">🟡 部分</span> <span class="note">超界未覆盖</span></td><td><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="除法/取模 记录用例覆盖负数 ✅ e19"><td>除法/取模</td><td>记录用例覆盖负数</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="map/哈希顺序 两次运行变通配 ✅ e7"><td>map/哈希顺序</td><td>两次运行变通配</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a></td></tr>
+<tr data-status="partial" data-search="正则 go re2，analyze 标风险 🟡 无 lookaround e15"><td>正则</td><td>Go RE2，<code>analyze</code> 标风险</td><td><span class="badge partial">🟡 部分</span> <span class="note">无 lookaround</span></td><td><a class="ev" href="#E15">E15</a></td></tr>
+<tr data-status="missing" data-search="时钟/随机 未固定 ❌ e30"><td>时钟/随机</td><td>未固定</td><td><span class="badge missing">❌ 缺失</span></td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-status="ok" data-search="json 往返 标记编解码 ✅ e17"><td>JSON 往返</td><td>标记编解码</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E17">E17</a></td></tr>
+<tr data-status="ok" data-search="默认参数 录制时展开 ✅ e7e19"><td>默认参数</td><td>录制时展开</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E7">E7</a><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="仅关键字参数 保留在 python ✅ e19"><td>仅关键字参数</td><td>保留在 Python</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="ok" data-search="泛型容器 java list&lt;integer 逐元素转换 ✅ e20"><td>泛型容器</td><td>Java <code>List&lt;Integer&gt;</code> 逐元素转换</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E20">E20</a></td></tr>
+<tr data-status="ok" data-search="异常 按类型段比较 ✅ e8e19"><td>异常</td><td>按类型段比较</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E8">E8</a><a class="ev" href="#E19">E19</a></td></tr>
+<tr data-status="partial" data-search="并发 两次运行去噪 🟡 e7"><td>并发</td><td>两次运行去噪</td><td><span class="badge partial">🟡 部分</span></td><td><a class="ev" href="#E7">E7</a></td></tr>
+<tr data-status="ok" data-search="反射/动态类型 保留在源语言 ✅ e26"><td>反射/动态类型</td><td>保留在源语言</td><td><span class="badge ok">✅ 一致</span></td><td><a class="ev" href="#E26">E26</a></td></tr>
+</tbody></table></div>
+<h3 id="3-3-验证证据">3.3 验证证据</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>证据</th><th>结果</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-search="python fixture 91/91，gate 通过 e19e22"><td>Python fixture</td><td>91/91，gate 通过</td><td><a class="ev" href="#E19">E19</a><a class="ev" href="#E22">E22</a></td></tr>
+<tr data-search="java fixture 105/105，gate 通过 e20e22"><td>Java fixture</td><td>105/105，gate 通过</td><td><a class="ev" href="#E20">E20</a><a class="ev" href="#E22">E22</a></td></tr>
+<tr data-search="go test -count=1 ./... 全绿 e21"><td><code>go test -count=1 ./...</code></td><td>全绿</td><td><a class="ev" href="#E21">E21</a></td></tr>
+<tr data-search="go vet ./... 通过 e21"><td><code>go vet ./...</code></td><td>通过</td><td><a class="ev" href="#E21">E21</a></td></tr>
+<tr data-search="gofmt -l . 无输出 e21"><td><code>gofmt -l .</code></td><td>无输出</td><td><a class="ev" href="#E21">E21</a></td></tr>
+<tr data-search="codegraph 索引 927 文件，17,818 节点，67,956 边 e1"><td>CodeGraph 索引</td><td>927 文件，17,818 节点，67,956 边</td><td><a class="ev" href="#E1">E1</a></td></tr>
+</tbody></table></div>
+<h2 id="4-一致性矩阵清单">4. 一致性矩阵清单</h2>
+<h3 id="4-1-静态结构">4.1 静态结构</h3>
+<ul class="checklist"><li class="done">核心闭环包存在：<code>analyze</code>、<code>gotarget</code>、<code>cases</code>、<code>drivers</code>、<code>proc</code> <a class="ev" href="#E5">E5</a>–<a class="ev" href="#E11">E11</a></li><li class="done">类型方言：<code>model.Type</code> + <code>GoType</code>/<code>Zero</code>/<code>Bridgeable</code> <a class="ev" href="#E26">E26</a></li><li class="done">Python/Java 解析器 <a class="ev" href="#E5">E5</a></li><li class="done">生成 <code>port.go</code> 桩 <a class="ev" href="#E6">E6</a></li><li class="done">生成 diff 驱动 <a class="ev" href="#E8">E8</a></li><li class="done">gate 12 项检查 <a class="ev" href="#E9">E9</a></li><li class="">其余 7 种源语言 <a class="ev" href="#E30">E30</a></li><li class=""><code>ts/*</code> 等价物 <a class="ev" href="#E30">E30</a></li><li class=""><code>crates.toml</code> 的 Go module 对照 <a class="ev" href="#E30">E30</a></li><li class="">profile/fuzz/shadow/report/mcp/setup/package/whole-app/app/lift/wire/drift <a class="ev" href="#E30">E30</a></li><li class="done">名称冲突表（<code>Recorded</code>/<code>Risk</code>/<code>Report</code>/<code>Port</code>/<code>Check</code>/<code>Equal</code>）作为回归检查 <a class="ev" href="#E25">E25</a></li></ul>
+<h3 id="4-2-功能契约">4.2 功能契约</h3>
+<ul class="checklist"><li class="done">退出码 0/1/2 <a class="ev" href="#E21">E21</a></li><li class="done"><code>cases.jsonl</code> 格式 <a class="ev" href="#E17">E17</a><a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a></li><li class="done"><code>recorded-from.json</code> 指纹 <a class="ev" href="#E18">E18</a></li><li class="done"><code>golang-anything.json</code> manifest <a class="ev" href="#E13">E13</a></li><li class="done"><code>port.go</code> 签名与错误 <a class="ev" href="#E6">E6</a><a class="ev" href="#E27">E27</a></li><li class="done">API 签名检查 <a class="ev" href="#E27">E27</a></li><li class=""><code>analyze</code> 默认 Markdown <a class="ev" href="#E3">E3</a></li><li class=""><code>analyze</code> JSON schema 对齐 <a class="ev" href="#E5">E5</a></li><li class="">默认 <code>.</code>、<code>--out/-o</code>、<code>--name</code>、<code>--count 200</code>、<code>--inputs</code> <a class="ev" href="#E3">E3</a></li><li class=""><code>--redact</code>、<code>--json</code>（diff）、<code>--ignore-key-order</code> <a class="ev" href="#E3">E3</a></li><li class=""><code>map --write/--check/--crates</code> <a class="ev" href="#E3">E3</a></li><li class=""><code>doctor --json</code> <a class="ev" href="#E3">E3</a></li><li class="">16 个顶层命令 + 7 个 <code>app</code> 子命令 <a class="ev" href="#E2">E2</a><a class="ev" href="#E4">E4</a><a class="ev" href="#E30">E30</a></li></ul>
+<h3 id="4-3-行为等价">4.3 行为等价</h3>
+<ul class="checklist"><li class="done">两次运行去噪 <a class="ev" href="#E7">E7</a></li><li class="done">通配 <a class="ev" href="#E7">E7</a></li><li class="done">源码/用例指纹 <a class="ev" href="#E18">E18</a></li><li class="done">浮点容差 <a class="ev" href="#E17">E17</a></li><li class="done">NaN/Inf/-0/bytes <a class="ev" href="#E17">E17</a></li><li class="done">错误类型比较 <a class="ev" href="#E8">E8</a><a class="ev" href="#E19">E19</a></li><li class="done">Python 默认参数展开 <a class="ev" href="#E7">E7</a><a class="ev" href="#E19">E19</a></li><li class="done">Java 泛型容器转换 <a class="ev" href="#E7">E7</a><a class="ev" href="#E20">E20</a></li><li class="done">Unicode/UTF-16 用例 <a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a></li><li class="done">map 顺序变通配 <a class="ev" href="#E7">E7</a></li><li class="">覆盖行 <a class="ev" href="#E9">E9</a><a class="ev" href="#E30">E30</a></li><li class="">known-diffs <a class="ev" href="#E9">E9</a><a class="ev" href="#E30">E30</a></li><li class="">差异 path/聚类/redact <a class="ev" href="#E8">E8</a><a class="ev" href="#E30">E30</a></li><li class="">时钟/随机固定 <a class="ev" href="#E30">E30</a></li><li class="">并发压力验证 <a class="ev" href="#E7">E7</a></li><li class="">真实仓库验证 <a class="ev" href="#E19">E19</a><a class="ev" href="#E20">E20</a></li></ul>
+<h3 id="4-4-工程交付">4.4 工程交付</h3>
+<ul class="checklist"><li class="done">README/STATUS/ALIGNMENT/CONSISTENCY <a class="ev" href="#E29">E29</a></li><li class="done">单元测试 + 两条端到端测试 <a class="ev" href="#E21">E21</a></li><li class="done">gate 防作弊测试 <a class="ev" href="#E21">E21</a></li><li class="done">CodeGraph 索引与 MCP <a class="ev" href="#E1">E1</a></li><li class="done">独立公开仓库与远程 main <a class="ev" href="#E24">E24</a></li><li class="">CI（Linux/Windows/macOS + Python/JDK 矩阵）</li><li class="">LICENSE</li><li class="">发行物（二进制、Homebrew/npm）</li><li class="">版本策略与 CHANGELOG</li><li class="">真实仓库试用报告</li><li class="">安全评估（执行任意源码的沙箱/超时/环境隔离）</li></ul>
+<h2 id="5-证据索引">5. 证据索引</h2>
+<h3 id="5-1-源码符号-s-c">5.1 源码符号（S/C）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>ID</th><th>类型</th><th>证据</th><th>复核命令</th></tr></thead>
+<tbody>
+<tr id="E1" class="evidence-row" data-search="e1 c codegraph 索引：927 文件、17,818 节点、67,956 边 codegraph status"><td>E1</td><td>C</td><td>CodeGraph 索引：927 文件、17,818 节点、67,956 边</td><td><code>codegraph status</code></td></tr>
+<tr id="E2" class="evidence-row" data-search="e2 s rust cli：cmd @ src/main.rs:53（23 个成员）、run @ 856、runapp @ 1750 codegraph node cmd --file src/main.rs"><td>E2</td><td>S</td><td>Rust CLI：<code>Cmd</code> @ <code>src/main.rs:53</code>（23 个成员）、<code>run</code> @ <code>856</code>、<code>run_app</code> @ <code>1750</code></td><td><code>codegraph node Cmd --file src/main.rs</code></td></tr>
+<tr id="E3" class="evidence-row" data-search="e3 s go cli：run @ golang-anything/internal/cli/cli.go:27（7 命令 + version/help）、cmdanalyze…cmddoctor codegraph node run --file golang-anything/internal/cli/cli.go"><td>E3</td><td>S</td><td>Go CLI：<code>Run</code> @ <code>golang-anything/internal/cli/cli.go:27</code>（7 命令 + version/help）、<code>cmdAnalyze</code>…<code>cmdDoctor</code></td><td><code>codegraph node Run --file golang-anything/internal/cli/cli.go</code></td></tr>
+<tr id="E4" class="evidence-row" data-search="e4 s rust appcmd @ src/main.rs:518（7 个成员） codegraph node appcmd --file src/main.rs"><td>E4</td><td>S</td><td>Rust <code>AppCmd</code> @ <code>src/main.rs:518</code>（7 个成员）</td><td><code>codegraph node AppCmd --file src/main.rs</code></td></tr>
+<tr id="E5" class="evidence-row" data-search="e5 s analyze @ src/analyze.rs:254；analyze @ internal/analyze/analyze.go:50；summarize @ 132；report @ 21；unitreport @ 29；port @ 200 codegraph node analyze --file golang-anything/internal/analyze/analyze.go"><td>E5</td><td>S</td><td><code>analyze</code> @ <code>src/analyze.rs:254</code>；<code>Analyze</code> @ <code>internal/analyze/analyze.go:50</code>；<code>summarize</code> @ <code>132</code>；<code>Report</code> @ <code>21</code>；<code>UnitReport</code> @ <code>29</code>；<code>Port</code> @ <code>200</code></td><td><code>codegraph node Analyze --file golang-anything/internal/analyze/analyze.go</code></td></tr>
+<tr id="E6" class="evidence-row" data-search="e6 s bridge @ src/bridge.rs:1202；writeport @ internal/gotarget/codegen.go:22；portsource @ 68；writemanifest @ 42 codegraph node writeport --file golang-anything/internal/gotarget/codegen.go"><td>E6</td><td>S</td><td><code>bridge</code> @ <code>src/bridge.rs:1202</code>；<code>WritePort</code> @ <code>internal/gotarget/codegen.go:22</code>；<code>portSource</code> @ <code>68</code>；<code>WriteManifest</code> @ <code>42</code></td><td><code>codegraph node WritePort --file golang-anything/internal/gotarget/codegen.go</code></td></tr>
+<tr id="E7" class="evidence-row" data-search="e7 s record @ src/harness.rs:309；record @ internal/gotarget/record.go:41；generate @ internal/cases/gen.go:25；rundriver @ 175；samerun @ 161 codegraph callees record --file golang-anything/internal/gotarget/record.go"><td>E7</td><td>S</td><td><code>record</code> @ <code>src/harness.rs:309</code>；<code>Record</code> @ <code>internal/gotarget/record.go:41</code>；<code>Generate</code> @ <code>internal/cases/gen.go:25</code>；<code>runDriver</code> @ <code>175</code>；<code>sameRun</code> @ <code>161</code></td><td><code>codegraph callees Record --file golang-anything/internal/gotarget/record.go</code></td></tr>
+<tr id="E8" class="evidence-row" data-search="e8 s diff @ src/harness.rs:1077；diff @ internal/gotarget/diff.go:27；diffmain @ driver.go:491；countcases @ 71 codegraph callees diff --file golang-anything/internal/gotarget/diff.go"><td>E8</td><td>S</td><td><code>diff</code> @ <code>src/harness.rs:1077</code>；<code>Diff</code> @ <code>internal/gotarget/diff.go:27</code>；<code>diffMain</code> @ <code>driver.go:491</code>；<code>countCases</code> @ <code>71</code></td><td><code>codegraph callees Diff --file golang-anything/internal/gotarget/diff.go</code></td></tr>
+<tr id="E9" class="evidence-row" data-search="e9 s gate @ src/gate.rs:811；gate @ internal/gotarget/gate.go:37；literalscheck @ 278；testscheck @ 482；recordingcheck @ 522；sizecheck @ 548 codegraph callees gate --file golang-anything/internal/gotarget/gate.go"><td>E9</td><td>S</td><td><code>gate</code> @ <code>src/gate.rs:811</code>；<code>Gate</code> @ <code>internal/gotarget/gate.go:37</code>；<code>literalsCheck</code> @ <code>278</code>；<code>testsCheck</code> @ <code>482</code>；<code>recordingCheck</code> @ <code>522</code>；<code>sizeCheck</code> @ <code>548</code></td><td><code>codegraph callees Gate --file golang-anything/internal/gotarget/gate.go</code></td></tr>
+<tr id="E10" class="evidence-row" data-search="e10 s generatecases @ src/harness.rs:151；generate @ internal/cases/gen.go:25 codegraph node generate --file golang-anything/internal/cases/gen.go"><td>E10</td><td>S</td><td><code>generate_cases</code> @ <code>src/harness.rs:151</code>；<code>Generate</code> @ <code>internal/cases/gen.go:25</code></td><td><code>codegraph node Generate --file golang-anything/internal/cases/gen.go</code></td></tr>
+<tr id="E11" class="evidence-row" data-search="e11 s output/status/limit @ src/process.rs；run @ internal/proc/proc.go:14 codegraph node run --file golang-anything/internal/proc/proc.go"><td>E11</td><td>S</td><td><code>output</code>/<code>status</code>/<code>limit</code> @ <code>src/process.rs</code>；<code>Run</code> @ <code>internal/proc/proc.go:14</code></td><td><code>codegraph node Run --file golang-anything/internal/proc/proc.go</code></td></tr>
+<tr id="E12" class="evidence-row" data-search="e12 s lang @ src/lang/mod.rs:28（16 个成员）；lang @ internal/model/types.go:12；detect @ internal/analyze/analyze.go:256 codegraph node lang --file src/lang/mod.rs"><td>E12</td><td>S</td><td><code>Lang</code> @ <code>src/lang/mod.rs:28</code>（16 个成员）；<code>Lang</code> @ <code>internal/model/types.go:12</code>；<code>Detect</code> @ <code>internal/analyze/analyze.go:256</code></td><td><code>codegraph node Lang --file src/lang/mod.rs</code></td></tr>
+<tr id="E13" class="evidence-row" data-search="e13 s manifest @ src/bridge.rs:71（load/save/libname）；manifest @ internal/model/model.go:74；readmanifest @ codegen.go:53 codegraph node manifest --file golang-anything/internal/model/model.go"><td>E13</td><td>S</td><td><code>Manifest</code> @ <code>src/bridge.rs:71</code>（<code>load</code>/<code>save</code>/<code>lib_name</code>）；<code>Manifest</code> @ <code>internal/model/model.go:74</code>；<code>ReadManifest</code> @ <code>codegen.go:53</code></td><td><code>codegraph node Manifest --file golang-anything/internal/model/model.go</code></td></tr>
+<tr id="E14" class="evidence-row" data-search="e14 s check @ src/gate.rs:17；check @ internal/gotarget/gate.go:27 codegraph node check --file src/gate.rs"><td>E14</td><td>S</td><td><code>Check</code> @ <code>src/gate.rs:17</code>；<code>Check</code> @ <code>internal/gotarget/gate.go:27</code></td><td><code>codegraph node Check --file src/gate.rs</code></td></tr>
+<tr id="E15" class="evidence-row" data-search="e15 s risk @ src/risks.rs:8（34 个成员）；risk @ internal/model/model.go:46；riskpatterns @ internal/pyparse/parse.go:478 / internal/javaparse/parse.go:543 codegraph node risk --file src/risks.rs"><td>E15</td><td>S</td><td><code>Risk</code> @ <code>src/risks.rs:8</code>（34 个成员）；<code>Risk</code> @ <code>internal/model/model.go:46</code>；<code>riskPatterns</code> @ <code>internal/pyparse/parse.go:478</code> / <code>internal/javaparse/parse.go:543</code></td><td><code>codegraph node Risk --file src/risks.rs</code></td></tr>
+<tr id="E16" class="evidence-row" data-search="e16 s recorded @ src/app.rs:1752（cli 结构）；recorded @ internal/cases/gen.go:169（用例行） codegraph node recorded --file src/app.rs"><td>E16</td><td>S</td><td><code>Recorded</code> @ <code>src/app.rs:1752</code>（CLI 结构）；<code>Recorded</code> @ <code>internal/cases/gen.go:169</code>（用例行）</td><td><code>codegraph node Recorded --file src/app.rs</code></td></tr>
+<tr id="E17" class="evidence-row" data-search="e17 s encode/normalize/equal @ internal/cases/codec.go:26/97/168；wildcard/opaque 同文件 codegraph node equal --file golang-anything/internal/cases/codec.go"><td>E17</td><td>S</td><td><code>Encode</code>/<code>Normalize</code>/<code>Equal</code> @ <code>internal/cases/codec.go:26/97/168</code>；<code>Wildcard</code>/<code>Opaque</code> 同文件</td><td><code>codegraph node Equal --file golang-anything/internal/cases/codec.go</code></td></tr>
+<tr id="E18" class="evidence-row" data-search="e18 s sourcehash @ internal/gotarget/record.go:289；caseshash @ 321；rust recording::fingerprint/savefingerprint/stale codegraph node caseshash --file golang-anything/internal/gotarget/record.go"><td>E18</td><td>S</td><td><code>SourceHash</code> @ <code>internal/gotarget/record.go:289</code>；<code>CasesHash</code> @ <code>321</code>；Rust <code>recording::fingerprint</code>/<code>save_fingerprint</code>/<code>stale</code></td><td><code>codegraph node CasesHash --file golang-anything/internal/gotarget/record.go</code></td></tr>
+<tr id="E23" class="evidence-row" data-search="e23 c 核心调用路径 codegraph callees analyze/bridge/record/diff/gate --file …"><td>E23</td><td>C</td><td>核心调用路径</td><td><code>codegraph callees analyze/bridge/record/diff/gate --file …</code></td></tr>
+<tr id="E25" class="evidence-row" data-search="e25 c 名称冲突：recorded/risk/report/port/check/equal codegraph query recorded、codegraph query risk 等"><td>E25</td><td>C</td><td>名称冲突：<code>Recorded</code>/<code>Risk</code>/<code>Report</code>/<code>Port</code>/<code>Check</code>/<code>Equal</code></td><td><code>codegraph query Recorded</code>、<code>codegraph query Risk</code> 等</td></tr>
+<tr id="E26" class="evidence-row" data-search="e26 s 类型方言：type @ internal/model/types.go:40；param/func/unit @ internal/model/model.go codegraph node type --file golang-anything/internal/model/types.go"><td>E26</td><td>S</td><td>类型方言：<code>Type</code> @ <code>internal/model/types.go:40</code>；<code>Param</code>/<code>Func</code>/<code>Unit</code> @ <code>internal/model/model.go</code></td><td><code>codegraph node Type --file golang-anything/internal/model/types.go</code></td></tr>
+<tr id="E27" class="evidence-row" data-search="e27 s apicheck @ internal/gotarget/gate.go:141；signature/declsignature 同文件 codegraph node apicheck --file golang-anything/internal/gotarget/gate.go"><td>E27</td><td>S</td><td><code>apiCheck</code> @ <code>internal/gotarget/gate.go:141</code>；<code>signature</code>/<code>declSignature</code> 同文件</td><td><code>codegraph node apiCheck --file golang-anything/internal/gotarget/gate.go</code></td></tr>
+</tbody></table></div>
+<h3 id="5-2-测试与运行-t-r">5.2 测试与运行（T/R）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>ID</th><th>类型</th><th>证据</th><th>复核命令</th></tr></thead>
+<tbody>
+<tr id="E19" class="evidence-row" data-search="e19 r python fixture：91/91，gate 通过；覆盖 unicode、默认参数、负 maxlength、valueerror；测试 testpythonloop @ internal/cli/looptest.go:202，端口实现 pythonport @ :14 go test ./internal/cli -run testpythonloop；或 record /tmp/finalpy → diff → gate"><td>E19</td><td>R</td><td>Python fixture：91/91，gate 通过；覆盖 Unicode、默认参数、负 <code>maxLength</code>、<code>ValueError</code>；测试 <code>TestPythonLoop</code> @ <code>internal/cli/loop_test.go:202</code>，端口实现 <code>pythonPort</code> @ <code>:14</code></td><td><code>go test ./internal/cli -run TestPythonLoop</code>；或 <code>record /tmp/finalpy</code> → <code>diff</code> → <code>gate</code></td></tr>
+<tr id="E20" class="evidence-row" data-search="e20 r java fixture：105/105，gate 通过；覆盖 utf-16、list&lt;string、list&lt;integer、illegalargumentexception；测试 testjavaloop @ internal/cli/looptest.go:409，端口实现 javaport @ :72 go test ./internal/cli -run testjavaloop；或 record /tmp/finaljava → diff → gate"><td>E20</td><td>R</td><td>Java fixture：105/105，gate 通过；覆盖 UTF-16、<code>List&lt;String&gt;</code>、<code>List&lt;Integer&gt;</code>、<code>IllegalArgumentException</code>；测试 <code>TestJavaLoop</code> @ <code>internal/cli/loop_test.go:409</code>，端口实现 <code>javaPort</code> @ <code>:72</code></td><td><code>go test ./internal/cli -run TestJavaLoop</code>；或 <code>record /tmp/finaljava</code> → <code>diff</code> → <code>gate</code></td></tr>
+<tr id="E21" class="evidence-row" data-search="e21 t go test -count=1 ./... 全绿；go vet ./...；gofmt -l . 无输出；防作弊 testgatecheatguards @ internal/cli/looptest.go:237、桩失败 testpythonstubfails @ :219 在 golang-anything/ 执行"><td>E21</td><td>T</td><td><code>go test -count=1 ./...</code> 全绿；<code>go vet ./...</code>；<code>gofmt -l .</code> 无输出；防作弊 <code>TestGateCheatGuards</code> @ <code>internal/cli/loop_test.go:237</code>、桩失败 <code>TestPythonStubFails</code> @ <code>:219</code></td><td>在 <code>golang-anything/</code> 执行</td></tr>
+<tr id="E22" class="evidence-row" data-search="e22 r gate 12 项检查（fmt/vet/build/test/behavior/api/unsafe/panic/literals/tests/recording/size） golang-anything gate /tmp/finalpy、/tmp/finaljava"><td>E22</td><td>R</td><td>gate 12 项检查（fmt/vet/build/test/behavior/api/unsafe/panic/literals/tests/recording/size）</td><td><code>golang-anything gate /tmp/finalpy</code>、<code>/tmp/finaljava</code></td></tr>
+<tr id="E28" class="evidence-row" data-search="e28 t fixture 源码：testdata/python/textkit/slug.py、testdata/java/.../textkit.java git ls-files testdata"><td>E28</td><td>T</td><td>fixture 源码：<code>testdata/python/textkit/slug.py</code>、<code>testdata/java/.../TextKit.java</code></td><td><code>git ls-files testdata</code></td></tr>
+</tbody></table></div>
+<h3 id="5-3-仓库与文档-g">5.3 仓库与文档（G）</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>ID</th><th>类型</th><th>证据</th><th>复核命令</th></tr></thead>
+<tbody>
+<tr id="E24" class="evidence-row" data-search="e24 g 公开仓库：https://github.com/shark2202/golang-anything；默认分支 main；初始提交 27881fa gh repo view shark2202/golang-anything --json url,visibility,defaultbranchref"><td>E24</td><td>G</td><td>公开仓库：https://github.com/shark2202/golang-anything；默认分支 <code>main</code>；初始提交 <code>27881fa</code></td><td><code>gh repo view shark2202/golang-anything --json url,visibility,defaultBranchRef</code></td></tr>
+<tr id="E29" class="evidence-row" data-search="e29 g 文档：readme.md、status.md、alignment.md、consistency.md git ls-files &#x27;.md&#x27;"><td>E29</td><td>G</td><td>文档：<code>README.md</code>、<code>STATUS.md</code>、<code>ALIGNMENT.md</code>、<code>CONSISTENCY.md</code></td><td><code>git ls-files '*.md'</code></td></tr>
+<tr id="E30" class="evidence-row" data-search="e30 s 缺失命令/源语言的清单来自 cmd/appcmd 与 codegraph 符号差集 codegraph node cmd --file src/main.rs、codegraph node appcmd --file src/main.rs"><td>E30</td><td>S</td><td>缺失命令/源语言的清单来自 <code>Cmd</code>/<code>AppCmd</code> 与 CodeGraph 符号差集</td><td><code>codegraph node Cmd --file src/main.rs</code>、<code>codegraph node AppCmd --file src/main.rs</code></td></tr>
+</tbody></table></div>
+<h2 id="6-如何复现证据">6. 如何复现证据</h2>
+<pre><code class="language-sh"># 1. 索引
+codegraph init -y --local-only
+codegraph status
+
+# 2. Rust CLI 与 Go CLI
+codegraph node Cmd --file src/main.rs
+codegraph node AppCmd --file src/main.rs
+codegraph node Run --file golang-anything/internal/cli/cli.go
+
+# 3. 核心符号与调用路径
+codegraph node analyze --file src/analyze.rs
+codegraph callees Analyze --file golang-anything/internal/analyze/analyze.go
+codegraph callees bridge --file src/bridge.rs
+codegraph callees WritePort --file golang-anything/internal/gotarget/codegen.go
+codegraph callees record --file src/harness.rs
+codegraph callees Record --file golang-anything/internal/gotarget/record.go
+codegraph callees diff --file src/harness.rs
+codegraph callees Diff --file golang-anything/internal/gotarget/diff.go
+codegraph callees gate --file src/gate.rs
+codegraph callees Gate --file golang-anything/internal/gotarget/gate.go
+
+# 4. 测试与行为
+cd golang-anything
+gofmt -l .
+go vet ./...
+go test -count=1 ./...
+
+# 5. 仓库
+gh repo view shark2202/golang-anything --json url,visibility,defaultBranchRef
+git log --oneline -1</code></pre>
+<h2 id="7-优先级">7. 优先级</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>优先级</th><th>内容</th><th>证据</th></tr></thead>
+<tbody>
+<tr data-search="p0 cli 契约：默认 .、--out/-o、--name、--count 200、--inputs、--redact、--json、map --write/--check、analyze markdown/schema e2e3"><td>P0</td><td>CLI 契约：默认 <code>.</code>、<code>--out/-o</code>、<code>--name</code>、<code>--count 200</code>、<code>--inputs</code>、<code>--redact</code>、<code>--json</code>、<code>map --write/--check</code>、<code>analyze</code> Markdown/schema</td><td><a class="ev" href="#E2">E2</a><a class="ev" href="#E3">E3</a></td></tr>
+<tr data-search="p1 内部函数：mismatch path/聚类/redact、风险目录收敛、go module 对照表、bench/from-tests/pin-clock、gate error-paths/known-diffs/coverage e8e9e15e18"><td>P1</td><td>内部函数：mismatch path/聚类/redact、风险目录收敛、Go module 对照表、bench/from-tests/pin-clock、gate error-paths/known-diffs/coverage</td><td><a class="ev" href="#E8">E8</a><a class="ev" href="#E9">E9</a><a class="ev" href="#E15">E15</a><a class="ev" href="#E18">E18</a></td></tr>
+<tr data-search="p2 缺失命令：build、enable/disable、shadow、report、rules、clean、setup、mcp、package、app、lift/wire/drift、profile、fuzz、bench、go e30"><td>P2</td><td>缺失命令：build、enable/disable、shadow、report、rules、clean、setup、mcp、package、app*、lift/wire/drift、profile、fuzz、bench、go</td><td><a class="ev" href="#E30">E30</a></td></tr>
+<tr data-search="p3 更多源语言：ts/js、c、ruby、kotlin、php、c、powershell e30"><td>P3</td><td>更多源语言：TS/JS、C、Ruby、Kotlin、PHP、C#、PowerShell</td><td><a class="ev" href="#E30">E30</a></td></tr>
+</tbody></table></div>
+<blockquote>说明：行为等价目前只证明了两条 fixture 闭环；真实仓库、并发、跨平台和覆盖行仍未验证。 本清单是“当前状态”，不是“已完成”的宣称。证据编号可直接在 §5 定位到源码行、测试或运行命令。</blockquote>
+</main>
+<footer>由 <code>scripts/consistency_html.py</code> 生成 · 源文件 <code>CONSISTENCY.md</code> · <a href="https://github.com/shark2202/golang-anything">shark2202/golang-anything</a> · 2026-11-28 03:36 UTC</footer>
+<script>
+(function () {
+  var search = document.getElementById('search');
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('.filters button'));
+  var active = 'all';
+  function apply() {
+    var q = (search && search.value ? search.value : '').trim().toLowerCase();
+    document.querySelectorAll('tbody tr').forEach(function (tr) {
+      var status = tr.getAttribute('data-status');
+      var okStatus = active === 'all' || status === null || status === active;
+      var hay = (tr.getAttribute('data-search') || '').toLowerCase();
+      var okSearch = !q || hay.indexOf(q) >= 0;
+      tr.style.display = okStatus && okSearch ? '' : 'none';
+    });
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      active = b.getAttribute('data-filter');
+      buttons.forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      apply();
+    });
+  });
+  if (search) search.addEventListener('input', apply);
+})();
+</script>
+</body>
+</html>
