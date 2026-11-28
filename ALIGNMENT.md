@@ -195,12 +195,12 @@ python3 /tmp/parse_cli.py > /tmp/rust_cli.tsv
 
 | 源语言 | rust-anything | golang-anything | 状态 |
 | --- | --- | --- | --- |
-| TypeScript/JavaScript | `src/ts/*`、napi/wasm | — | ❌ |
+| TypeScript/JavaScript | `src/ts/*`、napi/wasm | `internal/lang/ts.go` + `internal/drivers/ts.go` | 🟡 函数/ESM/CJS 子集 |
 | Python | `src/lang/python.rs`、PyO3 | `internal/pyparse` | ✅ 核心 |
 | Java | `src/lang/java.rs`、JNI | `internal/javaparse` | ✅ 核心 |
 | C | `src/lang/c.rs`、C ABI | — | ❌ |
 | Go | `src/lang/go.rs`、cgo | —（目标语言本身，无意义） | ➖ |
-| Ruby | `src/lang/ruby.rs`、magnus | — | ❌ |
+| Ruby | `src/lang/ruby.rs`、magnus | `internal/lang/ruby.go` + `internal/drivers/ruby.go` | ✅ 核心 |
 | Kotlin | `src/lang/kotlin.rs`、JNI | — | ❌ |
 | PHP | `src/lang/php.rs`、FFI | — | ❌ |
 | C# | `src/lang/csharp.rs`、P/Invoke | — | ❌ |
@@ -366,3 +366,23 @@ CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下�
   本文件的 §11 是回归检查时必须先看的表。
 - **下一步**：先做 §6 的 P0（CLI 契约）和 P1（mismatch/risks/crates/bench），再用 CodeGraph
   的 `callees` 对比逐项验收；每次新增函数时同时更新 §9–§11。
+
+
+## 9. 语言适配器进展（2026-11-28）
+
+| 语言 | 状态 | 证据 |
+| --- | --- | --- |
+| TypeScript/JavaScript | ✅ 86/86 | `internal/lang/ts.go`、`internal/drivers/ts.go`、`TestTSLoop` |
+| Python | ✅ 91/91 | `internal/pyparse`、`TestPythonLoop` |
+| Ruby | ✅ 90/90 | `internal/lang/ruby.go`、`internal/drivers/ruby.go`、`TestRubyLoop` |
+| Java | ✅ 105/105 | `internal/javaparse`、`TestJavaLoop` |
+| C | ❌ 待实现 | `--lang c` 明确报“尚不支持” |
+| Kotlin | ❌ 待实现 | 同上 |
+| PHP | ❌ 待实现 | 同上 |
+| C# | ❌ 待实现 | 同上 |
+| PowerShell | ❌ 待实现 | 同上 |
+| Go | ➖ 用户要求排除 | — |
+| Rust | ➖ 目标语言 | — |
+
+`--lang` 与 `record` 的运行时参数已接入；C/Kotlin/PHP/C#/PowerShell 的解析器、录制驱动
+和 gate 尚未实现。

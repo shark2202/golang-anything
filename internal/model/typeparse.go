@@ -177,3 +177,200 @@ func ParseJavaType(expr string) Type {
 	}
 	return Type{Kind: Any, Opaque: s}
 }
+
+// ParseTSType 把 TypeScript 类型映射到方言。别名由调用方先展开。
+func ParseTSType(expr string) Type {
+	s := strings.TrimSpace(expr)
+	s = strings.TrimSpace(strings.TrimPrefix(s, "readonly "))
+	if s == "" {
+		return Type{Kind: Any}
+	}
+	// 字面量类型
+	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+		return Type{Kind: String}
+	}
+	switch s {
+	case "true", "false":
+		return Type{Kind: Bool}
+	case "null", "undefined":
+		return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+	case "void":
+		return Type{Kind: Void}
+	}
+	if isTSNumber(s) {
+		return Type{Kind: Float64}
+	}
+	// 联合
+	if parts := SplitTop(s, '|'); len(parts) > 1 {
+		var rest []string
+		for _, p := range parts {
+			p = strings.TrimSpace(p)
+			if p != "null" && p != "undefined" {
+				rest = append(rest, p)
+			}
+		}
+		switch len(rest) {
+		case 0:
+			return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+		case 1:
+			t := ParseTSType(rest[0])
+			if len(rest) != len(parts) {
+				return Type{Kind: Optional, Elem: &t}
+			}
+			return t
+		}
+		return Type{Kind: Any, Opaque: s}
+	}
+	if strings.Contains(s, "&") {
+		return Type{Kind: Any, Opaque: s}
+	}
+	// 数组后缀
+	if strings.HasSuffix(s, "[]") {
+		e := ParseTSType(strings.TrimSpace(strings.TrimSuffix(s, "[]")))
+		return Type{Kind: List, Elem: &e}
+	}
+	name, args := SplitGeneric(s)
+	switch name {
+	case "string":
+		return Type{Kind: String}
+	case "number":
+		return Type{Kind: Float64}
+	case "boolean":
+		return Type{Kind: Bool}
+	case "bigint":
+		return Type{Kind: Int64}
+	case "any", "unknown", "object":
+		return Type{Kind: Any}
+	case "symbol", "never":
+		return Type{Kind: Any, Opaque: s}
+	case "Array", "ReadonlyArray":
+		if len(args) == 1 {
+			e := ParseTSType(args[0])
+			return Type{Kind: List, Elem: &e}
+		}
+		return Type{Kind: List, Elem: &Type{Kind: Any}}
+	case "Record":
+		if len(args) == 2 && strings.TrimSpace(args[0]) == "string" {
+			v := ParseTSType(args[1])
+			k := Type{Kind: String}
+			return Type{Kind: Map, Key: &k, Elem: &v}
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "Map":
+		if len(args) == 2 && strings.TrimSpace(args[0]) == "string" {
+			v := ParseTSType(args[1])
+			k := Type{Kind: String}
+			return Type{Kind: Map, Key: &k, Elem: &v}
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "Set", "WeakSet", "WeakMap", "Promise", "Date", "RegExp", "Function", "Error", "Partial", "Required", "Pick", "Omit", "Readonly":
+		return Type{Kind: Any, Opaque: s}
+	}
+	if strings.Contains(s, "=>") || strings.HasPrefix(s, "(") {
+		return Type{Kind: Any, Opaque: s}
+	}
+	return Type{Kind: Any, Opaque: s}
+}
+
+func isTSNumber(s string) bool {
+	if s == "" {
+		return false
+	}
+	i := 0
+	if s[0] == '-' || s[0] == '+' {
+		i++
+	}
+	digits := 0
+	for ; i < len(s); i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			digits++
+			continue
+		}
+		if c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-' || c == 'x' || c == 'X' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' {
+			continue
+		}
+		return false
+	}
+	return digits > 0
+}
+
+// ParseRubyType 把 YARD/RBS 类型映射到方言。
+func ParseRubyType(expr string) Type {
+	s := strings.TrimSpace(strings.Trim(expr, " ,"))
+	if s == "" {
+		return Type{Kind: Any}
+	}
+	// YARD 联合：String, nil
+	if parts := SplitTop(s, ','); len(parts) > 1 {
+		var rest []string
+		for _, p := range parts {
+			p = strings.TrimSpace(p)
+			if p != "nil" && p != "NilClass" {
+				rest = append(rest, p)
+			}
+		}
+		switch len(rest) {
+		case 0:
+			return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+		case 1:
+			t := ParseRubyType(rest[0])
+			if len(rest) != len(parts) {
+				return Type{Kind: Optional, Elem: &t}
+			}
+			return t
+		}
+		return Type{Kind: Any, Opaque: s}
+	}
+	// YARD Hash{K => V}
+	if strings.HasPrefix(s, "Hash{") && strings.HasSuffix(s, "}") {
+		inner := s[len("Hash{") : len(s)-1]
+		if kv := SplitTop(inner, '='); len(kv) >= 1 {
+			parts := strings.SplitN(inner, "=>", 2)
+			if len(parts) == 2 {
+				k := ParseRubyType(strings.TrimSpace(parts[0]))
+				v := ParseRubyType(strings.TrimSpace(parts[1]))
+				if k.Kind == String {
+					return Type{Kind: Map, Key: &k, Elem: &v}
+				}
+			}
+		}
+		return Type{Kind: Any, Opaque: s}
+	}
+	name, args := SplitGeneric(s)
+	switch name {
+	case "String":
+		return Type{Kind: String}
+	case "Integer":
+		return Type{Kind: Int64}
+	case "Float", "Numeric":
+		return Type{Kind: Float64}
+	case "TrueClass", "FalseClass", "Boolean":
+		return Type{Kind: Bool}
+	case "nil", "NilClass":
+		return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+	case "Object":
+		return Type{Kind: Any}
+	case "void":
+		return Type{Kind: Void}
+	case "Array":
+		if len(args) == 1 {
+			e := ParseRubyType(args[0])
+			return Type{Kind: List, Elem: &e}
+		}
+		return Type{Kind: List, Elem: &Type{Kind: Any}}
+	case "Hash":
+		if len(args) == 2 {
+			k := ParseRubyType(args[0])
+			v := ParseRubyType(args[1])
+			if k.Kind == String {
+				return Type{Kind: Map, Key: &k, Elem: &v}
+			}
+			return Type{Kind: Any, Opaque: s}
+		}
+		return Type{Kind: Map, Key: &Type{Kind: String}, Elem: &Type{Kind: Any}}
+	case "Symbol", "Set", "Range", "Time", "Date", "Regexp", "Proc", "IO", "File":
+		return Type{Kind: Any, Opaque: s}
+	}
+	return Type{Kind: Any, Opaque: s}
+}

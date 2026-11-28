@@ -15,6 +15,7 @@ import (
 
 	"golang-anything/internal/cases"
 	"golang-anything/internal/drivers"
+	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
 )
@@ -26,6 +27,13 @@ type RecordOptions struct {
 	Python  string
 	Java    string
 	Javac   string
+	Node    string
+	Ruby    string
+	Clang   string
+	Php     string
+	Pwsh    string
+	Kotlin  string
+	Dotnet  string
 }
 
 // RecordResult 汇总一次录制。
@@ -236,7 +244,16 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		}
 		return nil
 	}
-	return fmt.Errorf("record 不支持 %s", m.Lang)
+	return langpkg.Record(m.Lang, work, m, casesIn, out, langpkg.Options{
+		Timeout: opts.Timeout,
+		Node:    opts.Node,
+		Ruby:    opts.Ruby,
+		Clang:   opts.Clang,
+		Php:     opts.Php,
+		Pwsh:    opts.Pwsh,
+		Kotlin:  opts.Kotlin,
+		Dotnet:  opts.Dotnet,
+	})
 }
 
 func pythonBin(preferred string) string {
@@ -277,6 +294,23 @@ func javaSources(root string) ([]string, error) {
 	return out, nil
 }
 
+func sourceExt(l model.Lang, ext string) bool {
+	switch l {
+	case model.Python:
+		return ext == ".py"
+	case model.Java:
+		return ext == ".java"
+	case model.Ts:
+		switch ext {
+		case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs":
+			return true
+		}
+	case model.Ruby:
+		return ext == ".rb"
+	}
+	return false
+}
+
 func tail(s string, n int) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	if len(lines) > n {
@@ -299,7 +333,7 @@ func SourceHash(m model.Manifest) (string, error) {
 			continue
 		}
 		ext := filepath.Ext(e.Name())
-		if (m.Lang == model.Python && ext == ".py") || (m.Lang == model.Java && ext == ".java") {
+		if sourceExt(m.Lang, ext) {
 			files = append(files, filepath.Join(dir, e.Name()))
 		}
 	}

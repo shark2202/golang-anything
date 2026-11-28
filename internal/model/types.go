@@ -12,8 +12,15 @@ import (
 type Lang string
 
 const (
-	Python Lang = "python"
-	Java   Lang = "java"
+	Ts         Lang = "typescript"
+	Python     Lang = "python"
+	C          Lang = "c"
+	Ruby       Lang = "ruby"
+	Java       Lang = "java"
+	Kotlin     Lang = "kotlin"
+	Php        Lang = "php"
+	Csharp     Lang = "csharp"
+	Powershell Lang = "powershell"
 )
 
 // Kind 是两种源语言共同映射到的类型方言中的一种。它刻意

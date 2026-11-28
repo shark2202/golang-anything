@@ -13,6 +13,7 @@ import (
 
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/javaparse"
+	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
 	"golang-anything/internal/pyparse"
 )
@@ -71,7 +72,11 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		case ".java":
 			unitLang = model.Java
 		default:
-			return nil
+			if l, ok := langpkg.Detect(path); ok {
+				unitLang = l
+			} else {
+				return nil
+			}
 		}
 		if lang != "" && lang != unitLang {
 			return nil
@@ -86,13 +91,20 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 			return err
 		}
 		var unit model.Unit
-		if unitLang == model.Python {
+		switch unitLang {
+		case model.Python:
 			unit = pyparse.Parse(rel, src)
-		} else {
+		case model.Java:
 			unit = javaparse.Parse(rel, src)
 			if unit.Module == "" {
 				return nil
 			}
+		default:
+			u, err := langpkg.Parse(unitLang, rel, src)
+			if err != nil {
+				return nil
+			}
+			unit = u
 		}
 		if len(unit.Funcs) == 0 {
 			return nil
@@ -259,6 +271,20 @@ func Detect(unit string) (model.Lang, error) {
 		return model.Python, nil
 	case ".java":
 		return model.Java, nil
+	case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs":
+		return model.Ts, nil
+	case ".c", ".h":
+		return model.C, nil
+	case ".rb":
+		return model.Ruby, nil
+	case ".kt", ".kts":
+		return model.Kotlin, nil
+	case ".php":
+		return model.Php, nil
+	case ".cs":
+		return model.Csharp, nil
+	case ".ps1", ".psm1", ".psd1":
+		return model.Powershell, nil
 	}
-	return "", fmt.Errorf("无法判断 %s 的语言；请传 --lang python|java", unit)
+	return "", fmt.Errorf("无法判断 %s 的语言；请传 --lang", unit)
 }

@@ -13,11 +13,16 @@ Go 端口保留原始程序的函数、参数和错误形状，因此 `diff` 能
 
 | 源语言 | 状态 | 最近一次运行 | 结果 |
 | --- | --- | --- | --- |
+| TypeScript/JavaScript | 已验证 | `testdata/ts/textkit/slug.ts`（Node 24.21，macOS arm64） | 86/86 条用例，gate 通过 |
 | Python | 已验证 | `testdata/python/textkit/slug.py`（Python 3.9.6，macOS arm64） | 91/91 条用例，gate 通过 |
+| Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`（Ruby 2.6.10，macOS arm64） | 90/90 条用例，gate 通过 |
 | Java | 已验证 | `testdata/java/.../TextKit.java`（OpenJDK 27，macOS arm64） | 105/105 条用例，gate 通过 |
 
-`analyze`、`bridge`、`record`、`diff`、`gate`、`map` 两种语言都可用。`record` 和 `diff`
-需要源语言运行时（`python3`，或可运行的 JDK）；`analyze` 和 `bridge` 是纯 Go，无需运行时。
+支持的源语言（不含 Go/Rust）：TypeScript/JavaScript、Python、Ruby、Java。
+`analyze`、`bridge`、`record`、`diff`、`gate`、`map` 四种语言都可用；`record` 和 `diff`
+需要源语言运行时（`node`、`python3`、`ruby`，或可运行的 JDK）；`analyze` 和 `bridge`
+是纯 Go，无需运行时。C、Kotlin、PHP、C#、PowerShell 的适配器尚待实现，`--lang` 已接受
+这些名字但会明确报“尚不支持”。
 
 精确命令和结果见 [STATUS.md](STATUS.md)。与 rust-anything 的命令、参数、内部包和函数
 对齐情况见 [ALIGNMENT.md](ALIGNMENT.md)。
@@ -132,8 +137,9 @@ JSON 无法表达 NaN、Infinity、-0 或 bytes，所以值使用标记，与 ru
   允许时才可换序。
 - **浮点**默认精确匹配；传 `--float-tolerance` 才允许误差；NaN、Infinity 和 -0 按值比较。
 - **无法建模的值**（自定义类、集合、孤立代理项）录制为 `$repr`，`diff` 跳过。
-- **尚未实现**：`bench`、`shadow`、`enable`、`disable`、`package`、whole-app 前端、
-  C 源、`--pin-clock`、`--from-tests`、`fuzz`、`profile`、`report`、`rules`、MCP。
+- **尚未实现**：C、Kotlin、PHP、C#、PowerShell 适配器；`bench`、`shadow`、`enable`、
+  `disable`、`package`、whole-app 前端、`--pin-clock`、`--from-tests`、`fuzz`、`profile`、
+  `report`、`rules`、MCP；以及 rust-anything 的 16 个顶层命令和 7 个 `app` 子命令。
   完整差距见 [ALIGNMENT.md](ALIGNMENT.md)。
 - **Python 导入**：`record` 把源根目录加入 `sys.path`，再按点分模块名导入（`src/` 布局
   会自动找到 `src/`）。导入布局特殊的仓库可能需要调整 `golang-anything.json` 里的
@@ -147,6 +153,7 @@ golang-anything/
   internal/model/     方言类型、函数、manifest、命名转换
   internal/pyparse/   Python 发现（顶层 def、注解、默认值、风险）
   internal/javaparse/ Java 发现（public static 方法、类型、风险）
+  internal/lang/      TypeScript/JavaScript、Ruby 适配器与注册表
   internal/cases/     边界用例生成、标记编解码、比较
   internal/drivers/   Python 和 Java 录制驱动（固定模板）
   internal/gotarget/  端口代码生成、record/diff 编排、gate

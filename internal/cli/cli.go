@@ -15,6 +15,7 @@ import (
 	"golang-anything/internal/analyze"
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/javaparse"
+	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
 	"golang-anything/internal/pyparse"
@@ -61,13 +62,13 @@ func usage() {
 
 用法：golang-anything <命令> [参数]
 
-  analyze <repo> [--lang python|java] [--json]
+  analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--json]
       列出单元、导出函数、风险和建议起点。
 
-  bridge <repo> <unit> [--lang python|java] [--out DIR] [--package NAME] [--force]
+  bridge <repo> <unit> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--out DIR] [--package NAME] [--force]
       写出带 port.go 桩和 golang-anything.json 的 Go 模块。
 
-  record <port-dir> [--runs 2] [--timeout 10m] [--python PATH] [--java PATH] [--javac PATH]
+  record <port-dir> [--runs 2] [--timeout 10m] [--node PATH] [--ruby PATH] [--python PATH] [--java PATH] [--javac PATH] [--clang PATH] [--php PATH] [--pwsh PATH] [--kotlin PATH] [--dotnet PATH]
       在生成的用例上运行原始程序，保存 cases.jsonl。
 
   diff <port-dir> [--float-tolerance 0]
@@ -99,8 +100,22 @@ func parseLang(s string) (model.Lang, error) {
 		return model.Python, nil
 	case "java":
 		return model.Java, nil
+	case "typescript", "ts", "javascript", "js":
+		return model.Ts, nil
+	case "c":
+		return model.C, nil
+	case "ruby", "rb":
+		return model.Ruby, nil
+	case "kotlin", "kt":
+		return model.Kotlin, nil
+	case "php":
+		return model.Php, nil
+	case "csharp", "cs", "c#":
+		return model.Csharp, nil
+	case "powershell", "pwsh", "ps1":
+		return model.Powershell, nil
 	}
-	return "", fmt.Errorf("未知语言 %q；请使用 python 或 java", s)
+	return "", fmt.Errorf("未知语言 %q；请使用 python、java、typescript、c、ruby、kotlin、php、csharp 或 powershell", s)
 }
 
 func reorder(args []string, boolFlags ...string) []string {
@@ -130,13 +145,13 @@ func reorder(args []string, boolFlags ...string) []string {
 
 func cmdAnalyze(args []string) int {
 	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
-	langFlag := fs.String("lang", "", "python 或 java")
+	langFlag := fs.String("lang", "", "源语言")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		return fail("用法：golang-anything analyze <repo> [--lang python|java] [--json]")
+		return fail("用法：golang-anything analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--json]")
 	}
 	lang, err := parseLang(*langFlag)
 	if err != nil {
@@ -178,7 +193,7 @@ func cmdAnalyze(args []string) int {
 
 func cmdBridge(args []string) int {
 	fs := flag.NewFlagSet("bridge", flag.ContinueOnError)
-	langFlag := fs.String("lang", "", "python 或 java")
+	langFlag := fs.String("lang", "", "源语言")
 	outFlag := fs.String("out", "", "输出目录")
 	pkgFlag := fs.String("package", "", "Go 包名")
 	force := fs.Bool("force", false, "写入非空目录")
@@ -227,7 +242,11 @@ func cmdBridge(args []string) int {
 	case model.Java:
 		unit = javaparse.Parse(unitPath, src)
 	default:
-		return fail("unsupported language %s", lang)
+		u, err := langpkg.Parse(lang, unitPath, src)
+		if err != nil {
+			return fail("%v", err)
+		}
+		unit = u
 	}
 	if len(unit.Funcs) == 0 {
 		return fail("%s 中没有导出的函数", unitPath)
@@ -271,6 +290,8 @@ func cmdBridge(args []string) int {
 		sourceRoot = pyparse.SourceRoot(root, unitPath)
 	case model.Java:
 		sourceRoot = javaparse.SourceRoot(root, unitPath)
+	default:
+		sourceRoot = langpkg.SourceRoot(lang, root, unitPath)
 	}
 	m := model.Manifest{
 		Lang:        lang,
@@ -325,6 +346,13 @@ func cmdRecord(args []string) int {
 	python := fs.String("python", "", "python3 可执行文件")
 	java := fs.String("java", "", "java 可执行文件")
 	javac := fs.String("javac", "", "javac 可执行文件")
+	node := fs.String("node", "", "node 可执行文件")
+	ruby := fs.String("ruby", "", "ruby 可执行文件")
+	clang := fs.String("clang", "", "clang 可执行文件")
+	php := fs.String("php", "", "php 可执行文件")
+	pwsh := fs.String("pwsh", "", "pwsh 可执行文件")
+	kotlin := fs.String("kotlin", "", "kotlin 可执行文件")
+	dotnet := fs.String("dotnet", "", "dotnet 可执行文件")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
@@ -333,6 +361,7 @@ func cmdRecord(args []string) int {
 	}
 	res, err := gotarget.Record(fs.Arg(0), gotarget.RecordOptions{
 		Runs: *runs, Timeout: *timeout, Python: *python, Java: *java, Javac: *javac,
+		Node: *node, Ruby: *ruby, Clang: *clang, Php: *php, Pwsh: *pwsh, Kotlin: *kotlin, Dotnet: *dotnet,
 	})
 	if err != nil {
 		return fail("%v", err)

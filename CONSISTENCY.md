@@ -48,8 +48,9 @@
 | `src/lang/mod.rs` | `internal/model` + 两个解析器 | 23 公共项 | 🟡 只支持 Python/Java | [E12] |
 | `src/lang/python.rs` | `internal/pyparse` | 9 公共项 | ✅ 核心 | [E5] |
 | `src/lang/java.rs` | `internal/javaparse` | 9 公共项 | ✅ 核心 | [E5] |
-| 其余 `src/lang/*.rs` | — | 72 公共项 | ❌ | [E30] |
-| `src/ts/*` | — | 45 公共项 | ❌ | [E30] |
+| `src/lang/ruby.rs` | `internal/lang/ruby.go` + `internal/drivers/ruby.go` | 9 公共项 | ✅ 核心 | [E32] |
+| 其余 `src/lang/*.rs`（C、Kotlin、PHP、C#、PowerShell） | — | — | ❌ | [E30] |
+| `src/ts/*` | `internal/lang/ts.go` + `internal/drivers/ts.go` | 45 公共项 | 🟡 函数/ESM/CJS 子集 | [E31] |
 | `src/risks.rs` | `pyparse`/`javaparse` 风险表 | 11 公共项 | 🟡 34 标题 vs 30 条 | [E15] |
 | `src/crates.rs` + `crates.toml` | — | 2 公共项 | ❌ | [E30] |
 | `src/profile.rs` | — | 11 公共项 | ❌ | [E30] |
@@ -217,6 +218,8 @@
 | 证据 | 结果 | 证据 |
 | --- | --- | --- |
 | Python fixture | 91/91，gate 通过 | [E19][E22] |
+| TypeScript/JavaScript fixture | 86/86，gate 通过 | [E33] |
+| Ruby fixture | 90/90，gate 通过 | [E34] |
 | Java fixture | 105/105，gate 通过 | [E20][E22] |
 | `go test -count=1 ./...` | 全绿 | [E21] |
 | `go vet ./...` | 通过 | [E21] |
@@ -229,11 +232,11 @@
 
 - [x] 核心闭环包存在：`analyze`、`gotarget`、`cases`、`drivers`、`proc` [E5]–[E11]
 - [x] 类型方言：`model.Type` + `GoType`/`Zero`/`Bridgeable` [E26]
-- [x] Python/Java 解析器 [E5]
+- [x] TypeScript/JavaScript、Python、Ruby、Java 解析器 [E5][E31][E32]
 - [x] 生成 `port.go` 桩 [E6]
 - [x] 生成 diff 驱动 [E8]
 - [x] gate 12 项检查 [E9]
-- [ ] 其余 7 种源语言 [E30]
+- [ ] 其余 5 种源语言（C、Kotlin、PHP、C#、PowerShell） [E30]
 - [ ] `ts/*` 等价物 [E30]
 - [ ] `crates.toml` 的 Go module 对照 [E30]
 - [ ] profile/fuzz/shadow/report/mcp/setup/package/whole-app/app/lift/wire/drift [E30]
@@ -265,6 +268,7 @@
 - [x] 错误类型比较 [E8][E19]
 - [x] Python 默认参数展开 [E7][E19]
 - [x] Java 泛型容器转换 [E7][E20]
+- [x] TypeScript/JavaScript 与 Ruby 闭环 [E33][E34]
 - [x] Unicode/UTF-16 用例 [E19][E20]
 - [x] map 顺序变通配 [E7]
 - [ ] 覆盖行 [E9][E30]
@@ -334,6 +338,11 @@
 | E24 | G | 公开仓库：https://github.com/shark2202/golang-anything；默认分支 `main`；初始提交 `27881fa` | `gh repo view shark2202/golang-anything --json url,visibility,defaultBranchRef` |
 | E29 | G | 文档：`README.md`、`STATUS.md`、`ALIGNMENT.md`、`CONSISTENCY.md` | `git ls-files '*.md'` |
 | E30 | S | 缺失命令/源语言的清单来自 `Cmd`/`AppCmd` 与 CodeGraph 符号差集 | `codegraph node Cmd --file src/main.rs`、`codegraph node AppCmd --file src/main.rs` |
+| E31 | S | TypeScript/JavaScript 适配器：`internal/lang/ts.go`、`internal/drivers/ts.go`、`testdata/ts` | `go test ./internal/lang -run TestParseTS` |
+| E32 | S | Ruby 适配器：`internal/lang/ruby.go`、`internal/drivers/ruby.go`、`testdata/ruby` | `go test ./internal/lang -run TestParseRuby` |
+| E33 | R | TypeScript/JavaScript fixture 86/86；`TestTSLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestTSLoop` |
+| E34 | R | Ruby fixture 90/90；`TestRubyLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestRubyLoop` |
+| E35 | S | `--lang`/运行时参数：`internal/cli/cli.go`；`internal/lang/lang.go` | `go test ./internal/lang` |
 
 ## 6. 如何复现证据
 
@@ -381,3 +390,37 @@ git log --oneline -1
 
 > 说明：行为等价目前只证明了两条 fixture 闭环；真实仓库、并发、跨平台和覆盖行仍未验证。
 > 本清单是“当前状态”，不是“已完成”的宣称。证据编号可直接在 §5 定位到源码行、测试或运行命令。
+
+
+## 8. 本次新增：TypeScript/JavaScript 与 Ruby
+
+| 语言 | 状态 | 证据 |
+| --- | --- | --- |
+| TypeScript/JavaScript | ✅ 已验证 86/86 | [E31][E33] |
+| Ruby | ✅ 已验证 90/90 | [E32][E34] |
+| Python | ✅ 已验证 91/91 | [E19] |
+| Java | ✅ 已验证 105/105 | [E20] |
+| C | ❌ 待实现 | [E30] |
+| Kotlin | ❌ 待实现 | [E30] |
+| PHP | ❌ 待实现 | [E30] |
+| C# | ❌ 待实现 | [E30] |
+| PowerShell | ❌ 待实现 | [E30] |
+| Go | ➖ 按用户要求排除 | — |
+| Rust | ➖ 目标语言 | — |
+
+本次落地的 CLI 表面：
+
+- `--lang` 接受 `typescript`/`ts`/`javascript`/`js`、`ruby`/`rb`、`python`/`py`、
+  `java`、`c`、`kotlin`/`kt`、`php`、`csharp`/`cs`/`c#`、`powershell`/`pwsh`/`ps1`。
+- `record` 增加 `--node`、`--ruby`、`--python`、`--java`、`--javac`、`--clang`、`--php`、
+  `--pwsh`、`--kotlin`、`--dotnet`。
+- `analyze` 自动识别 `.ts/.tsx/.mts/.cts/.js/.jsx/.mjs/.cjs` 和 `.rb`。
+- 尚未实现的语言会在 `bridge`/`record` 处明确报“尚不支持”，不会静默产生错误端口。
+
+仍未对齐的部分：
+
+- C、Kotlin、PHP、C#、PowerShell 适配器。
+- rust-anything 的 16 个顶层命令和 7 个 `app` 子命令。
+- CLI 参数 P0：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`--redact`、
+  `--json`（diff）、`map --write/--check`、`analyze` 默认 Markdown。
+- 真实仓库验证、CI 矩阵、LICENSE、发行物。

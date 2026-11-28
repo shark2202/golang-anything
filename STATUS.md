@@ -9,23 +9,27 @@
 
 | 语言 | 状态 | 最近一次运行 | 结果 |
 | --- | --- | --- | --- |
+| TypeScript/JavaScript | 已验证 | `testdata/ts/textkit/slug.ts`，macOS arm64，Node 24.21.0，Go 1.26.11 | 86/86 条用例，gate 通过 |
 | Python | 已验证 | `testdata/python/textkit/slug.py`，macOS arm64，Python 3.9.6，Go 1.26.11 | 91/91 条用例，gate 通过 |
+| Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`，macOS arm64，Ruby 2.6.10，Go 1.26.11 | 90/90 条用例，gate 通过 |
 | Java | 已验证 | `testdata/java/demo/src/main/java/com/example/TextKit.java`，macOS arm64，Homebrew OpenJDK 27，Go 1.26.11 | 105/105 条用例，gate 通过 |
 
-Python 单元覆盖 Unicode 小写和 `isalnum`（重音、CJK、emoji 文本）、空白切分、默认参数、
-负 `maxLength` 切片，以及录制到的 `ValueError`。Java 单元覆盖 UTF-16 字符串长度和切片、
-`Character.isLetterOrDigit`、`Locale.ROOT` 小写、`List<String>` 结果、`List<Integer>`
-参数（泛型容器逐元素转换），以及录制到的 `IllegalArgumentException`。
+TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` 的 `slice` 语义，以及
+`RangeError`。Python 单元覆盖 Unicode 小写和 `isalnum`（重音、CJK、emoji 文本）、空白
+切分、默认参数、负 `maxLength` 切片，以及 `ValueError`。Ruby 单元覆盖 YARD 类型、
+`module_function`、负索引切片，以及 `ArgumentError`。Java 单元覆盖 UTF-16 字符串长度和
+切片、`Character.isLetterOrDigit`、`Locale.ROOT` 小写、`List<String>` 结果、
+`List<Integer>` 参数（泛型容器逐元素转换），以及 `IllegalArgumentException`。
 
 ## 命令
 
 | 命令 | 状态 | 说明 |
 | --- | --- | --- |
-| `analyze` | 已验证 | 两种 fixture；单元、函数、保留函数、风险、就绪度、优先级、建议起点；`--json` |
-| `bridge` | 已验证 | 两种 fixture；生成的包能通过 `go build`；非空目录需 `--force`；没有可桥接函数时拒绝 |
-| `record` | 已验证 | 两种 fixture；跑两遍；展开默认参数；报告通配；保存源码和用例指纹 |
-| `diff` | 已验证 | 两种 fixture；91/91 和 105/105；差异列表和汇总 |
-| `gate` | 已验证 | 两种 fixture；十二项检查；防作弊由测试覆盖 |
+| `analyze` | 已验证 | 四种 fixture；单元、函数、保留函数、风险、就绪度、优先级、建议起点；`--json` |
+| `bridge` | 已验证 | 四种 fixture；生成的包能通过 `go build`；非空目录需 `--force`；没有可桥接函数时拒绝 |
+| `record` | 已验证 | 四种 fixture；跑两遍；展开 Python 默认参数；报告通配；保存源码和用例指纹；`--node`/`--ruby`/`--python`/`--java`/`--javac` |
+| `diff` | 已验证 | 四种 fixture；86/86、91/91、90/90 和 105/105；差异列表和汇总 |
+| `gate` | 已验证 | 四种 fixture；十二项检查；防作弊由测试覆盖 |
 | `map` | 已测试 | `analyze.Ports` 扫描已录制端口 |
 | `doctor` | 已测试 | 查找 `go`、`python3`、`java`、`javac`；报告无法运行的桩 |
 
@@ -60,8 +64,9 @@ Python 单元覆盖 Unicode 小写和 `isalnum`（重音、CJK、emoji 文本）
 - `internal/cli`：两条端到端闭环；桩失败；gate 防作弊（三个硬编码录制字面量、`panic`、
   `unsafe`、删除测试、编辑录制、弱化 API 签名）。
 
-没有可运行的 JDK，或 JDK 不在 `PATH` 与 `/opt/homebrew/opt/openjdk/bin` 时，Java 闭环
-跳过。
+没有 `node`、`ruby`、可运行的 JDK，或 JDK 不在 `PATH` 与 `/opt/homebrew/opt/openjdk/bin`
+时，对应闭环跳过。C、Kotlin、PHP、C#、PowerShell 适配器尚未实现；`--lang` 接受名字但会
+明确报“尚不支持”。
 
 ## 尚未覆盖
 
