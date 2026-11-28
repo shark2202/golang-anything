@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"math/rand"
 	"reflect"
 	"testing"
 
@@ -153,5 +154,27 @@ func TestWriteReadCalls(t *testing.T) {
 	}
 	if f, ok := Normalize(args[0]).(float64); !ok || !math.IsNaN(f) {
 		t.Fatalf("NaN arg = %#v", Normalize(args[0]))
+	}
+}
+
+func TestGenerateFreshDeterministic(t *testing.T) {
+	fn := model.Func{
+		Name: "f", GoName: "F",
+		Params: []model.Param{
+			{Name: "s", Type: model.Type{Kind: model.String}},
+			{Name: "n", Type: model.Type{Kind: model.Int}},
+			{Name: "xs", Type: model.Type{Kind: model.List, Elem: &model.Type{Kind: model.String}}},
+		},
+		Results: []model.Type{{Kind: model.String}},
+	}
+	a := GenerateFresh([]model.Func{fn}, 20, rand.New(rand.NewSource(7)))
+	b := GenerateFresh([]model.Func{fn}, 20, rand.New(rand.NewSource(7)))
+	if len(a) != 20 {
+		t.Fatalf("cases = %d", len(a))
+	}
+	ja, _ := json.Marshal(Encode(a))
+	jb, _ := json.Marshal(Encode(b))
+	if string(ja) != string(jb) {
+		t.Fatal("same seed produced different cases")
 	}
 }

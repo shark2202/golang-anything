@@ -464,3 +464,37 @@ func TestJavaLoop(t *testing.T) {
 func javaTools() (string, string, bool) {
 	return proc.FindJava()
 }
+
+func TestFuzzKeep(t *testing.T) {
+	_, port := setupPython(t)
+	portFile := filepath.Join(port, "port.go")
+	b, err := os.ReadFile(portFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := strings.Replace(string(b), "return slug, nil", `return slug + "!", nil`, 1)
+	if broken == string(b) {
+		t.Fatal("fixture port changed; update this test's replacement")
+	}
+	if err := os.WriteFile(portFile, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	casesPath := filepath.Join(port, "cases.jsonl")
+	before, err := gotarget.JSONLineCount(casesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "fuzz", port, "--cases", "20", "--seed", "1", "--keep"); code != 0 {
+		t.Fatalf("fuzz 退出码 = %d", code)
+	}
+	after, err := gotarget.JSONLineCount(casesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after <= before {
+		t.Fatalf("fuzz --keep 没有追加用例：%d -> %d", before, after)
+	}
+	if code := run(t, "gate", port); code == 0 {
+		t.Fatal("坏端口的 gate 应失败")
+	}
+}

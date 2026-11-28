@@ -57,8 +57,9 @@ go build -o golang-anything .
 # 4. 实现 ./go/slug/port.go，然后用 Go 端口回放每一条用例
 ./golang-anything diff ./go/slug
 
-# 5. 计时（可选）
+# 5. 计时与模糊测试（可选）
 ./golang-anything bench ./go/slug
+./golang-anything fuzz ./go/slug --cases 200 --time 10 --keep
 
 # 6. 一次跑完所有检查
 ./golang-anything gate ./go/slug
@@ -76,6 +77,7 @@ go build -o golang-anything .
 | 移植 | （由 agent 完成） | 实现 `port.go`。 |
 | 回放 | `diff <port-dir>` | 按调用方的方式调用 Go 端口，回放每一条用例，报告用例和第一个差异。 |
 | 计时 | `bench <port-dir>` | 在原始运行时和 Go 端口进程内分别计时，报告每条函数的 ns/call 和加速比；需要先 `record`。 |
+| 模糊测试 | `fuzz <port-dir>` | 用新种子生成输入，跑原始程序并用 Go 端口比较，找出录制遗漏；`--keep` 追加失败用例。 |
 | 门禁 | `gate <port-dir>` | gofmt、vet、build、test、干净回放、原始 API、无 `unsafe`/cgo、原始程序返回错误处无 `panic`、无硬编码录制值、测试未减少、录制未被编辑、体积上限。 |
 
 录制同时保存指纹：原始程序所在目录的文件和 `cases.jsonl` 都取哈希。原始程序变化后，`diff`

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand"
 	"os"
+	"strings"
 
 	"golang-anything/internal/model"
 )
@@ -251,4 +253,115 @@ func ReadCalls(path string) ([]Call, error) {
 		out = append(out, Call{Fn: rec.Fn, Args: args})
 	}
 	return out, sc.Err()
+}
+
+// GenerateFresh 用种子生成新的随机输入，供 fuzz 发现录制遗漏。
+func GenerateFresh(funcs []model.Func, count int, rng *rand.Rand) []Call {
+	var out []Call
+	for _, fn := range funcs {
+		if ok, _ := fn.Bridgeable(); !ok {
+			continue
+		}
+		for i := 0; i < count; i++ {
+			args := make([]any, len(fn.Params))
+			for j, p := range fn.Params {
+				args[j] = randomValue(p.Type, rng)
+			}
+			out = append(out, Call{Fn: fn.Name, Args: args})
+		}
+	}
+	return out
+}
+
+var fuzzStrings = []string{
+	"", "a", "abc", "héllo", "日本語", "😀", " padded ", "a-b", "A1b2",
+	"fuzz", "İstanbul", "ß", "line1\nline2", "-0", "zz", "Hello, World!",
+}
+
+var fuzzAlphabet = []rune("abcxyzABC019 -_.\t\né日😀")
+
+func randomString(rng *rand.Rand) string {
+	if rng.Intn(4) == 0 {
+		return fuzzStrings[rng.Intn(len(fuzzStrings))]
+	}
+	n := rng.Intn(13)
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		b.WriteRune(fuzzAlphabet[rng.Intn(len(fuzzAlphabet))])
+	}
+	return b.String()
+}
+
+func randomInt(rng *rand.Rand) int64 {
+	edges := []int64{0, 1, -1, 2, -2, 42, -42, 127, 128, -128, 2147483647, -2147483648}
+	if rng.Intn(3) == 0 {
+		return edges[rng.Intn(len(edges))]
+	}
+	return int64(rng.Intn(2001) - 1000)
+}
+
+func randomFloat(rng *rand.Rand) float64 {
+	edges := []float64{0, math.Copysign(0, -1), 1, -1, 0.5, -0.5, 1e308, -1e308, math.NaN(), math.Inf(1), math.Inf(-1)}
+	if rng.Intn(3) == 0 {
+		return edges[rng.Intn(len(edges))]
+	}
+	return rng.Float64()*200 - 100
+}
+
+func randomValue(t model.Type, rng *rand.Rand) any {
+	switch t.Kind {
+	case model.String:
+		return randomString(rng)
+	case model.Int, model.Int64:
+		return randomInt(rng)
+	case model.Int32:
+		return int32(randomInt(rng))
+	case model.Float64:
+		return randomFloat(rng)
+	case model.Float32:
+		return float32(randomFloat(rng))
+	case model.Bool:
+		return rng.Intn(2) == 0
+	case model.Bytes:
+		n := rng.Intn(9)
+		b := make([]byte, n)
+		rng.Read(b)
+		return b
+	case model.List:
+		n := rng.Intn(4)
+		items := make([]any, n)
+		for i := range items {
+			items[i] = randomValue(elemType(t), rng)
+		}
+		return items
+	case model.Map:
+		n := rng.Intn(3)
+		m := map[string]any{}
+		keys := []string{"a", "b", ""}
+		for i := 0; i < n; i++ {
+			m[keys[i]] = randomValue(elemType(t), rng)
+		}
+		return m
+	case model.Optional:
+		if rng.Intn(4) == 0 {
+			return nil
+		}
+		return randomValue(elemType(t), rng)
+	}
+	switch rng.Intn(7) {
+	case 0:
+		return randomString(rng)
+	case 1:
+		return randomInt(rng)
+	case 2:
+		return randomFloat(rng)
+	case 3:
+		return rng.Intn(2) == 0
+	case 4:
+		return nil
+	case 5:
+		return []any{randomString(rng)}
+	default:
+		return map[string]any{"k": randomString(rng)}
+	}
 }

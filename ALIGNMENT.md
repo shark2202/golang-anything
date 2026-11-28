@@ -43,7 +43,7 @@ python3 /tmp/parse_cli.py > /tmp/rust_cli.tsv
 | `build` | `[crate_dir="."] --profile --abi --api --ndk --jni-libs` | — | ❌ | 增加 `build`（`go build ./...`）；Android 参数 ➖ |
 | `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance --redact --json` | ✅ 核心参数 | 默认 `.`、`--redact`、`--json` 已对齐；`--ignore-key-order` 无操作（map 按 key 比较） |
 | `bench` | `[crate_dir="."] --min-ms --resolve-from --json --node-arg` | `[port-dir] --min-ms 200 --json --python/--java/--node/--ruby` | 🟡 | 进程内计时已实现；需先 record；TS/Python/Java/Ruby |
-| `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | — | ❌ | 实现新种子用例与 `--keep` |
+| `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | `[port-dir] --cases 200 --seed --time --keep --json --python/--java/--node/--ruby` | 🟡 | 核心参数已实现；需先 record |
 | `profile` | `repo --json --lang -- <cmd>` | — | ❌ | Python `cProfile`、Java JFR/pprof 适配 |
 | `go` | `--root --agent --function --lang --count --rounds --json -- <cmd>` | — | ❌ | 热路径闭环 |
 | `enable` | `crate_dir --only --partial --force --json` | — | ❌ | 源码内改写开关 |

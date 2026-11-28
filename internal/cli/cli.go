@@ -43,6 +43,8 @@ func Run(args []string) int {
 		return cmdGate(args[1:])
 	case "bench":
 		return cmdBench(args[1:])
+	case "fuzz":
+		return cmdFuzz(args[1:])
 	case "map":
 		return cmdMap(args[1:])
 	case "doctor":
@@ -81,6 +83,9 @@ func usage() {
 
   bench <port-dir> [--min-ms 200] [--json]
       在原始运行时和 Go 端口进程内计时，报告每条函数的 ns/call 和加速比。
+
+  fuzz <port-dir> [--cases 200] [--seed N] [--time SECS] [--keep] [--json]
+      生成新种子输入，跑原始程序并用 Go 端口比较；--keep 追加失败用例。
 
   map <repo> [--json]
       列出仓库下的每个端口。
@@ -512,6 +517,49 @@ func cmdGate(args []string) int {
 		return 1
 	}
 	fmt.Println("\ngate 通过")
+	return 0
+}
+
+func cmdFuzz(args []string) int {
+	fs := flag.NewFlagSet("fuzz", flag.ContinueOnError)
+	casesN := fs.Int("cases", 200, "每个函数每轮的新用例数")
+	seed := fs.Int64("seed", 0, "第一轮种子；0 表示随机并打印")
+	secs := fs.Float64("time", 0, "持续运行的秒数；0 表示只跑一轮")
+	keep := fs.Bool("keep", false, "把失败用例追加到 cases.jsonl")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	python := fs.String("python", "", "python3 可执行文件")
+	java := fs.String("java", "", "java 可执行文件")
+	javac := fs.String("javac", "", "javac 可执行文件")
+	node := fs.String("node", "", "node 可执行文件")
+	ruby := fs.String("ruby", "", "ruby 可执行文件")
+	if err := fs.Parse(reorder(args, "json", "keep", "force")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything fuzz [port-dir] [--cases 200] [--seed N] [--time SECS] [--keep] [--json]")
+	}
+	portDir := fs.Arg(0)
+	if portDir == "" {
+		portDir = "."
+	}
+	res, err := gotarget.Fuzz(portDir, gotarget.FuzzOptions{
+		Cases: *casesN, Seed: *seed, Time: time.Duration(*secs * float64(time.Second)), Keep: *keep,
+		Record: gotarget.RecordOptions{
+			Timeout: 10 * time.Minute, Python: *python, Java: *java, Javac: *javac, Node: *node, Ruby: *ruby,
+		},
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	for i, r := range res.Rounds {
+		fmt.Printf("第 %d 轮（seed=%d）：%d/%d 匹配，%d 不同\n", i+1, r.Seed, r.Passed, r.Cases, r.Failed)
+	}
+	if res.Kept > 0 {
+		fmt.Printf("已追加 %d 条失败用例到 cases.jsonl\n", res.Kept)
+	}
 	return 0
 }
 

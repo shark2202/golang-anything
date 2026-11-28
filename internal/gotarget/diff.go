@@ -27,14 +27,19 @@ type DiffResult struct {
 	RecordedAt    string
 }
 
-// Diff 按调用方的方式调用 Go 端口，回放每一条录制用例。
+// Diff 回放端口目录里的 cases.jsonl。
 func Diff(portDir string, tol float64, redact bool) (DiffResult, error) {
+	casesPath, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl"))
+	if err != nil {
+		return DiffResult{}, err
+	}
+	return diffWithCases(portDir, casesPath, tol, redact)
+}
+
+// diffWithCases 回放指定用例文件，供 diff 和 fuzz 共用。
+func diffWithCases(portDir, casesPath string, tol float64, redact bool) (DiffResult, error) {
 	var res DiffResult
 	m, err := ReadManifest(portDir)
-	if err != nil {
-		return res, err
-	}
-	casesPath, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl"))
 	if err != nil {
 		return res, err
 	}

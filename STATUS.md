@@ -42,6 +42,7 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 | `record` | 已验证 | 四种 fixture；`--count 200`、`--inputs`、`--float-tolerance`、`--runs`、`--timeout`；展开 Python 默认参数；报告通配；保存源码和用例指纹 |
 | `diff` | 已验证 | 四种 fixture；86/86、91/91、90/90 和 105/105；默认 `.`；`--redact`、`--json`；差异列表和汇总 |
 | `bench` | 已验证 | vercel/ms、colorsys、Jdk、Ruby fixture；`--min-ms 200`、`--json`；叶子函数通常更慢 |
+| `fuzz` | 已测试 | Python fixture；`--cases`、`--seed`、`--time`、`--keep`、`--json`；`TestFuzzKeep` 验证追加后 gate 失败 |
 | `gate` | 已验证 | 四种 fixture；默认 `.`；十二项检查；防作弊由测试覆盖 |
 | `map` | 已测试 | `analyze.Ports` 扫描已录制端口；`--write` 写 `PORT_MAP.md`；`--check` 录制过期退出 1 |
 | `doctor` | 已测试 | 查找 `go`、`python3`、`java`、`javac`；`--json`；报告无法运行的桩 |

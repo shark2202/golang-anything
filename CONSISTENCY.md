@@ -121,6 +121,7 @@
 | `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --float-tolerance --runs --timeout --node --ruby --python --java --javac` | 🟡 缺 `--from-tests`/`--pin-clock`；`--ignore-key-order` 无操作（map 按 key 比较） | [E2][E3] |
 | `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance --redact --json` | ✅ 核心参数 | [E2][E3] |
 | `bench` | `[crate_dir="."] --min-ms --resolve-from --json --node-arg` | `[port-dir] --min-ms 200 --json --python/--java/--node/--ruby` | 🟡 核心参数；需先 record | [E40] |
+| `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | `[port-dir] --cases 200 --seed --time --keep --json --python/--java/--node/--ruby` | 🟡 核心参数；需先 record | [E41] |
 | `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | 🟡 检查名/schema | [E2][E3] |
 | `map` | `repo --crates --write --check --json` | `[repo="."] --json --write --check` | 🟡 缺 `--crates` | [E2][E3] |
 | `doctor` | `--json` | `--json` | ✅ | [E2][E3] |
@@ -272,6 +273,7 @@
 - [x] TypeScript/JavaScript 与 Ruby 闭环 [E33][E34]
 - [x] 四个官方案例（vercel/ms、Fuse.js、colorsys、Jdk） [E36][E37][E38][E39]
 - [x] `bench`（进程内计时，TS/Python/Java/Ruby） [E40]
+- [x] `fuzz`（新种子、`--keep`） [E41]
 - [x] Unicode/UTF-16 用例 [E19][E20]
 - [x] map 顺序变通配 [E7]
 - [ ] 覆盖行 [E9][E30]
@@ -351,6 +353,7 @@
 | E38 | R | JDK Jdk.java 229/229；`TestOfficialJDK` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/java-jdk/` | `go test ./internal/cli -run TestOfficialJDK` |
 | E39 | R | Fuse.js relevance 3,414/3,414；`TestOfficialFuse` @ `internal/cli/real_world_test.go`；官方 cases/Go 端口在 `testdata/real/fuse/` | `go test ./internal/cli -run TestOfficialFuse` |
 | E40 | R | `bench`：`internal/gotarget/bench.go`；驱动 bench 模式在 `internal/drivers/`；`TestOfficialVercelMS`/`TestOfficialColorsys`/`TestOfficialJDK` 末尾运行 `bench --min-ms 10` | `go test ./internal/cli -run 'TestOfficial'` |
+| E41 | R | `fuzz`：`internal/gotarget/fuzz.go`、`cases.GenerateFresh`；`TestFuzzKeep` 验证 `--keep` 追加后 gate 失败 | `go test ./internal/cli -run TestFuzzKeep` |
 
 ## 6. 如何复现证据
 
