@@ -87,13 +87,14 @@ type Manifest struct {
 
 // RecordedFrom 保存原始程序和录制用例的指纹。
 type RecordedFrom struct {
-	Schema     string `json:"schema"`
-	Lang       Lang   `json:"lang"`
-	Unit       string `json:"unit"`
-	SourceHash string `json:"sourceHash"`
-	CasesHash  string `json:"casesHash"`
-	Cases      int    `json:"cases"`
-	RecordedAt string `json:"recordedAt"`
+	Schema         string  `json:"schema"`
+	Lang           Lang    `json:"lang"`
+	Unit           string  `json:"unit"`
+	SourceHash     string  `json:"sourceHash"`
+	CasesHash      string  `json:"casesHash"`
+	Cases          int     `json:"cases"`
+	FloatTolerance float64 `json:"floatTolerance,omitempty"`
+	RecordedAt     string  `json:"recordedAt"`
 }
 
 // Case 是一次录制调用。Args 和 Kwargs 是原生 Go 值；写出时经过

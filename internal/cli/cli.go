@@ -375,6 +375,8 @@ func cmdRecord(args []string) int {
 	runs := fs.Int("runs", 2, "原始程序运行次数")
 	count := fs.Int("count", 200, "每个函数生成的用例数")
 	inputs := fs.String("inputs", "", "额外用例 JSONL")
+	floatTolerance := fs.Float64("float-tolerance", 0, "浮点结果的相对容差，保存在 recorded-from.json")
+	ignore := fs.Bool("ignore-key-order", false, "对象按 key 比较，顺序本就忽略（占位）")
 	timeout := fs.Duration("timeout", 10*time.Minute, "每次驱动运行的超时")
 	python := fs.String("python", "", "python3 可执行文件")
 	java := fs.String("java", "", "java 可执行文件")
@@ -389,15 +391,16 @@ func cmdRecord(args []string) int {
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
+	_ = *ignore
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--runs 2] [--timeout 10m]")
+		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--float-tolerance 0] [--runs 2] [--timeout 10m]")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
 		portDir = "."
 	}
 	res, err := gotarget.Record(portDir, gotarget.RecordOptions{
-		Runs: *runs, Count: *count, Inputs: *inputs,
+		Runs: *runs, Count: *count, Inputs: *inputs, FloatTolerance: *floatTolerance,
 		Timeout: *timeout, Python: *python, Java: *java, Javac: *javac,
 		Node: *node, Ruby: *ruby, Clang: *clang, Php: *php, Pwsh: *pwsh, Kotlin: *kotlin, Dotnet: *dotnet,
 	})
@@ -426,18 +429,37 @@ func unique(in []string) []string {
 
 func cmdDiff(args []string) int {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
-	tol := fs.Float64("float-tolerance", 0, "浮点结果的相对容差")
-	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
+	tol := fs.Float64("float-tolerance", 0, "浮点结果的相对容差；0 使用 record 保存的值")
+	redact := fs.Bool("redact", false, "只输出形状（类型、长度、哈希）")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	ignore := fs.Bool("ignore-key-order", false, "对象按 key 比较，顺序本就忽略（占位）")
+	if err := fs.Parse(reorder(args, "json", "force", "redact", "ignore-key-order")); err != nil {
 		return 2
 	}
+	_ = *ignore
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything diff [port-dir] [--float-tolerance 0]")
+		return fail("用法：golang-anything diff [port-dir] [--float-tolerance 0] [--redact] [--json]")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
 		portDir = "."
 	}
-	res, err := gotarget.Diff(portDir, *tol)
+	res, err := gotarget.Diff(portDir, *tol, *redact)
+	if *asJSON {
+		printJSON(struct {
+			Schema        string `json:"schema"`
+			Cases         int    `json:"cases"`
+			Passed        int    `json:"passed"`
+			Failed        int    `json:"failed"`
+			Skipped       int    `json:"skipped"`
+			SourceChanged bool   `json:"sourceChanged"`
+			Output        string `json:"output"`
+		}{"golang-anything/diff@1", res.Cases, res.Passed, res.Failed, res.Skipped, res.SourceChanged, res.Output})
+		if err != nil {
+			return 1
+		}
+		return 0
+	}
 	fmt.Print(res.Output)
 	if res.SourceChanged {
 		fmt.Fprintln(os.Stderr, "警告：原始程序在录制后发生变化；请重新运行 record")

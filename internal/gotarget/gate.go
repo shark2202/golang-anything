@@ -58,7 +58,7 @@ func Gate(portDir string) ([]Check, error) {
 	add(commandCheck("build", "go build ./...", portDir, "go", "build", "./..."))
 	add(commandCheck("test", "go test ./...", portDir, "go", "test", "./..."))
 
-	diffRes, diffErr := Diff(portDir, 0)
+	diffRes, diffErr := Diff(portDir, 0, false)
 	detail := lastLine(diffRes.Output)
 	if diffErr != nil && detail == "" {
 		detail = diffErr.Error()

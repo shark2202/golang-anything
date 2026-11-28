@@ -118,8 +118,8 @@
 | --- | --- | --- | --- | --- |
 | `analyze` | `[root="."] --json --out/-o --lang --whole-app` | `[repo="."] --lang --json --out/-o` | 🟡 缺 `--whole-app`；Markdown 已对齐 | [E2][E3] |
 | `bridge` | `root unit --kind --out/-o --name --force --keep --batch --as-json --allocator` | `bridge <repo> <unit> --lang --out/-o --name --package --force --keep` | 🟡 缺 `--batch`；其余已对齐 | [E2][E3] |
-| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --runs --timeout --node --ruby --python --java --javac` | 🟡 缺 `--float-tolerance` 等 | [E2][E3] |
-| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance` | 🟡 缺 `--redact`、`--json` | [E2][E3] |
+| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --float-tolerance --runs --timeout --node --ruby --python --java --javac` | 🟡 缺 `--from-tests`/`--pin-clock`；`--ignore-key-order` 无操作（map 按 key 比较） | [E2][E3] |
+| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance --redact --json` | ✅ 核心参数 | [E2][E3] |
 | `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | 🟡 检查名/schema | [E2][E3] |
 | `map` | `repo --crates --write --check --json` | `[repo="."] --json --write --check` | 🟡 缺 `--crates` | [E2][E3] |
 | `doctor` | `--json` | `--json` | ✅ | [E2][E3] |
@@ -146,8 +146,8 @@
 | `bridge` 产物 | `rust/<name>/{Cargo.toml,src/lib.rs,src/port.rs,rust-anything.json}` | `go/<pkg>/{go.mod,port.go,golang-anything.json}` | 🟡 | [E6][E13] |
 | `record` 产物 | `cases.jsonl` + `recorded-from.json` | 同名同格式 | ✅ | [E7][E18][E19][E20] |
 | `record` 默认用例数 | 200/函数 | 200/函数 | ✅ | [E7] |
-| `diff` 输出 | `passed/total` + path + 聚类 + `--redact` | `passed/total` + 用例号 + want/got | 🟡 | [E8][E19][E20] |
-| `diff --json` | 有 | 无 | ❌ | [E8] |
+| `diff` 输出 | `passed/total` + path + 聚类 + `--redact` | `passed/total` + 用例号 + want/got；`--redact` 只输出形状 | 🟡 缺 path/聚类 | [E8][E19][E20] |
+| `diff --json` | 有 | 有（`golang-anything/diff@1`） | ✅ | [E8] |
 | `gate` 输出 | PASS/FAIL + `--json` | PASS/FAIL + `--json` | 🟡 检查名/字段 | [E9][E22] |
 | 临时目录 | 共享 cargo target | Go 构建缓存 + `.golang-anything` | 🟡 | [E6] |
 
@@ -253,7 +253,7 @@
 - [x] `analyze` 默认 Markdown [E3]
 - [ ] `analyze` JSON schema 对齐 [E5]
 - [x] 默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs` [E3]
-- [ ] `--redact`、`--json`（diff）、`--ignore-key-order` [E3]
+- [x] `--redact`、`--json`（diff）；`--ignore-key-order` 无操作 [E3]
 - [x] `map --write/--check`（`--crates` 待实现） [E3]
 - [x] `doctor --json` [E3]
 - [ ] 16 个顶层命令 + 7 个 `app` 子命令 [E2][E4][E30]

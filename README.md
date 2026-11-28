@@ -26,8 +26,9 @@ C、Kotlin、PHP、C#、PowerShell 不在当前目标，`--lang` 接受名字但
 是纯 Go，无需运行时。
 
 当前目标的 CLI 已对齐：默认位置参数 `.`、`--out/-o`、`--name`、`--keep`、`--count`
-（默认 200）、`--inputs`、`map --write/--check`、`doctor --json`，`analyze` 默认输出
-Markdown、`--json` 输出机器可读报告。
+（默认 200）、`--inputs`、`--float-tolerance`、`diff --redact/--json`、
+`map --write/--check`、`doctor --json`，`analyze` 默认输出 Markdown、`--json` 输出机器
+可读报告。`--ignore-key-order` 被接受但无操作（Go 的 map 本就按 key 比较）。
 
 精确命令和结果见 [STATUS.md](STATUS.md)。与 rust-anything 的命令、参数、内部包和函数
 对齐情况见 [ALIGNMENT.md](ALIGNMENT.md)。

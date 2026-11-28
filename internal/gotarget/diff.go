@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -19,12 +20,15 @@ import (
 type DiffResult struct {
 	Output        string
 	Cases         int
+	Passed        int
+	Failed        int
+	Skipped       int
 	SourceChanged bool
 	RecordedAt    string
 }
 
 // Diff 按调用方的方式调用 Go 端口，回放每一条录制用例。
-func Diff(portDir string, tol float64) (DiffResult, error) {
+func Diff(portDir string, tol float64, redact bool) (DiffResult, error) {
 	var res DiffResult
 	m, err := ReadManifest(portDir)
 	if err != nil {
@@ -43,7 +47,7 @@ func Diff(portDir string, tol float64) (DiffResult, error) {
 	}
 	files := map[string]string{
 		"go.mod":     diffGoMod(m),
-		"main.go":    diffMain(m),
+		"main.go":    diffMain(m, redact),
 		"runtime.go": diffRuntime,
 	}
 	for name, text := range files {
@@ -55,6 +59,9 @@ func Diff(portDir string, tol float64) (DiffResult, error) {
 	res.Cases, _ = countCases(casesPath)
 	if rf, err := readRecordedFrom(portDir); err == nil {
 		res.RecordedAt = rf.RecordedAt
+		if tol == 0 {
+			tol = rf.FloatTolerance
+		}
 		if h, err := SourceHash(m); err == nil && h != rf.SourceHash {
 			res.SourceChanged = true
 		}
@@ -65,7 +72,27 @@ func Diff(portDir string, tol float64) (DiffResult, error) {
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
 	output, err := proc.Run(cmd, 10*time.Minute)
 	res.Output = output
+	parseSummary(&res)
 	return res, err
+}
+
+var (
+	summaryRe = regexp.MustCompile(`(\d+)/(\d+) 条用例匹配`)
+	differRe  = regexp.MustCompile(`，(\d+) 条不同`)
+	skipRe    = regexp.MustCompile(`跳过 (\d+) 条`)
+)
+
+func parseSummary(res *DiffResult) {
+	if m := summaryRe.FindStringSubmatch(res.Output); len(m) == 3 {
+		res.Passed, _ = strconv.Atoi(m[1])
+		res.Cases, _ = strconv.Atoi(m[2])
+	}
+	if m := differRe.FindStringSubmatch(res.Output); len(m) == 2 {
+		res.Failed, _ = strconv.Atoi(m[1])
+	}
+	if m := skipRe.FindStringSubmatch(res.Output); len(m) == 2 {
+		res.Skipped, _ = strconv.Atoi(m[1])
+	}
 }
 
 func countCases(path string) (int, error) {

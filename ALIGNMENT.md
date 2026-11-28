@@ -41,7 +41,7 @@ python3 /tmp/parse_cli.py > /tmp/rust_cli.tsv
 | `refresh` | `[crate_dir="."] --batch` | — | ➖ | Go 端口没有生成的绑定层；如保留，刷新 `port.go` 签名 |
 | `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --runs --timeout --node --ruby --python --java --javac` | 🟡 | `--count`/`--inputs` 已对齐；缺 `--float-tolerance`、`--ignore-key-order`、`--from-tests`、`--pin-clock`；其余 ➖ |
 | `build` | `[crate_dir="."] --profile --abi --api --ndk --jni-libs` | — | ❌ | 增加 `build`（`go build ./...`）；Android 参数 ➖ |
-| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance` | 🟡 | 默认 `.` 已对齐；缺 `--redact`、`--json`、`--ignore-key-order` |
+| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance --redact --json` | ✅ 核心参数 | 默认 `.`、`--redact`、`--json` 已对齐；`--ignore-key-order` 无操作（map 按 key 比较） |
 | `bench` | `[crate_dir="."] --min-ms --resolve-from --json --node-arg` | — | ❌ | 实现 Go 端口与原始程序的计时 |
 | `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | — | ❌ | 实现新种子用例与 `--keep` |
 | `profile` | `repo --json --lang -- <cmd>` | — | ❌ | Python `cProfile`、Java JFR/pprof 适配 |

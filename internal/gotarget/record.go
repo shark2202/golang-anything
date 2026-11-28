@@ -22,20 +22,21 @@ import (
 
 // RecordOptions 调整 record 运行原始程序的方式。
 type RecordOptions struct {
-	Runs    int
-	Count   int
-	Inputs  string
-	Timeout time.Duration
-	Python  string
-	Java    string
-	Javac   string
-	Node    string
-	Ruby    string
-	Clang   string
-	Php     string
-	Pwsh    string
-	Kotlin  string
-	Dotnet  string
+	Runs           int
+	Count          int
+	Inputs         string
+	FloatTolerance float64
+	Timeout        time.Duration
+	Python         string
+	Java           string
+	Javac          string
+	Node           string
+	Ruby           string
+	Clang          string
+	Php            string
+	Pwsh           string
+	Kotlin         string
+	Dotnet         string
 }
 
 // RecordResult 汇总一次录制。
@@ -157,13 +158,14 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		return res, err
 	}
 	rf := model.RecordedFrom{
-		Schema:     "golang-anything/recorded-from@1",
-		Lang:       m.Lang,
-		Unit:       m.Unit,
-		SourceHash: srcHash,
-		CasesHash:  casesHashValue,
-		Cases:      count,
-		RecordedAt: time.Now().UTC().Format(time.RFC3339),
+		Schema:         "golang-anything/recorded-from@1",
+		Lang:           m.Lang,
+		Unit:           m.Unit,
+		SourceHash:     srcHash,
+		CasesHash:      casesHashValue,
+		Cases:          count,
+		FloatTolerance: opts.FloatTolerance,
+		RecordedAt:     time.Now().UTC().Format(time.RFC3339),
 	}
 	b, err := json.MarshalIndent(rf, "", "  ")
 	if err != nil {

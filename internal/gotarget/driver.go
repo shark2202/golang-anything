@@ -444,7 +444,46 @@ func asInt(v any) (int64, bool) {
 	return 0, false
 }
 
+func shape(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return fmt.Sprintf("string(%d, %08x)", len([]rune(x)), fnv(x))
+	case float64, int64, int32, int, uint64:
+		return "number"
+	case bool:
+		return "bool"
+	case []byte:
+		return fmt.Sprintf("bytes(%d, %08x)", len(x), fnv(string(x)))
+	case []any:
+		return fmt.Sprintf("array(%d)", len(x))
+	case map[string]any:
+		return fmt.Sprintf("object(%d)", len(x))
+	}
+	return fmt.Sprintf("%T", v)
+}
+
+func displayErr(s string) string {
+	if redact {
+		return "error(" + errType(s) + ")"
+	}
+	return strconv.Quote(s)
+}
+
+func fnv(s string) uint32 {
+	h := uint32(2166136261)
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= 16777619
+	}
+	return h
+}
+
 func show(v any) string {
+	if redact {
+		return shape(v)
+	}
 	switch x := v.(type) {
 	case nil:
 		return "null"
@@ -484,7 +523,7 @@ func errType(s string) string {
 `
 
 // diffMain 为一个 manifest 生成函数分发 switch。
-func diffMain(m model.Manifest) string {
+func diffMain(m model.Manifest, redact bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `package main
 
@@ -542,7 +581,7 @@ func main() {
 			_, gotErr, _ := call(c.Fn, args)
 			if gotErr == nil {
 				fail++
-				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望错误 %%q，实际是值", c.Fn, caseNo, *c.Err))
+				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望错误 %%s，实际是值", c.Fn, caseNo, displayErr(*c.Err)))
 				continue
 			}
 			if errType(gotErr.Error()) != errType(*c.Err) {
@@ -561,7 +600,7 @@ func main() {
 		got, gotErr, _ := call(c.Fn, args)
 		if gotErr != nil {
 			fail++
-			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望 %%s，实际错误 %%q", c.Fn, caseNo, show(want), gotErr.Error()))
+			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望 %%s，实际错误 %%s", c.Fn, caseNo, show(want), displayErr(gotErr.Error())))
 			continue
 		}
 		if ok, why := equal(want, expectedShape(got), tol); ok {
@@ -663,7 +702,7 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 	return nil, fmt.Errorf("未知函数 %q", fn), false
 }
 `)
-	fmt.Fprintf(&b, "\nvar conversionType = %q\n", conversionErrorType(m.Lang))
+	fmt.Fprintf(&b, "\nvar conversionType = %q\nvar redact = %v\n", conversionErrorType(m.Lang), redact)
 	return b.String()
 }
 
