@@ -185,9 +185,14 @@ func ParseTSType(expr string) Type {
 	if s == "" {
 		return Type{Kind: Any}
 	}
-	// 字面量类型
-	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+	// 字面量类型与模板字面量类型
+	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'' || s[0] == '`') && s[len(s)-1] == s[0] {
 		return Type{Kind: String}
+	}
+	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+		k := Type{Kind: String}
+		v := Type{Kind: Any}
+		return Type{Kind: Map, Key: &k, Elem: &v}
 	}
 	switch s {
 	case "true", "false":
@@ -219,7 +224,12 @@ func ParseTSType(expr string) Type {
 			}
 			return t
 		}
-		return Type{Kind: Any, Opaque: s}
+		for _, p := range rest {
+			if ok, _ := ParseTSType(p).Bridgeable(); !ok {
+				return Type{Kind: Any, Opaque: s}
+			}
+		}
+		return Type{Kind: Any}
 	}
 	if strings.Contains(s, "&") {
 		return Type{Kind: Any, Opaque: s}
@@ -263,6 +273,8 @@ func ParseTSType(expr string) Type {
 			return Type{Kind: Map, Key: &k, Elem: &v}
 		}
 		return Type{Kind: Any, Opaque: s}
+	case "Capitalize", "Uncapitalize", "Uppercase", "Lowercase":
+		return Type{Kind: String}
 	case "Set", "WeakSet", "WeakMap", "Promise", "Date", "RegExp", "Function", "Error", "Partial", "Required", "Pick", "Omit", "Readonly":
 		return Type{Kind: Any, Opaque: s}
 	}

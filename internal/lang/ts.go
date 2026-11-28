@@ -537,7 +537,11 @@ func (p *tsParser) parseAlias() {
 	}
 	p.i++
 	text := p.collectType(";")
-	p.aliases[name] = text
+	if strings.HasPrefix(strings.TrimSpace(text), "{") {
+		p.aliases[name] = "Record<string, any>"
+	} else {
+		p.aliases[name] = text
+	}
 	if p.i < len(p.toks) && p.toks[p.i].text == ";" {
 		p.i++
 	}
@@ -545,6 +549,10 @@ func (p *tsParser) parseAlias() {
 
 func (p *tsParser) skipInterface() {
 	p.i++
+	if p.i < len(p.toks) && isTSIdent(p.toks[p.i].text) {
+		p.aliases[p.toks[p.i].text] = "Record<string, any>"
+		p.i++
+	}
 	for p.i < len(p.toks) && p.toks[p.i].text != "{" && p.toks[p.i].text != ";" {
 		p.i++
 	}
@@ -792,15 +800,30 @@ func (p *tsParser) params(text string) ([]model.Param, bool, bool) {
 
 func (p *tsParser) resolveType(text string) model.Type {
 	text = strings.TrimSpace(text)
+	if parts := model.SplitTop(text, '|'); len(parts) > 1 {
+		for i, part := range parts {
+			parts[i] = p.expandAlias(strings.TrimSpace(part))
+		}
+		text = strings.Join(parts, " | ")
+	} else {
+		text = p.expandAlias(text)
+	}
+	return model.ParseTSType(text)
+}
+
+func (p *tsParser) expandAlias(text string) string {
 	for depth := 0; depth < 10; depth++ {
-		name, _ := model.SplitGeneric(text)
+		name, args := model.SplitGeneric(text)
+		if len(args) != 0 {
+			break
+		}
 		alias, ok := p.aliases[strings.TrimSpace(name)]
 		if !ok || strings.TrimSpace(alias) == text {
 			break
 		}
 		text = alias
 	}
-	return model.ParseTSType(text)
+	return text
 }
 
 func inferTS(expr string) model.Type {

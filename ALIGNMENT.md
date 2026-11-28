@@ -386,3 +386,15 @@ CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下�
 
 `--lang` 与 `record` 的运行时参数已接入；C/Kotlin/PHP/C#/PowerShell 的解析器、录制驱动
 和 gate 尚未实现。
+
+
+## 10. 官方案例验证（当前目标）
+
+| 语言 | 官方案例 | 来源 | 记录用例 | 结果 |
+| --- | --- | --- | ---: | --- |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 207 | 207/207，gate 通过 |
+| Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
+| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
+
+测试：`TestOfficialVercelMS`、`TestOfficialColorsys`、`TestOfficialJDK`（无运行时则跳过）。
+源码、Go 端口、许可证说明和复现命令见 `testdata/real/README.md`。

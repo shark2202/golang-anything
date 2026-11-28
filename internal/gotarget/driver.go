@@ -25,6 +25,8 @@ import (
 type wildcard struct{}
 type opaque struct{ s string }
 
+type convPanic struct{ msg string }
+
 type caseRec struct {
 	Fn     string          ` + "`json:\"fn\"`" + `
 	Args   []any           ` + "`json:\"args\"`" + `
@@ -107,7 +109,12 @@ func marker(m map[string]any) (any, bool) {
 }
 
 func as[T any](v any) T {
-	return convert(v, reflect.TypeOf((*T)(nil)).Elem()).Interface().(T)
+	t := reflect.TypeOf((*T)(nil)).Elem()
+	if t.Kind() == reflect.Interface && v == nil {
+		var zero T
+		return zero
+	}
+	return convert(v, t).Interface().(T)
 }
 
 func convert(v any, t reflect.Type) reflect.Value {
@@ -132,7 +139,7 @@ func convert(v any, t reflect.Type) reflect.Value {
 		}
 		items, ok := v.([]any)
 		if !ok {
-			panic(fmt.Sprintf("期望 %s 的列表，实际 %T", t, v))
+			panic(convPanic{fmt.Sprintf("期望 %s 的列表，实际 %T", t, v)})
 		}
 		s := reflect.MakeSlice(t, len(items), len(items))
 		for i, item := range items {
@@ -142,7 +149,7 @@ func convert(v any, t reflect.Type) reflect.Value {
 	case reflect.Map:
 		m, ok := v.(map[string]any)
 		if !ok {
-			panic(fmt.Sprintf("期望 %s 的对象，实际 %T", t, v))
+			panic(convPanic{fmt.Sprintf("期望 %s 的对象，实际 %T", t, v)})
 		}
 		out := reflect.MakeMapWithSize(t, len(m))
 		for k, item := range m {
@@ -153,13 +160,13 @@ func convert(v any, t reflect.Type) reflect.Value {
 	case reflect.String:
 		s, ok := v.(string)
 		if !ok {
-			panic(fmt.Sprintf("期望字符串，实际 %T", v))
+			panic(convPanic{fmt.Sprintf("期望字符串，实际 %T", v)})
 		}
 		return reflect.ValueOf(s)
 	case reflect.Bool:
 		b, ok := v.(bool)
 		if !ok {
-			panic(fmt.Sprintf("期望布尔值，实际 %T", v))
+			panic(convPanic{fmt.Sprintf("期望布尔值，实际 %T", v)})
 		}
 		return reflect.ValueOf(b)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -167,7 +174,7 @@ func convert(v any, t reflect.Type) reflect.Value {
 	case reflect.Float32, reflect.Float64:
 		return reflect.ValueOf(toFloat(v)).Convert(t)
 	}
-	panic(fmt.Sprintf("无法把 %T 转换为 %s", v, t))
+	panic(convPanic{fmt.Sprintf("无法把 %T 转换为 %s", v, t)})
 }
 
 func toInt(v any) int64 {
@@ -198,7 +205,7 @@ func toInt(v any) int64 {
 		i, _ := x.Int64()
 		return i
 	}
-	panic(fmt.Sprintf("期望数字，实际 %T", v))
+	panic(convPanic{fmt.Sprintf("期望数字，实际 %T", v)})
 }
 
 func toFloat(v any) float64 {
@@ -231,7 +238,7 @@ func toFloat(v any) float64 {
 		f, _ := x.Float64()
 		return f
 	}
-	panic(fmt.Sprintf("期望数字，实际 %T", v))
+	panic(convPanic{fmt.Sprintf("期望数字，实际 %T", v)})
 }
 
 func encode(v any) any {
@@ -252,18 +259,7 @@ func encodeValue(rv reflect.Value) any {
 		}
 		return encodeValue(rv.Elem())
 	case reflect.Float32, reflect.Float64:
-		f := rv.Float()
-		switch {
-		case math.IsNaN(f):
-			return map[string]any{"$num": "NaN"}
-		case math.IsInf(f, 1):
-			return map[string]any{"$num": "Infinity"}
-		case math.IsInf(f, -1):
-			return map[string]any{"$num": "-Infinity"}
-		case f == 0 && math.Signbit(f):
-			return map[string]any{"$num": "-0"}
-		}
-		return f
+		return rv.Float()
 	case reflect.String:
 		return rv.String()
 	case reflect.Bool:
@@ -277,7 +273,7 @@ func encodeValue(rv reflect.Value) any {
 			if rv.IsNil() {
 				return nil
 			}
-			return map[string]any{"$bytes": base64.StdEncoding.EncodeToString(rv.Bytes())}
+			return rv.Bytes()
 		}
 		out := make([]any, rv.Len())
 		for i := range out {
@@ -605,7 +601,11 @@ func main() {
 func call(fn string, args []any) (res []any, err error, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			res, err, ok = nil, fmt.Errorf("panic：%%v", r), false
+			if c, ok := r.(convPanic); ok {
+				res, err, ok = nil, fmt.Errorf("%%s: %%s", conversionType, c.msg), false
+			} else {
+				res, err, ok = nil, fmt.Errorf("panic：%%v", r), false
+			}
 		}
 	}()
 	switch fn {
@@ -615,8 +615,18 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 		if ok, _ := fn.Bridgeable(); !ok {
 			continue
 		}
+		required := len(fn.Params)
+		for i := len(fn.Params) - 1; i >= 0; i-- {
+			p := fn.Params[i]
+			if p.HasDefault || p.Type.Kind == model.Optional {
+				required = i
+				continue
+			}
+			break
+		}
 		fmt.Fprintf(&b, "\tcase %q:\n", fn.Name)
-		fmt.Fprintf(&b, "\t\tif len(args) != %d {\n\t\t\treturn nil, fmt.Errorf(\"期望 %d 个参数，实际 %%d\", len(args)), false\n\t\t}\n", len(fn.Params), len(fn.Params))
+		fmt.Fprintf(&b, "\t\tif len(args) < %d || len(args) > %d {\n\t\t\treturn nil, fmt.Errorf(\"期望 %d..%d 个参数，实际 %%d\", len(args)), false\n\t\t}\n", required, len(fn.Params), required, len(fn.Params))
+		fmt.Fprintf(&b, "\t\tfor len(args) < %d {\n\t\t\targs = append(args, nil)\n\t\t}\n", len(fn.Params))
 		var callArgs []string
 		for i, p := range fn.Params {
 			callArgs = append(callArgs, fmt.Sprintf("as[%s](args[%d])", p.Type.GoType(), i))
@@ -653,7 +663,22 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 	return nil, fmt.Errorf("未知函数 %q", fn), false
 }
 `)
+	fmt.Fprintf(&b, "\nvar conversionType = %q\n", conversionErrorType(m.Lang))
 	return b.String()
+}
+
+func conversionErrorType(l model.Lang) string {
+	switch l {
+	case model.Ts:
+		return "Error"
+	case model.Python:
+		return "TypeError"
+	case model.Java:
+		return "IllegalArgumentException"
+	case model.Ruby:
+		return "TypeError"
+	}
+	return "Error"
 }
 
 func diffGoMod(m model.Manifest) string {

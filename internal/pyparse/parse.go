@@ -72,6 +72,7 @@ func Parse(relPath string, src []byte) model.Unit {
 			decorators = nil
 			continue
 		}
+		inferPythonParams(&fn, body)
 		unit.Funcs = append(unit.Funcs, fn)
 		decorators = nil
 		i = endLine
@@ -398,6 +399,41 @@ func inferDefault(def string) model.Type {
 		return model.Type{Kind: model.Map, Key: &model.Type{Kind: model.String}, Elem: &model.Type{Kind: model.Any}}
 	}
 	return model.Type{Kind: model.Any}
+}
+
+// inferPythonParams 给未注解的参数一个近似类型：在算术/比较/max/min 中使用
+// 的当作 number，调用字符串方法或 len()/str() 的当作 string，其余保持 Any。
+// 官方 Python 案例（colorsys）就是这种无注解代码。
+func inferPythonParams(fn *model.Func, body []string) {
+	for i := range fn.Params {
+		p := &fn.Params[i]
+		if p.Type.Kind != model.Any || p.Type.Opaque != "" {
+			continue
+		}
+		num, str := pyUsage(body, p.Name)
+		switch {
+		case num && !str:
+			p.Type = model.Type{Kind: model.Float64}
+		case str && !num:
+			p.Type = model.Type{Kind: model.String}
+		}
+	}
+}
+
+func pyUsage(body []string, name string) (num, str bool) {
+	q := regexp.QuoteMeta(name)
+	numRe := regexp.MustCompile(`\b` + q + `\b\s*(\*\*|\*|/|//|%|\+|-|<<|>>)|(\*\*|\*|/|//|%|\+|-)\s*\b` + q + `\b|\b(max|min|abs|round|int|float|sum|pow)\s*\([^)]*\b` + q + `\b|\b` + q + `\b\s*(<|>|<=|>=|==|!=)|(<|>|<=|>=|==|!=)\s*\b` + q + `\b`)
+	strRe := regexp.MustCompile(`\b` + q + `\s*\.\s*(lower|upper|strip|split|replace|startswith|endswith|encode|decode|find|join|format|isdigit|isalpha)\s*\(|\b(len|str)\s*\([^)]*\b` + q + `\b`)
+	for _, line := range body {
+		code := stripComment(line)
+		if numRe.MatchString(code) {
+			num = true
+		}
+		if strRe.MatchString(code) {
+			str = true
+		}
+	}
+	return num, str
 }
 
 func bodyLines(lines []string, defEnd int) []string {

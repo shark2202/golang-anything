@@ -21,6 +21,17 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 切片、`Character.isLetterOrDigit`、`Locale.ROOT` 小写、`List<String>` 结果、
 `List<Integer>` 参数（泛型容器逐元素转换），以及 `IllegalArgumentException`。
 
+## 官方案例（real-world）
+
+| 语言 | 案例 | 来源 | 记录用例 | 结果 |
+| --- | --- | --- | ---: | --- |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 207 | 207/207，gate 通过 |
+| Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
+| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
+
+测试：`TestOfficialVercelMS`、`TestOfficialColorsys`、`TestOfficialJDK`。选择理由和复现命令见
+[`testdata/real/README.md`](testdata/real/README.md)。
+
 ## 命令
 
 | 命令 | 状态 | 说明 |
@@ -61,8 +72,8 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
   （实例方法、重载）、嵌套/私有方法、风险。
 - `internal/cases`：标记、通配、浮点容差、容器、用例生成、去重。
 - `internal/gotarget`：生成的包能构建；保留函数不写出；`--force`。
-- `internal/cli`：两条端到端闭环；桩失败；gate 防作弊（三个硬编码录制字面量、`panic`、
-  `unsafe`、删除测试、编辑录制、弱化 API 签名）。
+- `internal/cli`：端到端闭环（Python、Java、TS/JS、Ruby）；三个官方案例；桩失败；gate
+  防作弊（三个硬编码录制字面量、`panic`、`unsafe`、删除测试、编辑录制、弱化 API 签名）。
 
 没有 `node`、`ruby`、可运行的 JDK，或 JDK 不在 `PATH` 与 `/opt/homebrew/opt/openjdk/bin`
 时，对应闭环跳过。C、Kotlin、PHP、C#、PowerShell 适配器尚未实现；`--lang` 接受名字但会

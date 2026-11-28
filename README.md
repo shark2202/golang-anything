@@ -76,6 +76,19 @@ go build -o golang-anything .
 录制同时保存指纹：原始程序所在目录的文件和 `cases.jsonl` 都取哈希。原始程序变化后，`diff`
 会警告，`gate` 会失败，直到重新 `record`，因此上游变化不会静默通过。
 
+## 官方案例
+
+当前目标语言各选了一个 rust-anything 官方真实案例作为回归基线：
+
+| 语言 | 官方案例 | 来源 | 记录用例 | 结果 |
+| --- | --- | --- | ---: | --- |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 207 | 207/207，gate 通过 |
+| Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
+| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
+
+源码、Go 端口、许可证说明和复现命令见 [testdata/real/README.md](testdata/real/README.md)。
+测试：`go test ./internal/cli -run TestOfficial`。
+
 ## 跨到 Go 的类型
 
 | Python | Java | 方言 | Go |
