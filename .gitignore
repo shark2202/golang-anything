@@ -1,0 +1,5 @@
+/golang-anything
+*.test
+.golang-anything/
+.DS_Store
+.codegraph/

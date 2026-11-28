@@ -1,0 +1,70 @@
+# 状态
+
+哪些功能可用，以及最近一次如何检查。更新于 2026-11-28。
+
+**已验证**：在本仓库自带的 fixture 上端到端跑通（analyze、bridge、record、diff、gate），
+机器如下。
+
+## 移植单元
+
+| 语言 | 状态 | 最近一次运行 | 结果 |
+| --- | --- | --- | --- |
+| Python | 已验证 | `testdata/python/textkit/slug.py`，macOS arm64，Python 3.9.6，Go 1.26.11 | 91/91 条用例，gate 通过 |
+| Java | 已验证 | `testdata/java/demo/src/main/java/com/example/TextKit.java`，macOS arm64，Homebrew OpenJDK 27，Go 1.26.11 | 105/105 条用例，gate 通过 |
+
+Python 单元覆盖 Unicode 小写和 `isalnum`（重音、CJK、emoji 文本）、空白切分、默认参数、
+负 `maxLength` 切片，以及录制到的 `ValueError`。Java 单元覆盖 UTF-16 字符串长度和切片、
+`Character.isLetterOrDigit`、`Locale.ROOT` 小写、`List<String>` 结果、`List<Integer>`
+参数（泛型容器逐元素转换），以及录制到的 `IllegalArgumentException`。
+
+## 命令
+
+| 命令 | 状态 | 说明 |
+| --- | --- | --- |
+| `analyze` | 已验证 | 两种 fixture；单元、函数、保留函数、风险、就绪度、优先级、建议起点；`--json` |
+| `bridge` | 已验证 | 两种 fixture；生成的包能通过 `go build`；非空目录需 `--force`；没有可桥接函数时拒绝 |
+| `record` | 已验证 | 两种 fixture；跑两遍；展开默认参数；报告通配；保存源码和用例指纹 |
+| `diff` | 已验证 | 两种 fixture；91/91 和 105/105；差异列表和汇总 |
+| `gate` | 已验证 | 两种 fixture；十二项检查；防作弊由测试覆盖 |
+| `map` | 已测试 | `analyze.Ports` 扫描已录制端口 |
+| `doctor` | 已测试 | 查找 `go`、`python3`、`java`、`javac`；报告无法运行的桩 |
+
+## gate 检查
+
+| 检查 | 证明什么 |
+| --- | --- |
+| `fmt` | `gofmt -l` 没有输出 |
+| `vet` | `go vet ./...` 通过 |
+| `build` | `go build ./...` 通过 |
+| `test` | `go test ./...` 通过 |
+| `behavior` | 每一条录制用例都匹配 |
+| `api` | 每个可桥接源函数都有 Go 函数，且参数/返回类型与原始签名一致 |
+| `unsafe` | 没有 `unsafe`、`import "C"`、`//go:linkname` 或 `//go:noescape` |
+| `panic` | 原始程序返回错误处没有 `panic`、`log.Fatal` 或 `os.Exit`，除非标记 `// INFALLIBLE: <原因>` |
+| `literals` | 端口中硬编码的录制值少于三个；没有提到录制文件；`// recorded-literal: <原因>` 可放行一个 |
+| `tests` | 测试或断言数量不少于上次通过时，忽略数量不多于上次 |
+| `recording` | `cases.jsonl` 没有被编辑或删除，原始程序在录制后没有变化 |
+| `size` | 端口行数不超过原始程序的 3 倍加 50 |
+
+## 测试
+
+`go test ./...` 覆盖：
+
+- `internal/model`：方言、Python/Java 类型映射、Go 类型、命名。
+- `internal/pyparse`：导出、`__all__`、注解、默认值、异步、生成器、可变参数、仅关键字
+  参数、风险。
+- `internal/javaparse`：public static 方法、数组、泛型、可变参数、`throws`、保留方法
+  （实例方法、重载）、嵌套/私有方法、风险。
+- `internal/cases`：标记、通配、浮点容差、容器、用例生成、去重。
+- `internal/gotarget`：生成的包能构建；保留函数不写出；`--force`。
+- `internal/cli`：两条端到端闭环；桩失败；gate 防作弊（三个硬编码录制字面量、`panic`、
+  `unsafe`、删除测试、编辑录制、弱化 API 签名）。
+
+没有可运行的 JDK，或 JDK 不在 `PATH` 与 `/opt/homebrew/opt/openjdk/bin` 时，Java 闭环
+跳过。
+
+## 尚未覆盖
+
+`bench`、`shadow`、`enable`、`disable`、`package`、whole-app 前端、C 源、`--pin-clock`、
+`--from-tests`、`fuzz`、`profile`、`report`、`rules`、MCP。完整差距和逐包对照见
+[ALIGNMENT.md](ALIGNMENT.md)，已知边界见 [README.md](README.md)。

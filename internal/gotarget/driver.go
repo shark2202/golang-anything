@@ -1,0 +1,665 @@
+package gotarget
+
+import (
+	"fmt"
+	"strings"
+
+	"golang-anything/internal/model"
+)
+
+// diffRuntime 是生成 diff 驱动中固定的那一半：值转换、编码和
+// 比较逻辑。它与生成的 switch 分开成文件，让 switch 保持简短。
+const diffRuntime = `package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+type wildcard struct{}
+type opaque struct{ s string }
+
+type caseRec struct {
+	Fn     string          ` + "`json:\"fn\"`" + `
+	Args   []any           ` + "`json:\"args\"`" + `
+	Kwargs map[string]any  ` + "`json:\"kwargs,omitempty\"`" + `
+	OK     json.RawMessage ` + "`json:\"ok\"`" + `
+	Err    *string         ` + "`json:\"err,omitempty\"`" + `
+}
+
+func (c caseRec) result() any {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(c.OK))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return opaque{string(c.OK)}
+	}
+	return normalize(v)
+}
+
+func normalize(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return x.String()
+	case []any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i] = normalize(x[i])
+		}
+		return out
+	case map[string]any:
+		if m, ok := marker(x); ok {
+			return m
+		}
+		for k := range x {
+			x[k] = normalize(x[k])
+		}
+		return x
+	}
+	return v
+}
+
+func marker(m map[string]any) (any, bool) {
+	if len(m) != 1 {
+		return nil, false
+	}
+	if v, ok := m["$any"]; ok {
+		if b, _ := v.(bool); b {
+			return wildcard{}, true
+		}
+	}
+	if v, ok := m["$num"]; ok {
+		s, _ := v.(string)
+		switch s {
+		case "NaN":
+			return math.NaN(), true
+		case "Infinity":
+			return math.Inf(1), true
+		case "-Infinity":
+			return math.Inf(-1), true
+		case "-0":
+			return math.Copysign(0, -1), true
+		}
+	}
+	if v, ok := m["$bytes"]; ok {
+		s, _ := v.(string)
+		if b, err := base64.StdEncoding.DecodeString(s); err == nil {
+			return b, true
+		}
+	}
+	if v, ok := m["$repr"]; ok {
+		s, _ := v.(string)
+		return opaque{s}, true
+	}
+	return nil, false
+}
+
+func as[T any](v any) T {
+	return convert(v, reflect.TypeOf((*T)(nil)).Elem()).Interface().(T)
+}
+
+func convert(v any, t reflect.Type) reflect.Value {
+	if v == nil {
+		return reflect.Zero(t)
+	}
+	switch t.Kind() {
+	case reflect.Interface:
+		return reflect.ValueOf(v)
+	case reflect.Pointer:
+		p := reflect.New(t.Elem())
+		p.Elem().Set(convert(v, t.Elem()))
+		return p
+	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			if b, ok := v.([]byte); ok {
+				return reflect.ValueOf(b)
+			}
+			if s, ok := v.(string); ok {
+				return reflect.ValueOf([]byte(s))
+			}
+		}
+		items, ok := v.([]any)
+		if !ok {
+			panic(fmt.Sprintf("期望 %s 的列表，实际 %T", t, v))
+		}
+		s := reflect.MakeSlice(t, len(items), len(items))
+		for i, item := range items {
+			s.Index(i).Set(convert(item, t.Elem()))
+		}
+		return s
+	case reflect.Map:
+		m, ok := v.(map[string]any)
+		if !ok {
+			panic(fmt.Sprintf("期望 %s 的对象，实际 %T", t, v))
+		}
+		out := reflect.MakeMapWithSize(t, len(m))
+		for k, item := range m {
+			key := reflect.ValueOf(k).Convert(t.Key())
+			out.SetMapIndex(key, convert(item, t.Elem()))
+		}
+		return out
+	case reflect.String:
+		s, ok := v.(string)
+		if !ok {
+			panic(fmt.Sprintf("期望字符串，实际 %T", v))
+		}
+		return reflect.ValueOf(s)
+	case reflect.Bool:
+		b, ok := v.(bool)
+		if !ok {
+			panic(fmt.Sprintf("期望布尔值，实际 %T", v))
+		}
+		return reflect.ValueOf(b)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return reflect.ValueOf(toInt(v)).Convert(t)
+	case reflect.Float32, reflect.Float64:
+		return reflect.ValueOf(toFloat(v)).Convert(t)
+	}
+	panic(fmt.Sprintf("无法把 %T 转换为 %s", v, t))
+}
+
+func toInt(v any) int64 {
+	switch x := v.(type) {
+	case int:
+		return int64(x)
+	case int8:
+		return int64(x)
+	case int16:
+		return int64(x)
+	case int32:
+		return int64(x)
+	case int64:
+		return x
+	case uint:
+		return int64(x)
+	case uint8:
+		return int64(x)
+	case uint16:
+		return int64(x)
+	case uint32:
+		return int64(x)
+	case uint64:
+		return int64(x)
+	case float64:
+		return int64(x)
+	case json.Number:
+		i, _ := x.Int64()
+		return i
+	}
+	panic(fmt.Sprintf("期望数字，实际 %T", v))
+}
+
+func toFloat(v any) float64 {
+	switch x := v.(type) {
+	case int:
+		return float64(x)
+	case int8:
+		return float64(x)
+	case int16:
+		return float64(x)
+	case int32:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case uint:
+		return float64(x)
+	case uint8:
+		return float64(x)
+	case uint16:
+		return float64(x)
+	case uint32:
+		return float64(x)
+	case uint64:
+		return float64(x)
+	case float32:
+		return float64(x)
+	case float64:
+		return x
+	case json.Number:
+		f, _ := x.Float64()
+		return f
+	}
+	panic(fmt.Sprintf("期望数字，实际 %T", v))
+}
+
+func encode(v any) any {
+	if v == nil {
+		return nil
+	}
+	return encodeValue(reflect.ValueOf(v))
+}
+
+func encodeValue(rv reflect.Value) any {
+	if !rv.IsValid() {
+		return nil
+	}
+	switch rv.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if rv.IsNil() {
+			return nil
+		}
+		return encodeValue(rv.Elem())
+	case reflect.Float32, reflect.Float64:
+		f := rv.Float()
+		switch {
+		case math.IsNaN(f):
+			return map[string]any{"$num": "NaN"}
+		case math.IsInf(f, 1):
+			return map[string]any{"$num": "Infinity"}
+		case math.IsInf(f, -1):
+			return map[string]any{"$num": "-Infinity"}
+		case f == 0 && math.Signbit(f):
+			return map[string]any{"$num": "-0"}
+		}
+		return f
+	case reflect.String:
+		return rv.String()
+	case reflect.Bool:
+		return rv.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return rv.Uint()
+	case reflect.Slice:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			if rv.IsNil() {
+				return nil
+			}
+			return map[string]any{"$bytes": base64.StdEncoding.EncodeToString(rv.Bytes())}
+		}
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = encodeValue(rv.Index(i))
+		}
+		return out
+	case reflect.Array:
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = encodeValue(rv.Index(i))
+		}
+		return out
+	case reflect.Map:
+		out := map[string]any{}
+		for _, k := range rv.MapKeys() {
+			if k.Kind() != reflect.String {
+				return map[string]any{"$repr": fmt.Sprint(rv.Interface())}
+			}
+			out[k.String()] = encodeValue(rv.MapIndex(k))
+		}
+		return out
+	}
+	return map[string]any{"$repr": fmt.Sprint(rv.Interface())}
+}
+
+func expectedShape(got []any) any {
+	if len(got) == 1 {
+		return got[0]
+	}
+	return got
+}
+
+func equal(want, got any, tol float64) (bool, string) {
+	if _, ok := want.(wildcard); ok {
+		return true, ""
+	}
+	if o, ok := want.(opaque); ok {
+		return fmt.Sprint(got) == o.s, fmt.Sprintf("期望（opaque）%s，实际 %s", o.s, show(got))
+	}
+	switch w := want.(type) {
+	case nil:
+		if got == nil {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 null，实际 %s", show(got))
+	case string:
+		if g, ok := got.(string); ok && g == w {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 %s，实际 %s", show(w), show(got))
+	case bool:
+		if g, ok := got.(bool); ok && g == w {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 %v，实际 %s", w, show(got))
+	case int64:
+		if g, ok := asInt(got); ok && g == w {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 %d，实际 %s", w, show(got))
+	case uint64:
+		if g, ok := asFloat(got); ok {
+			return float64(w) == g, fmt.Sprintf("期望 %d，实际 %s", w, show(got))
+		}
+		return false, fmt.Sprintf("期望 %d，实际 %s", w, show(got))
+	case float64:
+		g, ok := asFloat(got)
+		if !ok {
+			return false, fmt.Sprintf("期望 %s，实际 %s", show(w), show(got))
+		}
+		if math.IsNaN(w) || math.IsNaN(g) {
+			return math.IsNaN(w) && math.IsNaN(g), fmt.Sprintf("期望 %s，实际 %s", show(w), show(got))
+		}
+		if math.IsInf(w, 1) || math.IsInf(w, -1) || math.IsInf(g, 1) || math.IsInf(g, -1) {
+			return w == g, fmt.Sprintf("期望 %s，实际 %s", show(w), show(got))
+		}
+		scale := math.Max(1, math.Max(math.Abs(w), math.Abs(g)))
+		if math.Abs(w-g) <= tol*scale {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 %s，实际 %s", show(w), show(got))
+	case []byte:
+		if g, ok := got.([]byte); ok && bytes.Equal(g, w) {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 %s，实际 %s", show(w), show(got))
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			return false, fmt.Sprintf("期望列表，实际 %s", show(got))
+		}
+		if len(g) != len(w) {
+			return false, fmt.Sprintf("期望 %d 项，实际 %d 项", len(w), len(g))
+		}
+		for i := range w {
+			if ok, why := equal(w[i], g[i], tol); !ok {
+				return false, fmt.Sprintf("[%d]: %s", i, why)
+			}
+		}
+		return true, ""
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return false, fmt.Sprintf("期望对象，实际 %s", show(got))
+		}
+		for k, v := range w {
+			gv, present := g[k]
+			if !present {
+				return false, fmt.Sprintf("缺少键 %q", k)
+			}
+			if ok, why := equal(v, gv, tol); !ok {
+				return false, fmt.Sprintf("[%q]: %s", k, why)
+			}
+		}
+		for k := range g {
+			if _, present := w[k]; !present {
+				return false, fmt.Sprintf("多余的键 %q", k)
+			}
+		}
+		return true, ""
+	}
+	return reflect.DeepEqual(want, got), fmt.Sprintf("期望 %s，实际 %s", show(want), show(got))
+}
+
+func asFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case int:
+		return float64(x), true
+	case int8:
+		return float64(x), true
+	case int16:
+		return float64(x), true
+	case int32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case uint:
+		return float64(x), true
+	case uint8:
+		return float64(x), true
+	case uint16:
+		return float64(x), true
+	case uint32:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	case float32:
+		return float64(x), true
+	case float64:
+		return x, true
+	}
+	return 0, false
+}
+
+func asInt(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int:
+		return int64(x), true
+	case int32:
+		return int64(x), true
+	case int64:
+		return x, true
+	case float64:
+		if math.Trunc(x) == x && x >= math.MinInt64 && x <= math.MaxInt64 {
+			return int64(x), true
+		}
+	}
+	return 0, false
+}
+
+func show(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return strconv.Quote(x)
+	case float64:
+		if math.IsNaN(x) {
+			return "NaN"
+		}
+		if math.IsInf(x, 1) {
+			return "Infinity"
+		}
+		if math.IsInf(x, -1) {
+			return "-Infinity"
+		}
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case []byte:
+		return fmt.Sprintf("%q", x)
+	case wildcard:
+		return "(any)"
+	case opaque:
+		return "(opaque) " + x.s
+	}
+	b, err := json.Marshal(encode(v))
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}
+
+func errType(s string) string {
+	if i := strings.IndexByte(s, ':'); i >= 0 {
+		return strings.TrimSpace(s[:i])
+	}
+	return strings.TrimSpace(s)
+}
+`
+
+// diffMain 为一个 manifest 生成函数分发 switch。
+func diffMain(m model.Manifest) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	port %q
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "用法：diff <cases.jsonl> [float-tolerance]")
+		os.Exit(2)
+	}
+	tol := 0.0
+	if len(os.Args) > 2 {
+		tol, _ = strconv.ParseFloat(os.Args[2], 64)
+	}
+	f, err := os.Open(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	pass, fail, skip := 0, 0, 0
+	caseNo := 0
+	var failures []string
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		caseNo++
+		var c caseRec
+		dec := json.NewDecoder(strings.NewReader(line))
+		dec.UseNumber()
+		if err := dec.Decode(&c); err != nil {
+			fail++
+			failures = append(failures, fmt.Sprintf("用例 %%d：JSON 无效：%%v", caseNo, err))
+			continue
+		}
+		args := make([]any, len(c.Args))
+		for i, a := range c.Args {
+			args[i] = normalize(a)
+		}
+		if c.Err != nil && *c.Err != "" {
+			_, gotErr, _ := call(c.Fn, args)
+			if gotErr == nil {
+				fail++
+				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望错误 %%q，实际是值", c.Fn, caseNo, *c.Err))
+				continue
+			}
+			if errType(gotErr.Error()) != errType(*c.Err) {
+				fail++
+				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：错误类型：期望 %%q，实际 %%q", c.Fn, caseNo, errType(*c.Err), errType(gotErr.Error())))
+				continue
+			}
+			pass++
+			continue
+		}
+		want := c.result()
+		if _, ok := want.(opaque); ok {
+			skip++
+			continue
+		}
+		got, gotErr, _ := call(c.Fn, args)
+		if gotErr != nil {
+			fail++
+			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望 %%s，实际错误 %%q", c.Fn, caseNo, show(want), gotErr.Error()))
+			continue
+		}
+		if ok, why := equal(want, expectedShape(got), tol); ok {
+			pass++
+		} else {
+			fail++
+			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：%%s", c.Fn, caseNo, why))
+		}
+	}
+	if err := sc.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	fmt.Printf("golang-anything diff：%%d/%%d 条用例匹配", pass, pass+fail)
+	if fail > 0 {
+		fmt.Printf("，%%d 条不同", fail)
+	}
+	if skip > 0 {
+		fmt.Printf("，跳过 %%d 条（opaque）", skip)
+	}
+	fmt.Println()
+	limit := len(failures)
+	if limit > 50 {
+		limit = 50
+	}
+	for _, f := range failures[:limit] {
+		fmt.Println("  " + f)
+	}
+	if len(failures) > limit {
+		fmt.Printf("  ……还有 %%d 条\n", len(failures)-limit)
+	}
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+func call(fn string, args []any) (res []any, err error, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			res, err, ok = nil, fmt.Errorf("panic：%%v", r), false
+		}
+	}()
+	switch fn {
+`, m.GoModule)
+
+	for _, fn := range m.Functions {
+		if ok, _ := fn.Bridgeable(); !ok {
+			continue
+		}
+		fmt.Fprintf(&b, "\tcase %q:\n", fn.Name)
+		fmt.Fprintf(&b, "\t\tif len(args) != %d {\n\t\t\treturn nil, fmt.Errorf(\"期望 %d 个参数，实际 %%d\", len(args)), false\n\t\t}\n", len(fn.Params), len(fn.Params))
+		var callArgs []string
+		for i, p := range fn.Params {
+			callArgs = append(callArgs, fmt.Sprintf("as[%s](args[%d])", p.Type.GoType(), i))
+		}
+		argList := strings.Join(callArgs, ", ")
+		switch {
+		case len(fn.Results) == 0 && fn.Fallible:
+			fmt.Fprintf(&b, "\t\te := port.%s(%s)\n", fn.GoName, argList)
+			fmt.Fprintf(&b, "\t\tif e != nil {\n\t\t\treturn nil, e, false\n\t\t}\n")
+			fmt.Fprintf(&b, "\t\treturn nil, nil, true\n")
+		case len(fn.Results) == 0:
+			fmt.Fprintf(&b, "\t\tport.%s(%s)\n", fn.GoName, argList)
+			fmt.Fprintf(&b, "\t\treturn nil, nil, true\n")
+		default:
+			var names []string
+			for i := range fn.Results {
+				names = append(names, fmt.Sprintf("r%d", i))
+			}
+			lhs := strings.Join(names, ", ")
+			if fn.Fallible {
+				fmt.Fprintf(&b, "\t\t%s, e := port.%s(%s)\n", lhs, fn.GoName, argList)
+				fmt.Fprintf(&b, "\t\tif e != nil {\n\t\t\treturn nil, e, false\n\t\t}\n")
+			} else {
+				fmt.Fprintf(&b, "\t\t%s := port.%s(%s)\n", lhs, fn.GoName, argList)
+			}
+			var enc []string
+			for _, n := range names {
+				enc = append(enc, "encode("+n+")")
+			}
+			fmt.Fprintf(&b, "\t\treturn []any{%s}, nil, true\n", strings.Join(enc, ", "))
+		}
+	}
+	b.WriteString(`	}
+	return nil, fmt.Errorf("未知函数 %q", fn), false
+}
+`)
+	return b.String()
+}
+
+func diffGoMod(m model.Manifest) string {
+	return fmt.Sprintf("module golang-anything.local/diff\n\ngo 1.22\n\nrequire %s v0.0.0\n\nreplace %s => ../..\n", m.GoModule, m.GoModule)
+}
+
+func portGoMod(m model.Manifest) string {
+	return fmt.Sprintf("module %s\n\ngo 1.22\n", m.GoModule)
+}

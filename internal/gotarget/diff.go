@@ -1,0 +1,107 @@
+package gotarget
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"golang-anything/internal/cases"
+	"golang-anything/internal/model"
+	"golang-anything/internal/proc"
+)
+
+// DiffResult 是一次回放的结果。
+type DiffResult struct {
+	Output        string
+	Cases         int
+	SourceChanged bool
+	RecordedAt    string
+}
+
+// Diff 按调用方的方式调用 Go 端口，回放每一条录制用例。
+func Diff(portDir string, tol float64) (DiffResult, error) {
+	var res DiffResult
+	m, err := ReadManifest(portDir)
+	if err != nil {
+		return res, err
+	}
+	casesPath, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl"))
+	if err != nil {
+		return res, err
+	}
+	if _, err := os.Stat(casesPath); err != nil {
+		return res, fmt.Errorf("%s 中没有 cases.jsonl；请先运行 record", portDir)
+	}
+	work := filepath.Join(portDir, WorkDir, "diff")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return res, err
+	}
+	files := map[string]string{
+		"go.mod":     diffGoMod(m),
+		"main.go":    diffMain(m),
+		"runtime.go": diffRuntime,
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(text), 0o644); err != nil {
+			return res, err
+		}
+	}
+
+	res.Cases, _ = countCases(casesPath)
+	if rf, err := readRecordedFrom(portDir); err == nil {
+		res.RecordedAt = rf.RecordedAt
+		if h, err := SourceHash(m); err == nil && h != rf.SourceHash {
+			res.SourceChanged = true
+		}
+	}
+
+	cmd := exec.Command("go", "run", ".", casesPath, strconv.FormatFloat(tol, 'g', -1, 64))
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
+	output, err := proc.Run(cmd, 10*time.Minute)
+	res.Output = output
+	return res, err
+}
+
+func countCases(path string) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	recs, err := cases.ReadRecorded(f)
+	if err != nil {
+		return 0, err
+	}
+	return len(recs), nil
+}
+
+func readRecordedFrom(portDir string) (model.RecordedFrom, error) {
+	var rf model.RecordedFrom
+	b, err := os.ReadFile(filepath.Join(portDir, "recorded-from.json"))
+	if err != nil {
+		return rf, err
+	}
+	err = json.Unmarshal(b, &rf)
+	return rf, err
+}
+
+// JSONLineCount 统计非空行，不解析内容。
+func JSONLineCount(path string) (int, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, line := range bytes.Split(b, []byte{'\n'}) {
+		if len(bytes.TrimSpace(line)) > 0 {
+			n++
+		}
+	}
+	return n, nil
+}

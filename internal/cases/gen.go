@@ -1,0 +1,215 @@
+package cases
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+
+	"golang-anything/internal/model"
+)
+
+// DefaultMax 是单个函数生成用例数的上限。
+const DefaultMax = 150
+
+// Call 是一次生成的调用。
+type Call struct {
+	Fn   string
+	Args []any
+}
+
+// Generate 按参数类型生成确定性边界用例：一个基础用例、每次只变
+// 一个参数、只传必选参数的调用，以及少量全组合。
+func Generate(funcs []model.Func, max int) []Call {
+	if max <= 0 {
+		max = DefaultMax
+	}
+	var out []Call
+	for _, fn := range funcs {
+		if ok, _ := fn.Bridgeable(); !ok {
+			continue
+		}
+		corpus := make([][]any, len(fn.Params))
+		for i, p := range fn.Params {
+			corpus[i] = values(p.Type)
+		}
+		seen := map[string]bool{}
+		add := func(args []any) {
+			if len(out) >= max*len(funcs) {
+				return
+			}
+			key := argsKey(args)
+			if seen[key] {
+				return
+			}
+			seen[key] = true
+			out = append(out, Call{Fn: fn.Name, Args: args})
+		}
+
+		base := make([]any, len(fn.Params))
+		for i := range corpus {
+			base[i] = corpus[i][0]
+		}
+		add(base)
+
+		// 只传必选参数。
+		lastRequired := -1
+		for i, p := range fn.Params {
+			if !p.HasDefault {
+				lastRequired = i
+			}
+		}
+		if lastRequired+1 < len(base) {
+			add(append([]any(nil), base[:lastRequired+1]...))
+		}
+
+		// 每次只变一个参数。
+		for i := range corpus {
+			for _, v := range corpus[i][1:] {
+				args := append([]any(nil), base...)
+				args[i] = v
+				add(args)
+			}
+		}
+
+		// 少量全组合。
+		longest := 0
+		for _, c := range corpus {
+			if len(c) > longest {
+				longest = len(c)
+			}
+		}
+		for k := 1; k < longest; k++ {
+			args := make([]any, len(corpus))
+			for i, c := range corpus {
+				args[i] = c[k%len(c)]
+			}
+			add(args)
+		}
+	}
+	return out
+}
+
+func argsKey(args []any) string {
+	b, err := json.Marshal(Encode(args))
+	if err != nil {
+		return fmt.Sprint(args)
+	}
+	return string(b)
+}
+
+func values(t model.Type) []any {
+	switch t.Kind {
+	case model.String:
+		return []any{"", "a", "hello", "héllo", "日本語", "😀", " padded ", "\t\n", "-0", "A1b2", "a..b", "Hello, World!", "abcdefghij", "  two  spaces  "}
+	case model.Int, model.Int64:
+		return []any{int64(0), int64(1), int64(-1), int64(2), int64(-2), int64(42), int64(-42), int64(127), int64(128), int64(-128), int64(2147483647), int64(-2147483648), int64(9223372036854775807)}
+	case model.Int32:
+		return []any{int32(0), int32(1), int32(-1), int32(2), int32(-2), int32(42), int32(-42), int32(127), int32(128), int32(-128), int32(math.MaxInt32), int32(math.MinInt32)}
+	case model.Float64:
+		return []any{0.0, math.Copysign(0, -1), 1.0, -1.0, 0.5, -0.5, 1e308, -1e308, math.NaN(), math.Inf(1), math.Inf(-1)}
+	case model.Float32:
+		return []any{float32(0), float32(1), float32(-1), float32(0.5), float32(-0.5), float32(math.Inf(1)), float32(math.Inf(-1))}
+	case model.Bool:
+		return []any{true, false}
+	case model.Bytes:
+		return []any{[]byte{}, []byte("abc"), []byte{0, 1, 255}}
+	case model.List:
+		e := values(elemType(t))
+		out := []any{[]any{}}
+		if len(e) > 0 {
+			out = append(out, []any{e[0]})
+		}
+		if len(e) > 1 {
+			out = append(out, []any{e[0], e[1]})
+		}
+		return out
+	case model.Map:
+		e := values(elemType(t))
+		out := []any{map[string]any{}}
+		if len(e) > 0 {
+			out = append(out, map[string]any{"a": e[0]})
+		}
+		if len(e) > 1 {
+			out = append(out, map[string]any{"a": e[0], "b": e[1]})
+		}
+		return out
+	case model.Optional:
+		out := []any{nil}
+		return append(out, values(elemType(t))...)
+	}
+	return []any{"x", int64(1), 1.5, true, nil, []any{"x"}, map[string]any{"k": "v"}}
+}
+
+func elemType(t model.Type) model.Type {
+	if t.Elem == nil {
+		return model.Type{Kind: model.Any}
+	}
+	return *t.Elem
+}
+
+// WriteCalls 每行写一个 {"fn": name, "args": [...]} 对象。
+func WriteCalls(w io.Writer, calls []Call) error {
+	bw := bufio.NewWriter(w)
+	for _, c := range calls {
+		line, err := json.Marshal(map[string]any{"fn": c.Fn, "args": Encode(c.Args)})
+		if err != nil {
+			return err
+		}
+		if _, err := bw.Write(append(line, '\n')); err != nil {
+			return err
+		}
+	}
+	return bw.Flush()
+}
+
+// Recorded 是 record 写出的 cases.jsonl 中的一行。
+type Recorded struct {
+	Fn     string          `json:"fn"`
+	Args   []any           `json:"args"`
+	Kwargs map[string]any  `json:"kwargs,omitempty"`
+	OK     json.RawMessage `json:"ok"`
+	Err    *string         `json:"err,omitempty"`
+}
+
+// HasOK 表示该用例是否记录了结果。
+func (r Recorded) HasOK() bool { return len(r.OK) > 0 }
+
+// Result 解码录制结果，并规范化标记。
+func (r Recorded) Result() any {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(r.OK))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return Opaque{S: string(r.OK)}
+	}
+	return Normalize(v)
+}
+
+// ReadRecorded 读取 cases.jsonl。无法解码的用例直接报错，绝不跳过。
+func ReadRecorded(r io.Reader) ([]Recorded, error) {
+	var out []Recorded
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	n := 0
+	for sc.Scan() {
+		n++
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var rec Recorded
+		dec := json.NewDecoder(bytes.NewReader(line))
+		dec.UseNumber()
+		if err := dec.Decode(&rec); err != nil {
+			return nil, fmt.Errorf("cases.jsonl 第 %d 行：%w", n, err)
+		}
+		out = append(out, rec)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

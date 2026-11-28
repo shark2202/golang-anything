@@ -1,0 +1,112 @@
+// Package drivers 保存 record 运行的源语言程序。它们是固定模板：
+// 用例文件给出函数名和参数，因此无需按单元生成。
+package drivers
+
+// PythonRecord 是 Python 的录制驱动。argv：源根目录、点分模块名、
+// 参数为源根目录、点分模块名、输入用例、输出用例。它按调用方的方式导入模块，并记录每次
+// 记录每次调用返回或抛出的内容。
+const PythonRecord = `# 由 golang-anything 生成。为 record 运行原始模块。
+import base64
+import importlib
+import inspect
+import json
+import math
+import sys
+
+
+def dec(v):
+    if isinstance(v, dict):
+        if len(v) == 1 and "$num" in v:
+            s = v["$num"]
+            if s == "NaN":
+                return float("nan")
+            if s == "Infinity":
+                return float("inf")
+            if s == "-Infinity":
+                return -float("inf")
+            if s == "-0":
+                return -0.0
+        if len(v) == 1 and "$bytes" in v:
+            return base64.b64decode(v["$bytes"])
+        return {k: dec(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [dec(x) for x in v]
+    return v
+
+
+def enc(v):
+    if v is None or isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        if any(0xD800 <= ord(ch) <= 0xDFFF for ch in v):
+            return {"$repr": repr(v)}
+        return v
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float):
+        if math.isnan(v):
+            return {"$num": "NaN"}
+        if math.isinf(v):
+            return {"$num": "Infinity" if v > 0 else "-Infinity"}
+        if v == 0.0 and math.copysign(1.0, v) < 0:
+            return {"$num": "-0"}
+        return v
+    if isinstance(v, (bytes, bytearray)):
+        return {"$bytes": base64.b64encode(bytes(v)).decode("ascii")}
+    if isinstance(v, (list, tuple)):
+        return [enc(x) for x in v]
+    if isinstance(v, (set, frozenset)):
+        return {"$repr": "set(" + repr(sorted(v, key=repr)) + ")"}
+    if isinstance(v, dict):
+        if all(isinstance(k, str) for k in v):
+            return {k: enc(x) for k, x in v.items()}
+        return {"$repr": repr(v)}
+    return {"$repr": repr(v)}
+
+
+def main():
+    source_root, module, cases_in, cases_out = sys.argv[1:5]
+    sys.path.insert(0, source_root)
+    try:
+        mod = importlib.import_module(module)
+    except BaseException as e:
+        sys.stderr.write("导入 %s 失败：%s：%s\n" % (module, type(e).__name__, e))
+        sys.exit(1)
+    with open(cases_in, encoding="utf-8") as f, open(cases_out, "w", encoding="utf-8") as out:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            call = json.loads(line)
+            fn = call["fn"]
+            args = dec(call.get("args", []))
+            kwargs = dec(call.get("kwargs", {}))
+            case = {"fn": fn, "args": call.get("args", [])}
+            if kwargs:
+                case["kwargs"] = call["kwargs"]
+            try:
+                func = getattr(mod, fn)
+                # Go has no default arguments: record the effective call, defaults included.
+                try:
+                    bound = inspect.signature(func).bind(*args, **kwargs)
+                    bound.apply_defaults()
+                    full = []
+                    for name, p in inspect.signature(func).parameters.items():
+                        if p.kind is inspect.Parameter.VAR_POSITIONAL:
+                            full.extend(bound.arguments.get(name, ()))
+                        elif p.kind is inspect.Parameter.VAR_KEYWORD:
+                            continue
+                        else:
+                            full.append(bound.arguments[name])
+                    case["args"] = enc(full)
+                except (TypeError, ValueError):
+                    pass
+                result = func(*args, **kwargs)
+                case["ok"] = enc(result)
+            except BaseException as e:
+                case["err"] = type(e).__name__ + ": " + str(e)
+            out.write(json.dumps(case, ensure_ascii=False, allow_nan=False) + "\n")
+
+
+main()
+`
