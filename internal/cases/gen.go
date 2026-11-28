@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 
 	"golang-anything/internal/model"
 )
@@ -212,4 +213,42 @@ func ReadRecorded(r io.Reader) ([]Recorded, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// ReadCalls 读取 --inputs 的 JSONL：每行 {"fn": name, "args": [...]}。
+func ReadCalls(path string) ([]Call, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Call
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	line := 0
+	for sc.Scan() {
+		line++
+		raw := bytes.TrimSpace(sc.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		var rec struct {
+			Fn   string `json:"fn"`
+			Args []any  `json:"args"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if err := dec.Decode(&rec); err != nil {
+			return nil, fmt.Errorf("%s 第 %d 行：%w", path, line, err)
+		}
+		if rec.Fn == "" {
+			return nil, fmt.Errorf("%s 第 %d 行：缺少 fn", path, line)
+		}
+		args := make([]any, len(rec.Args))
+		for i, a := range rec.Args {
+			args[i] = Normalize(a)
+		}
+		out = append(out, Call{Fn: rec.Fn, Args: args})
+	}
+	return out, sc.Err()
 }

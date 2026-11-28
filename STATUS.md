@@ -25,13 +25,13 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 
 | 命令 | 状态 | 说明 |
 | --- | --- | --- |
-| `analyze` | 已验证 | 四种 fixture；单元、函数、保留函数、风险、就绪度、优先级、建议起点；`--json` |
-| `bridge` | 已验证 | 四种 fixture；生成的包能通过 `go build`；非空目录需 `--force`；没有可桥接函数时拒绝 |
-| `record` | 已验证 | 四种 fixture；跑两遍；展开 Python 默认参数；报告通配；保存源码和用例指纹；`--node`/`--ruby`/`--python`/`--java`/`--javac` |
-| `diff` | 已验证 | 四种 fixture；86/86、91/91、90/90 和 105/105；差异列表和汇总 |
-| `gate` | 已验证 | 四种 fixture；十二项检查；防作弊由测试覆盖 |
-| `map` | 已测试 | `analyze.Ports` 扫描已录制端口 |
-| `doctor` | 已测试 | 查找 `go`、`python3`、`java`、`javac`；报告无法运行的桩 |
+| `analyze` | 已验证 | 四种 fixture；默认 Markdown；`--json`；`--out/-o`；默认 `.` |
+| `bridge` | 已验证 | 四种 fixture；`-o`、`--name`、`--keep name[:reason]`、`--force`；生成的包能通过 `go build` |
+| `record` | 已验证 | 四种 fixture；`--count 200`、`--inputs`、`--runs`、`--timeout`；展开 Python 默认参数；报告通配；保存源码和用例指纹 |
+| `diff` | 已验证 | 四种 fixture；86/86、91/91、90/90 和 105/105；默认 `.`；差异列表和汇总 |
+| `gate` | 已验证 | 四种 fixture；默认 `.`；十二项检查；防作弊由测试覆盖 |
+| `map` | 已测试 | `analyze.Ports` 扫描已录制端口；`--write` 写 `PORT_MAP.md`；`--check` 录制过期退出 1 |
+| `doctor` | 已测试 | 查找 `go`、`python3`、`java`、`javac`；`--json`；报告无法运行的桩 |
 
 ## gate 检查
 

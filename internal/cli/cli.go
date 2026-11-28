@@ -143,65 +143,75 @@ func reorder(args []string, boolFlags ...string) []string {
 	return append(flags, pos...)
 }
 
+type multiFlag []string
+
+func (m *multiFlag) String() string { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(s string) error {
+	*m = append(*m, s)
+	return nil
+}
+
 func cmdAnalyze(args []string) int {
 	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	langFlag := fs.String("lang", "", "源语言")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	var out string
+	fs.StringVar(&out, "out", "", "写入文件")
+	fs.StringVar(&out, "o", "", "写入文件（缩写）")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		return fail("用法：golang-anything analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--json]")
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything analyze [repo] [--lang ...] [--json] [--out FILE]")
+	}
+	root := fs.Arg(0)
+	if root == "" {
+		root = "."
 	}
 	lang, err := parseLang(*langFlag)
 	if err != nil {
 		return fail("%v", err)
 	}
-	report, err := analyze.Analyze(fs.Arg(0), lang)
+	report, err := analyze.Analyze(root, lang)
 	if err != nil {
 		return fail("%v", err)
 	}
+	var text string
 	if *asJSON {
-		return printJSON(report)
-	}
-	fmt.Printf("%d 个单元，根目录 %s\n\n", len(report.Units), report.Root)
-	fmt.Printf("%-48s %-7s %6s %5s %5s\n", "单元", "语言", "行数", "就绪", "优先")
-	for _, u := range report.Units {
-		fmt.Printf("%-48s %-7s %6d %5d %5d\n", u.Path, u.Lang, u.Lines, u.Readiness, u.Priority)
-	}
-	if len(report.StartHere) > 0 {
-		fmt.Println("\nStart here:")
-		for _, p := range report.StartHere {
-			fmt.Println("  " + p)
+		b, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			return fail("%v", err)
 		}
+		text = string(b) + "\n"
+	} else {
+		text = renderAnalyzeMarkdown(report)
 	}
-	fmt.Println("\nRisks and kept functions:")
-	for _, u := range report.Units {
-		if len(u.Risks) == 0 && len(u.Kept) == 0 {
-			continue
+	if out != "" {
+		if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
+			return fail("%v", err)
 		}
-		fmt.Printf("\n%s\n", u.Path)
-		for _, r := range u.Risks {
-			fmt.Printf("  %-8s %s ×%d（第 %d 行）\n", r.Severity, r.Title, r.Count, r.Line)
-		}
-		for _, k := range u.Kept {
-			fmt.Printf("  保留     %s：%s\n", k.Name, k.Reason)
-		}
+		return 0
 	}
+	fmt.Print(text)
 	return 0
 }
 
 func cmdBridge(args []string) int {
 	fs := flag.NewFlagSet("bridge", flag.ContinueOnError)
 	langFlag := fs.String("lang", "", "源语言")
-	outFlag := fs.String("out", "", "输出目录")
+	var out string
+	fs.StringVar(&out, "out", "", "输出目录")
+	fs.StringVar(&out, "o", "", "输出目录（缩写）")
 	pkgFlag := fs.String("package", "", "Go 包名")
+	nameFlag := fs.String("name", "", "Go 包名（--package 的别名）")
 	force := fs.Bool("force", false, "写入非空目录")
+	var keep multiFlag
+	fs.Var(&keep, "keep", "保留导出：name 或 name:reason，可重复")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
 	if fs.NArg() != 2 {
-		return fail("用法：golang-anything bridge <repo> <unit> [--lang ...] [--out DIR] [--package NAME] [--force]")
+		return fail("用法：golang-anything bridge <repo> <unit> [--lang ...] [--out DIR] [--name NAME] [--keep name[:reason]] [--force]")
 	}
 	root, err := filepath.Abs(fs.Arg(0))
 	if err != nil {
@@ -251,6 +261,25 @@ func cmdBridge(args []string) int {
 	if len(unit.Funcs) == 0 {
 		return fail("%s 中没有导出的函数", unitPath)
 	}
+	for _, item := range keep {
+		name, reason, _ := strings.Cut(item, ":")
+		name = strings.TrimSpace(name)
+		reason = strings.TrimSpace(reason)
+		if reason == "" {
+			reason = "kept by --keep"
+		}
+		found := false
+		for i := range unit.Funcs {
+			if unit.Funcs[i].Name == name {
+				unit.Funcs[i].Kept = reason
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fail("--keep：%s 不在 %s 的导出函数中", name, unitPath)
+		}
+	}
 	bridgeable := 0
 	for _, fn := range unit.Funcs {
 		if ok, _ := fn.Bridgeable(); ok {
@@ -278,9 +307,11 @@ func cmdBridge(args []string) int {
 	}
 	pkg := *pkgFlag
 	if pkg == "" {
+		pkg = *nameFlag
+	}
+	if pkg == "" {
 		pkg = unit.Package
 	}
-	out := *outFlag
 	if out == "" {
 		out = filepath.Join(root, "go", pkg)
 	}
@@ -342,6 +373,8 @@ func cmdBridge(args []string) int {
 func cmdRecord(args []string) int {
 	fs := flag.NewFlagSet("record", flag.ContinueOnError)
 	runs := fs.Int("runs", 2, "原始程序运行次数")
+	count := fs.Int("count", 200, "每个函数生成的用例数")
+	inputs := fs.String("inputs", "", "额外用例 JSONL")
 	timeout := fs.Duration("timeout", 10*time.Minute, "每次驱动运行的超时")
 	python := fs.String("python", "", "python3 可执行文件")
 	java := fs.String("java", "", "java 可执行文件")
@@ -356,17 +389,22 @@ func cmdRecord(args []string) int {
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		return fail("用法：golang-anything record <port-dir> [--runs 2] [--timeout 10m]")
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--runs 2] [--timeout 10m]")
 	}
-	res, err := gotarget.Record(fs.Arg(0), gotarget.RecordOptions{
-		Runs: *runs, Timeout: *timeout, Python: *python, Java: *java, Javac: *javac,
+	portDir := fs.Arg(0)
+	if portDir == "" {
+		portDir = "."
+	}
+	res, err := gotarget.Record(portDir, gotarget.RecordOptions{
+		Runs: *runs, Count: *count, Inputs: *inputs,
+		Timeout: *timeout, Python: *python, Java: *java, Javac: *javac,
 		Node: *node, Ruby: *ruby, Clang: *clang, Php: *php, Pwsh: *pwsh, Kotlin: *kotlin, Dotnet: *dotnet,
 	})
 	if err != nil {
 		return fail("%v", err)
 	}
-	fmt.Printf("已在 %s 录制 %d 条用例\n", filepath.Join(fs.Arg(0), "cases.jsonl"), res.Cases)
+	fmt.Printf("已在 %s 录制 %d 条用例\n", filepath.Join(portDir, "cases.jsonl"), res.Cases)
 	if res.Wildcards > 0 {
 		fmt.Printf("%d 条用例两次运行不一致，匹配任意值：%s\n", res.Wildcards, strings.Join(unique(res.Unstable), ", "))
 	}
@@ -392,10 +430,14 @@ func cmdDiff(args []string) int {
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		return fail("用法：golang-anything diff <port-dir> [--float-tolerance 0]")
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything diff [port-dir] [--float-tolerance 0]")
 	}
-	res, err := gotarget.Diff(fs.Arg(0), *tol)
+	portDir := fs.Arg(0)
+	if portDir == "" {
+		portDir = "."
+	}
+	res, err := gotarget.Diff(portDir, *tol)
 	fmt.Print(res.Output)
 	if res.SourceChanged {
 		fmt.Fprintln(os.Stderr, "警告：原始程序在录制后发生变化；请重新运行 record")
@@ -412,10 +454,14 @@ func cmdGate(args []string) int {
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		return fail("用法：golang-anything gate <port-dir> [--json]")
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything gate [port-dir] [--json]")
 	}
-	checks, err := gotarget.Gate(fs.Arg(0))
+	portDir := fs.Arg(0)
+	if portDir == "" {
+		portDir = "."
+	}
+	checks, err := gotarget.Gate(portDir)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -445,50 +491,160 @@ func cmdGate(args []string) int {
 func cmdMap(args []string) int {
 	fs := flag.NewFlagSet("map", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "输出 JSON")
-	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
+	write := fs.Bool("write", false, "写入 PORT_MAP.md")
+	check := fs.Bool("check", false, "录制过期时退出 1")
+	if err := fs.Parse(reorder(args, "json", "write", "check")); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		return fail("用法：golang-anything map <repo> [--json]")
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything map [repo] [--json] [--write] [--check]")
 	}
-	ports, err := analyze.Ports(fs.Arg(0))
+	root := fs.Arg(0)
+	if root == "" {
+		root = "."
+	}
+	ports, err := analyze.Ports(root)
 	if err != nil {
 		return fail("%v", err)
 	}
+	stale := false
+	if *check {
+		for _, p := range ports {
+			dir := filepath.Join(root, p.Dir)
+			m, err := gotarget.ReadManifest(dir)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s：%v\n", p.Dir, err)
+				stale = true
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "recorded-from.json"))
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s：%v\n", p.Dir, err)
+				stale = true
+				continue
+			}
+			var rf model.RecordedFrom
+			if err := json.Unmarshal(b, &rf); err != nil {
+				fmt.Fprintf(os.Stderr, "%s：%v\n", p.Dir, err)
+				stale = true
+				continue
+			}
+			h, err := gotarget.SourceHash(m)
+			if err != nil || h != rf.SourceHash {
+				fmt.Printf("STALE %s\n", p.Dir)
+				stale = true
+			}
+		}
+	}
+	if *write {
+		path := filepath.Join(root, "PORT_MAP.md")
+		if err := os.WriteFile(path, []byte(renderMapMarkdown(ports)), 0o644); err != nil {
+			return fail("%v", err)
+		}
+		fmt.Printf("已写入 %s\n", path)
+	}
 	if *asJSON {
-		return printJSON(ports)
-	}
-	if len(ports) == 0 {
+		printJSON(ports)
+	} else if len(ports) == 0 {
 		fmt.Println("未找到端口")
-		return 0
+	} else {
+		fmt.Printf("%-32s %-7s %-36s %5s %6s\n", "端口", "语言", "单元", "函数", "用例")
+		for _, p := range ports {
+			fmt.Printf("%-32s %-7s %-36s %5d %6d\n", p.Dir, p.Lang, p.Unit, p.Functions, p.Cases)
+		}
 	}
-	fmt.Printf("%-32s %-7s %-36s %5s %6s\n", "端口", "语言", "单元", "函数", "用例")
-	for _, p := range ports {
-		fmt.Printf("%-32s %-7s %-36s %5d %6d\n", p.Dir, p.Lang, p.Unit, p.Functions, p.Cases)
+	if stale {
+		return 1
 	}
 	return 0
 }
 
+type doctorTool struct {
+	Name    string `json:"name"`
+	Path    string `json:"path,omitempty"`
+	Version string `json:"version,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	OK      bool   `json:"ok"`
+}
+
 func cmdDoctor(args []string) int {
-	if len(args) > 0 {
-		return fail("用法：golang-anything doctor")
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
 	}
-	fmt.Printf("golang-anything %s\n", Version)
-	fmt.Printf("go:     %s\n", runtime.Version())
+	if fs.NArg() > 0 {
+		return fail("用法：golang-anything doctor [--json]")
+	}
+	tools := []doctorTool{{Name: "go", Version: runtime.Version(), OK: true}}
 	if path, err := exec.LookPath("python3"); err != nil {
-		fmt.Println("python3：未找到；Python 的 record 会失败")
+		tools = append(tools, doctorTool{Name: "python3", Detail: "未找到", OK: false})
 	} else if out, err := proc.Run(exec.Command(path, "--version"), 10*time.Second); err != nil {
-		fmt.Printf("python3：位于 %s，但无法运行：%s\n", path, firstLine(out))
+		tools = append(tools, doctorTool{Name: "python3", Path: path, Detail: firstLine(out), OK: false})
 	} else {
-		fmt.Printf("python3：%s\n", firstLine(out))
+		tools = append(tools, doctorTool{Name: "python3", Path: path, Version: firstLine(out), OK: true})
 	}
 	if java, javac, ok := proc.FindJava(); ok {
-		fmt.Printf("java：    %s\n", java)
-		fmt.Printf("javac：   %s\n", javac)
+		tools = append(tools, doctorTool{Name: "java", Path: java, OK: true})
+		tools = append(tools, doctorTool{Name: "javac", Path: javac, OK: true})
 	} else {
-		fmt.Println("java：    没有可运行的 java/javac（Java 的 record 会失败；请传 --java/--javac）")
+		tools = append(tools, doctorTool{Name: "java", Detail: "没有可运行的 java/javac", OK: false})
+	}
+	if *asJSON {
+		return printJSON(tools)
+	}
+	fmt.Printf("golang-anything %s\n", Version)
+	for _, t := range tools {
+		switch {
+		case t.Name == "go":
+			fmt.Printf("go:      %s\n", t.Version)
+		case t.OK && t.Path != "":
+			fmt.Printf("%-8s %s\n", t.Name+"：", t.Path)
+		case t.OK:
+			fmt.Printf("%-8s %s\n", t.Name+"：", t.Version)
+		default:
+			fmt.Printf("%-8s %s\n", t.Name+"：", t.Detail)
+		}
 	}
 	return 0
+}
+
+func renderAnalyzeMarkdown(report analyze.Report) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# 迁移计划\n\n**根目录**：%s\n\n", report.Root)
+	b.WriteString("## 单元\n\n| 单元 | 语言 | 行数 | 就绪 | 优先 |\n| --- | --- | ---: | ---: | ---: |\n")
+	for _, u := range report.Units {
+		fmt.Fprintf(&b, "| %s | %s | %d | %d | %d |\n", u.Path, u.Lang, u.Lines, u.Readiness, u.Priority)
+	}
+	if len(report.StartHere) > 0 {
+		b.WriteString("\n## 建议起点\n\n")
+		for _, p := range report.StartHere {
+			fmt.Fprintf(&b, "- %s\n", p)
+		}
+	}
+	b.WriteString("\n## 风险与保留函数\n")
+	for _, u := range report.Units {
+		if len(u.Risks) == 0 && len(u.Kept) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\n### %s\n\n", u.Path)
+		for _, r := range u.Risks {
+			fmt.Fprintf(&b, "- %s **%s** ×%d（第 %d 行）\n", r.Severity, r.Title, r.Count, r.Line)
+		}
+		for _, k := range u.Kept {
+			fmt.Fprintf(&b, "- 保留 `%s`：%s\n", k.Name, k.Reason)
+		}
+	}
+	return b.String()
+}
+
+func renderMapMarkdown(ports []analyze.Port) string {
+	var b strings.Builder
+	b.WriteString("# 端口地图\n\n| 端口 | 语言 | 单元 | 函数 | 用例 |\n| --- | --- | --- | ---: | ---: |\n")
+	for _, p := range ports {
+		fmt.Fprintf(&b, "| %s | %s | %s | %d | %d |\n", p.Dir, p.Lang, p.Unit, p.Functions, p.Cases)
+	}
+	return b.String()
 }
 
 func firstLine(s string) string {

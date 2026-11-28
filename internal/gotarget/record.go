@@ -23,6 +23,8 @@ import (
 // RecordOptions 调整 record 运行原始程序的方式。
 type RecordOptions struct {
 	Runs    int
+	Count   int
+	Inputs  string
 	Timeout time.Duration
 	Python  string
 	Java    string
@@ -56,7 +58,14 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return res, err
 	}
-	calls := cases.Generate(m.Functions, 0)
+	calls := cases.Generate(m.Functions, opts.Count)
+	if opts.Inputs != "" {
+		extra, err := cases.ReadCalls(opts.Inputs)
+		if err != nil {
+			return res, fmt.Errorf("--inputs：%w", err)
+		}
+		calls = append(calls, extra...)
+	}
 	if len(calls) == 0 {
 		return res, fmt.Errorf("%s 中没有可桥接的函数", m.Unit)
 	}

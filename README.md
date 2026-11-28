@@ -18,11 +18,16 @@ Go 端口保留原始程序的函数、参数和错误形状，因此 `diff` 能
 | Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`（Ruby 2.6.10，macOS arm64） | 90/90 条用例，gate 通过 |
 | Java | 已验证 | `testdata/java/.../TextKit.java`（OpenJDK 27，macOS arm64） | 105/105 条用例，gate 通过 |
 
-支持的源语言（不含 Go/Rust）：TypeScript/JavaScript、Python、Ruby、Java。
-`analyze`、`bridge`、`record`、`diff`、`gate`、`map` 四种语言都可用；`record` 和 `diff`
-需要源语言运行时（`node`、`python3`、`ruby`，或可运行的 JDK）；`analyze` 和 `bridge`
-是纯 Go，无需运行时。C、Kotlin、PHP、C#、PowerShell 的适配器尚待实现，`--lang` 已接受
-这些名字但会明确报“尚不支持”。
+**当前目标语言：TypeScript/JavaScript、Python、Java。** Ruby 作为额外适配器保留；
+C、Kotlin、PHP、C#、PowerShell 不在当前目标，`--lang` 接受名字但会明确报“尚不支持”。
+
+`analyze`、`bridge`、`record`、`diff`、`gate`、`map` 对当前目标语言都可用；`record` 和
+`diff` 需要源语言运行时（`node`、`python3`，或可运行的 JDK）；`analyze` 和 `bridge`
+是纯 Go，无需运行时。
+
+当前目标的 CLI 已对齐：默认位置参数 `.`、`--out/-o`、`--name`、`--keep`、`--count`
+（默认 200）、`--inputs`、`map --write/--check`、`doctor --json`，`analyze` 默认输出
+Markdown、`--json` 输出机器可读报告。
 
 精确命令和结果见 [STATUS.md](STATUS.md)。与 rust-anything 的命令、参数、内部包和函数
 对齐情况见 [ALIGNMENT.md](ALIGNMENT.md)。

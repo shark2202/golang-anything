@@ -36,12 +36,12 @@ python3 /tmp/parse_cli.py > /tmp/rust_cli.tsv
 
 | 命令 | rust-anything 参数 | golang-anything 现状 | 状态 | 差距 / 对齐动作 |
 | --- | --- | --- | --- | --- |
-| `analyze` | `[root="."] --json --out/-o --lang --whole-app` | `analyze <repo> --lang --json` | 🟡 | 默认 `.`；增加 `--out/-o`、`--whole-app`；默认输出改为 Markdown，JSON 采用 `rust-anything/analyze@1` |
-| `bridge` | `root unit --kind --out/-o --name --force --keep --batch --as-json --allocator` | `bridge <repo> <unit> --lang --out --package --force` | 🟡 | 增加 `--name`（`--package` 作别名）、`--keep`、`--batch`、`-o`；`--kind`/`--allocator` ➖；`--as-json` 对 Python/Java 无泛型参数，➖ |
+| `analyze` | `[root="."] --json --out/-o --lang --whole-app` | `[repo="."] --lang --json --out/-o` | 🟡 | 默认 `.`、`--out/-o`、Markdown 已对齐；缺 `--whole-app` 和相同 JSON schema |
+| `bridge` | `root unit --kind --out/-o --name --force --keep --batch --as-json --allocator` | `bridge <repo> <unit> --lang --out/-o --name --package --force --keep` | 🟡 | `--name`/`--keep`/`-o` 已对齐；缺 `--batch`；`--kind`/`--allocator` ➖ |
 | `refresh` | `[crate_dir="."] --batch` | — | ➖ | Go 端口没有生成的绑定层；如保留，刷新 `port.go` 签名 |
-| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `record <port-dir> --runs 2 --timeout --python --java --javac` | 🟡 | 增加 `--count`（默认 200）、`--inputs`、`--float-tolerance`、`--ignore-key-order`、`--from-tests`、`--pin-clock`；`--module`/`--resolve-from`/`--node-arg` ➖（TS/JS）；`--profile`/`--device` ➖（Android）；`--runs`/`--timeout`/`--python`/`--java`/`--javac` 是 Go 扩展 |
+| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --runs --timeout --node --ruby --python --java --javac` | 🟡 | `--count`/`--inputs` 已对齐；缺 `--float-tolerance`、`--ignore-key-order`、`--from-tests`、`--pin-clock`；其余 ➖ |
 | `build` | `[crate_dir="."] --profile --abi --api --ndk --jni-libs` | — | ❌ | 增加 `build`（`go build ./...`）；Android 参数 ➖ |
-| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `diff <port-dir> --float-tolerance` | 🟡 | 增加 `--redact`、`--json`、`--ignore-key-order`；其余 ➖ |
+| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance` | 🟡 | 默认 `.` 已对齐；缺 `--redact`、`--json`、`--ignore-key-order` |
 | `bench` | `[crate_dir="."] --min-ms --resolve-from --json --node-arg` | — | ❌ | 实现 Go 端口与原始程序的计时 |
 | `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | — | ❌ | 实现新种子用例与 `--keep` |
 | `profile` | `repo --json --lang -- <cmd>` | — | ❌ | Python `cProfile`、Java JFR/pprof 适配 |
@@ -51,13 +51,13 @@ python3 /tmp/parse_cli.py > /tmp/rust_cli.tsv
 | `report` | `crate_dir --out/-o --min-ms --json --node-arg --resolve-from` | — | ❌ | Markdown + SVG 卡片 |
 | `clean` | `--dry-run --force --json` | — | ❌ | 清理 Go 构建缓存 |
 | `shadow` | `crate_dir --out/-o` | — | ❌ | 双跑影子模块 |
-| `gate` | `[crate_dir="."] --json --node-arg` | `gate <port-dir> --json` | 🟡 | 检查名/JSON schema 对齐；`--node-arg` ➖ |
+| `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | 🟡 | 默认 `.` 已对齐；检查名/JSON schema 待对齐 |
 | `package` | `crate_dir --name --version --out --fallback --bin --original --dry-run --json` | — | ❌ | 打包安装 |
 | `app` | 见 1.2 | — | ❌ | whole-app |
 | `mcp` | — | — | ❌ | MCP 服务器 |
 | `setup` | `--agent --remove --dry-run --no-backup --json` | — | ❌ | 注册 agent |
-| `map` | `repo --crates --write --check --json` | `map <repo> --json` | 🟡 | 增加 `--write`、`--check`、`--crates` |
-| `doctor` | `--json` | `doctor` | 🟡 | 增加 `--json` |
+| `map` | `repo --crates --write --check --json` | `[repo="."] --json --write --check` | 🟡 | 缺 `--crates` |
+| `doctor` | `--json` | `doctor --json` | ✅ | — |
 | `rules` | `repo --add --json` | — | ❌ | 移植规则 |
 | `version` / `help` | clap 自动 | 已实现 | ✅ | — |
 
@@ -79,14 +79,14 @@ python3 /tmp/parse_cli.py > /tmp/rust_cli.tsv
 | --- | --- | --- | --- | --- | --- |
 | 位置参数 | `root="."` | `root unit` | `crate_dir="."` | `crate_dir="."` | `crate_dir="."` |
 | `--json` | rust ✅ / go ✅ | — | — | rust ✅ / go ❌ | rust ✅ / go ✅ |
-| `--out/-o` | rust ✅ / go ❌ | rust ✅ / go 🟡（仅 `--out`） | — | — | — |
+| `--out/-o` | rust ✅ / go ✅ | rust ✅ / go ✅ | — | — | — |
 | `--lang` | rust ✅ / go ✅ | rust ✅（Go 用 `--lang`） / go ✅ | — | — | — |
-| `--name` | — | rust ✅ / go 🟡（`--package`） | — | — | — |
+| `--name` | — | rust ✅ / go ✅ | — | — | — |
 | `--force` | — | rust ✅ / go ✅ | — | — | — |
-| `--keep` | — | rust ✅ / go ❌ | — | — | — |
+| `--keep` | — | rust ✅ / go ✅ | — | — | — |
 | `--batch` | — | rust ✅ / go ❌ | — | — | — |
-| `--count` | — | — | rust ✅（200） / go ❌（固定 150） | — | — |
-| `--inputs` | — | — | rust ✅ / go ❌ | — | — |
+| `--count` | — | — | rust ✅（200） / go ✅（200） | — | — |
+| `--inputs` | — | — | rust ✅ / go ✅ | — | — |
 | `--float-tolerance` | — | — | rust ✅ / go ❌ | rust ✅ / go ✅ | — |
 | `--ignore-key-order` | — | — | rust ✅ / go ❌ | rust ✅ / go ❌ | — |
 | `--from-tests` | — | — | rust ✅ / go ❌ | — | — |

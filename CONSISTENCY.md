@@ -116,13 +116,13 @@
 
 | 命令 | rust-anything | golang-anything | 状态 | 证据 |
 | --- | --- | --- | --- | --- |
-| `analyze` | `--json --out/-o --lang --whole-app` | `--lang --json` | 🟡 缺 `--out/-o`、`--whole-app`、默认 `.` | [E2][E3] |
-| `bridge` | `--kind --out/-o --name --force --keep --batch --as-json --allocator` | `--lang --out --package --force` | 🟡 缺 `--name`、`--keep`、`--batch`、`-o` | [E2][E3] |
-| `record` | `--count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `--runs --timeout --python --java --javac` | 🟡 缺 `--count`、`--inputs`、`--float-tolerance` 等 | [E2][E3] |
-| `diff` | `--profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `--float-tolerance` | 🟡 缺 `--redact`、`--json` | [E2][E3] |
-| `gate` | `--json --node-arg` | `--json` | 🟡 检查名/schema | [E2][E3] |
-| `map` | `--crates --write --check --json` | `--json` | 🟡 | [E2][E3] |
-| `doctor` | `--json` | — | 🟡 | [E2][E3] |
+| `analyze` | `[root="."] --json --out/-o --lang --whole-app` | `[repo="."] --lang --json --out/-o` | 🟡 缺 `--whole-app`；Markdown 已对齐 | [E2][E3] |
+| `bridge` | `root unit --kind --out/-o --name --force --keep --batch --as-json --allocator` | `bridge <repo> <unit> --lang --out/-o --name --package --force --keep` | 🟡 缺 `--batch`；其余已对齐 | [E2][E3] |
+| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --runs --timeout --node --ruby --python --java --javac` | 🟡 缺 `--float-tolerance` 等 | [E2][E3] |
+| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance` | 🟡 缺 `--redact`、`--json` | [E2][E3] |
+| `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | 🟡 检查名/schema | [E2][E3] |
+| `map` | `repo --crates --write --check --json` | `[repo="."] --json --write --check` | 🟡 缺 `--crates` | [E2][E3] |
+| `doctor` | `--json` | `--json` | ✅ | [E2][E3] |
 | `build` | `--profile --abi --api --ndk --jni-libs` | — | ❌ | [E2][E30] |
 | `bench` | `--min-ms --resolve-from --json --node-arg` | — | ❌ | [E2][E30] |
 | `fuzz` | `--cases --seed --time --keep --resolve-from --json --node-arg` | — | ❌ | [E2][E30] |
@@ -141,11 +141,11 @@
 | 契约 | rust-anything | golang-anything | 状态 | 证据 |
 | --- | --- | --- | --- | --- |
 | 退出码 | 0/1/2 | 0/1/2 | ✅ | [E21] |
-| `analyze` 默认 | Markdown | 人类可读表格 | ❌ | [E3] |
+| `analyze` 默认 | Markdown | Markdown | ✅ | [E3] |
 | `analyze` JSON | `rust-anything/analyze@1` | `golang-anything/analyze@1` | 🟡 | [E5] |
 | `bridge` 产物 | `rust/<name>/{Cargo.toml,src/lib.rs,src/port.rs,rust-anything.json}` | `go/<pkg>/{go.mod,port.go,golang-anything.json}` | 🟡 | [E6][E13] |
 | `record` 产物 | `cases.jsonl` + `recorded-from.json` | 同名同格式 | ✅ | [E7][E18][E19][E20] |
-| `record` 默认用例数 | 200/函数 | 固定 150 | ❌ | [E7] |
+| `record` 默认用例数 | 200/函数 | 200/函数 | ✅ | [E7] |
 | `diff` 输出 | `passed/total` + path + 聚类 + `--redact` | `passed/total` + 用例号 + want/got | 🟡 | [E8][E19][E20] |
 | `diff --json` | 有 | 无 | ❌ | [E8] |
 | `gate` 输出 | PASS/FAIL + `--json` | PASS/FAIL + `--json` | 🟡 检查名/字段 | [E9][E22] |
@@ -250,12 +250,12 @@
 - [x] `golang-anything.json` manifest [E13]
 - [x] `port.go` 签名与错误 [E6][E27]
 - [x] API 签名检查 [E27]
-- [ ] `analyze` 默认 Markdown [E3]
+- [x] `analyze` 默认 Markdown [E3]
 - [ ] `analyze` JSON schema 对齐 [E5]
-- [ ] 默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs` [E3]
+- [x] 默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs` [E3]
 - [ ] `--redact`、`--json`（diff）、`--ignore-key-order` [E3]
-- [ ] `map --write/--check/--crates` [E3]
-- [ ] `doctor --json` [E3]
+- [x] `map --write/--check`（`--crates` 待实现） [E3]
+- [x] `doctor --json` [E3]
 - [ ] 16 个顶层命令 + 7 个 `app` 子命令 [E2][E4][E30]
 
 ### 4.3 行为等价
@@ -383,7 +383,7 @@ git log --oneline -1
 
 | 优先级 | 内容 | 证据 |
 | --- | --- | --- |
-| P0 | CLI 契约：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`--redact`、`--json`、`map --write/--check`、`analyze` Markdown/schema | [E2][E3] |
+| P0 | CLI 契约：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`map --write/--check`、`analyze` Markdown 已完成；`--redact`、`--json`（diff）、schema 待补 | [E2][E3] |
 | P1 | 内部函数：mismatch path/聚类/redact、风险目录收敛、Go module 对照表、bench/from-tests/pin-clock、gate error-paths/known-diffs/coverage | [E8][E9][E15][E18] |
 | P2 | 缺失命令：build、enable/disable、shadow、report、rules、clean、setup、mcp、package、app*、lift/wire/drift、profile、fuzz、bench、go | [E30] |
 | P3 | 更多源语言：TS/JS、C、Ruby、Kotlin、PHP、C#、PowerShell | [E30] |
@@ -421,6 +421,6 @@ git log --oneline -1
 
 - C、Kotlin、PHP、C#、PowerShell 适配器。
 - rust-anything 的 16 个顶层命令和 7 个 `app` 子命令。
-- CLI 参数 P0：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`--redact`、
-  `--json`（diff）、`map --write/--check`、`analyze` 默认 Markdown。
+- CLI 参数 P0：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、
+  `map --write/--check`、`analyze` 默认 Markdown 已完成；`--redact`、`--json`（diff）待补。
 - 真实仓库验证、CI 矩阵、LICENSE、发行物。
