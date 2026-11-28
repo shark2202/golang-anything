@@ -10,10 +10,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -565,7 +565,7 @@ def build() -> str:
         for cls, icon, label in stats
     )
     dashboard += '<div class="stat"><span class="n">%d</span><span class="l">矩阵行合计</span></div>' % total
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    source_hash = hashlib.sha256(SRC.read_bytes()).hexdigest()[:12]
     evidence_anchor = next((sid for level, text, sid in renderer.headings if "证据索引" in text), "evidence")
     checklist_anchor = next((sid for level, text, sid in renderer.headings if "清单" in text), "checklist")
     out = (
@@ -587,7 +587,7 @@ def build() -> str:
         "</div></header>\n<main>\n"
         "<h1>%s</h1>\n"
         '<p class="lead">从 <code>CONSISTENCY.md</code> 生成。每一行带证据编号 <span class="ev">E#</span>，'
-        "点击可跳到证据索引；支持按状态过滤和全文搜索。生成时间：%s。</p>\n"
+        "点击可跳到证据索引；支持按状态过滤和全文搜索。源文件 SHA-256：<code>%s</code>。</p>\n"
         '<div class="dashboard">%s</div>\n'
         '<div class="toc">%s</div>\n'
         '<div class="filters">'
@@ -602,17 +602,17 @@ def build() -> str:
         "%s\n"
         "</main>\n"
         '<footer>由 <code>scripts/consistency_html.py</code> 生成 · 源文件 <code>CONSISTENCY.md</code> · '
-        '<a href="https://github.com/shark2202/golang-anything">shark2202/golang-anything</a> · %s</footer>\n'
+        '<a href="https://github.com/shark2202/golang-anything">shark2202/golang-anything</a> · 源 SHA-256 <code>%s</code></footer>\n'
         "<script>%s</script>\n</body>\n</html>\n"
     ) % (
         esc(renderer.title),
         CSS,
         inline(renderer.title),
-        now,
+        source_hash,
         dashboard,
         toc,
         body,
-        now,
+        source_hash,
         JS,
     )
     return (
