@@ -35,6 +35,11 @@ type Check struct {
 // 每个函数都已移植、没有未解释的 unsafe 或 panic、没有硬编码录制值、没有丢失测试、
 // 未编辑的录制和体积上限。
 func Gate(portDir string) ([]Check, error) {
+	// 检查以端口目录为工作目录运行子进程，相对路径会被再解析一次。
+	portDir, err := filepath.Abs(portDir)
+	if err != nil {
+		return nil, err
+	}
 	m, err := ReadManifest(portDir)
 	if err != nil {
 		return nil, err
@@ -276,8 +281,7 @@ func panicCheck(files []string) Check {
 }
 
 func literalsCheck(portDir string, m model.Manifest, files []string) Check {
-	original, _ := os.ReadFile(filepath.Join(m.Root, filepath.FromSlash(m.Unit)))
-	src := string(original)
+	src := originalSources(m)
 	recs, err := readRecorded(filepath.Join(portDir, "cases.jsonl"))
 	if err != nil {
 		return Check{Name: "literals", Passed: true, Detail: "尚未录制"}
@@ -344,6 +348,41 @@ type literal struct {
 	value string
 	line  int
 	kind  string
+}
+
+// originalSources 是单元源码加上仓库根目录下同语言的所有源文件。端口
+// 重新写出原始程序自己定义的常量（例如另一个 mapper 文件里的状态名）
+// 是复现，不是硬编码录制值，所以它们也必须算作“原始程序含有”。
+func originalSources(m model.Manifest) string {
+	root := m.Root
+	skip := map[string]bool{
+		".git": true, "node_modules": true, "target": true, "build": true, "out": true,
+		"coverage": true, ".gradle": true, "vendor": true, ".venv": true, "venv": true,
+		"__pycache__": true, ".idea": true, WorkDir: true,
+	}
+	var b strings.Builder
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != root && skip[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if b.Len() > 32<<20 || !sourceExt(m.Lang, strings.ToLower(filepath.Ext(path))) {
+			return nil
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		b.Write(text)
+		b.WriteByte('\n')
+		return nil
+	})
+	return b.String()
 }
 
 func scanGoLiterals(path string) ([]literal, map[int]bool, error) {
