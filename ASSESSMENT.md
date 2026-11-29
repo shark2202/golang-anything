@@ -1,7 +1,9 @@
 # golang-anything 可用性评估与 rust-anything 对比
 
 - 日期：2026-11-29
-- 评估对象：`/Users/mac/rust-anything/golang-anything`，version 0.1.0，HEAD `04ffcce`
+- 评估对象：`/Users/mac/rust-anything/golang-anything`，version 0.1.0
+- 实测基线：`04ffcce`（SkillAnything 移植与 318 条用例均在此基线上完成）
+- 写作时仓库状态：`db0a7f2` 加上未提交的 `app`/`wholeapp` 升级与文档修改
 - 参照对象：`/Users/mac/rust-anything`（rust-anything），705 个提交
 - 方法：在真实项目 `workspace/SkillAnything` 的 Go 移植中完整使用（analyze、bridge、
   record、diff、gate、fuzz、bench），结合源码阅读和规模统计
@@ -10,6 +12,12 @@
 ## 一、结论
 
 **golang-anything 真实有用，但只在“签名简单、边界清晰的纯函数单元”上符合预期。**
+
+> 基线说明：本报告的实测证据来自 `04ffcce`。写作与提交期间，仓库已推进到 `db0a7f2`
+> （gate 路径/literals 修复），工作树另有 `app`/`wholeapp` 升级和文档修改。因此 §4.5、§4.7
+> 中“未实现/文档过期”的条目描述的是实测基线；当前工作树已补上 `app shadow`、whole-app
+> 和部分文档修正。核心结论（函数级可用、整工程不能只靠 gate、不是 rust-anything 替代品）
+> 不随这些改动变化。
 
 - 当**录制回放与门禁证据工具**用：符合预期。它在 SkillAnything 移植中完成了 318 条用例的
   录制/回放和 12 项 gate 检查，并独立发现过真实语义差异。
@@ -93,7 +101,7 @@
 - 差异测试里“缺 Python 时跳过”是合理行为，但 gate 无法通过；只能改成硬失败。
 - 这是检查器假设过强，不是测试写得不对。
 
-### 4.5 文档自相矛盾/过期
+### 4.5 文档自相矛盾/过期（实测基线）
 
 - `STATUS.md:44-45` 说 `bench` 已验证、`fuzz` 已测试，`STATUS.md:85-89` 又把二者列进
   “尚未覆盖”。
@@ -101,6 +109,8 @@
 - `README.md:97` 说“叶子函数通常比原语言慢”，实测 Go 在 Python/TS fixture 上快
   1.5x–4.4x；这句话至少应注明适用条件。
 - 没有 CI，没有 LICENSE。
+- 写作期间工作树已修正前两项并补充 app/whole-app 文档；此条保留为基线证据，说明这类
+  文档漂移在没有 CI 的仓库里很容易发生。
 
 ### 4.6 错误比较与跳过规则
 
@@ -110,10 +120,11 @@
 ### 4.7 语言与命令覆盖仍很窄
 
 - C、Kotlin、PHP、C#、PowerShell 只接受 `--lang` 名字然后报“尚不支持”。
-- `app` 只有 CLI 的 record/replay/drift/front-door；`shadow`、`wire`、`lift`、
-  `enable`/`disable`、`package`、`profile`、`report`、`rules`、MCP、`--pin-clock`、
-  `--from-tests` 都没有。
-- 无 whole-app 前端、无 Android 构建、无报告卡。
+- 实测基线时 `app` 只有 CLI 的 record/replay/drift/front-door；写作期间工作树新增
+  `app shadow` 和 whole-app（`analyze --whole-app`、`internal/wholeapp`）。
+- 仍未实现：`shadow`（单元级）、`wire`、`lift`、`enable`/`disable`、`package`、
+  `profile`、`report`、`rules`、MCP、`--pin-clock`、`--from-tests`。
+- 无 Android 构建、无报告卡。
 
 ### 4.8 与外部运行时的耦合
 
@@ -204,8 +215,10 @@ SkillAnything 侧的对应证据在：
 
 ## 九、附注
 
-- 本报告评估的是 golang-anything 的已提交 HEAD `04ffcce`；工作区中
-  `internal/gotarget/gate.go` 有一处未提交修改（literals 检查扫描同语言源码），不属于本报告
-  范围，也不影响上述结论。
+- 本报告的函数级实测和 318 条用例基线是 `04ffcce`；写作时仓库已推进到 `db0a7f2`
+  （gate 路径与 literals 修复），工作树另有 `app`/`wholeapp` 升级。
+- 本报告只新增 `ASSESSMENT.md`，未改动 golang-anything 的其他文件；工作树中的其余修改源自
+  另一个并行会话，不属于本报告范围。
+- 仓库里另有一份 `EVALUATION.md`（未跟踪，来自并行会话），与本报告相互独立。
 - “有用/符合预期”的判断基于功能与证据，不基于宣传口径；golang-anything 自己标注为 0.1.0，
   以原型标准衡量，它的核心闭环是成立的。
