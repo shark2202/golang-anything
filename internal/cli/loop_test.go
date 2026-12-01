@@ -244,6 +244,82 @@ func TestRelativePortDir(t *testing.T) {
 	if code := run(t, "diff", "slug"); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
+	// bench 和 fuzz 也会把驱动放进 slug/.golang-anything 再以它为工作目录，
+	// 相对端口路径曾让驱动、用例和类文件被再解析一次。
+	if code := run(t, "bench", "slug", "--min-ms", "1"); code != 0 {
+		t.Fatalf("bench 退出码 = %d", code)
+	}
+	if code := run(t, "fuzz", "slug", "--cases", "5", "--time", "0"); code != 0 {
+		t.Fatalf("fuzz 退出码 = %d", code)
+	}
+}
+
+// 相对端口路径曾让 `build -o` 相对 go 子进程的工作目录再解析一次，
+// 产物落到 port/port 里，调用方按 port 找头文件就失败了。
+func TestRelativePortDirCShared(t *testing.T) {
+	requireCShared(t)
+	root := t.TempDir()
+	copyTree(t, "../../testdata/sub1", filepath.Join(root, "repo"))
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(wd)
+	if code := run(t, "bridge", "repo", "textkit/slug.py", "--kind", "c-shared", "--out", "port"); code != 0 {
+		t.Fatalf("bridge --kind c-shared 退出码 = %d", code)
+	}
+	m, err := gotarget.ReadManifest("port")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := filepath.Join("port", gotarget.SharedLibName(m))
+	header := strings.TrimSuffix(lib, filepath.Ext(lib)) + ".h"
+	for _, path := range []string{lib, header} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("相对端口缺少 %s：%v", path, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join("port", "port")); !os.IsNotExist(err) {
+		t.Fatalf("构建产物落进了 port/port：%v", err)
+	}
+	if code := run(t, "build", "port", "--kind", "c-shared"); code != 0 {
+		t.Fatalf("build --kind c-shared 退出码 = %d", code)
+	}
+}
+
+// 同样的相对路径问题也影响 GOOS=js GOARCH=wasm 的 -o。
+func TestRelativePortDirWasm(t *testing.T) {
+	root := t.TempDir()
+	copyTree(t, "../../testdata/ts", filepath.Join(root, "repo"))
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(wd)
+	if code := run(t, "bridge", "repo", "textkit/slug.ts", "--kind", "wasm", "--out", "port"); code != 0 {
+		t.Fatalf("bridge --kind wasm 退出码 = %d", code)
+	}
+	m, err := gotarget.ReadManifest("port")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join("port", gotarget.WasmName(m)), filepath.Join("port", gotarget.WasmExecFile)} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("相对端口缺少 %s：%v", path, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join("port", "port")); !os.IsNotExist(err) {
+		t.Fatalf("构建产物落进了 port/port：%v", err)
+	}
+	if code := run(t, "build", "port", "--kind", "wasm"); code != 0 {
+		t.Fatalf("build --kind wasm 退出码 = %d", code)
+	}
 }
 
 func TestPythonStubFails(t *testing.T) {
@@ -484,8 +560,8 @@ func TestFuzzKeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code := run(t, "fuzz", port, "--cases", "20", "--seed", "1", "--keep"); code != 0 {
-		t.Fatalf("fuzz 退出码 = %d", code)
+	if code := run(t, "fuzz", port, "--cases", "20", "--seed", "1", "--keep"); code != 1 {
+		t.Fatalf("fuzz 有差异时退出码应为 1，实际 %d", code)
 	}
 	after, err := gotarget.JSONLineCount(casesPath)
 	if err != nil {
@@ -496,5 +572,19 @@ func TestFuzzKeep(t *testing.T) {
 	}
 	if code := run(t, "gate", port); code == 0 {
 		t.Fatal("坏端口的 gate 应失败")
+	}
+}
+
+func TestExitCodeContract(t *testing.T) {
+	for _, args := range [][]string{
+		{"diff", "/nonexistent-port"},
+		{"gate", "/nonexistent-port"},
+		{"fuzz", "/nonexistent-port"},
+		{"go"},
+		{"app", "unknown"},
+	} {
+		if code := Run(args); code != 2 {
+			t.Fatalf("%v 退出码 = %d，期望 2", args, code)
+		}
 	}
 }

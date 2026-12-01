@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/app-wire.json",
+  "title": "golang-anything app wire --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "unit", "wired", "scaffold", "binary"],
+  "properties": {
+    "schema": { "const": "golang-anything/app-wire@1" },
+    "repo": { "type": "string" },
+    "unit": { "type": "string" },
+    "wired": { "type": "string" },
+    "commands": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "routes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "handlers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "func", "file"],
+        "properties": {
+          "kind": { "type": "string" },
+          "command": { "type": "string" },
+          "method": { "type": "string" },
+          "path": { "type": "string" },
+          "func": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "scaffold": { "type": "boolean" },
+    "binary": { "type": "string" },
+    "replay": { "$ref": "https://golang-anything.local/schemas/app-replay.json" }
+  }
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"golang-anything/internal/model"
+	"golang-anything/internal/pin"
 )
 
 // Options 是各语言驱动可用的运行时路径；空字符串表示使用 PATH。
@@ -22,6 +23,17 @@ type Options struct {
 	Pwsh    string
 	Kotlin  string
 	Dotnet  string
+	// Pin 与 PinDir 固定原始运行时的时钟和随机种子；目前 Node 驱动使用。
+	Pin    *pin.Config
+	PinDir string
+	// Module 让 TypeScript/JavaScript 驱动导入这个模块（如构建产物）而不是
+	// 源文件；ResolveFrom 让 Node 从该目录的 node_modules 解析 npm 包；
+	// NodeArgs 是额外的 node 参数。其他语言不支持这些选项。
+	Module      string
+	ResolveFrom string
+	NodeArgs    []string
+	// CoverageDir 让 Node 把 V8 覆盖写到该目录（NODE_V8_COVERAGE）。
+	CoverageDir string
 }
 
 // Adapter 是一种源语言的适配器。

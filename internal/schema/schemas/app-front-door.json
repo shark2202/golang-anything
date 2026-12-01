@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/app-front-door.json",
+  "title": "golang-anything app front-door --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "main", "binary"],
+  "properties": {
+    "schema": { "const": "golang-anything/app-front-door@1" },
+    "repo": { "type": "string" },
+    "main": { "type": "string" },
+    "binary": { "type": "string" },
+    "replay": { "$ref": "https://golang-anything.local/schemas/app-replay.json" }
+  }
+}

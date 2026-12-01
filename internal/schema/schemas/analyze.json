@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/analyze.json",
+  "title": "golang-anything analyze --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "language",
+    "summary",
+    "packages",
+    "units",
+    "start_here",
+    "dependencies",
+    "target",
+    "root",
+    "file_units"
+  ],
+  "properties": {
+    "schema": { "const": "rust-anything/analyze@1" },
+    "language": { "type": "string" },
+    "summary": { "$ref": "#/$defs/summary" },
+    "packages": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/package" }
+    },
+    "units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unit" }
+    },
+    "start_here": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/dependency" }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "whole_app": { "$ref": "#/$defs/whole_app" },
+    "file_units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unit" }
+    },
+    "target": { "const": "go" },
+    "root": { "type": "string" }
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "packages",
+        "source_files",
+        "test_files",
+        "ui_files",
+        "loc",
+        "units",
+        "ready",
+        "caution",
+        "blocked",
+        "keep",
+        "parse_errors"
+      ],
+      "properties": {
+        "packages": { "type": "integer", "minimum": 0 },
+        "source_files": { "type": "integer", "minimum": 0 },
+        "test_files": { "type": "integer", "minimum": 0 },
+        "ui_files": { "type": "integer", "minimum": 0 },
+        "loc": { "type": "integer", "minimum": 0 },
+        "units": { "type": "integer", "minimum": 0 },
+        "ready": { "type": "integer", "minimum": 0 },
+        "caution": { "type": "integer", "minimum": 0 },
+        "blocked": { "type": "integer", "minimum": 0 },
+        "keep": { "type": "integer", "minimum": 0 },
+        "parse_errors": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "dir", "order", "runtime", "workspace_deps", "test_files", "units"],
+      "properties": {
+        "name": { "type": "string" },
+        "dir": { "type": "string" },
+        "order": { "type": "integer" },
+        "runtime": { "type": "string" },
+        "workspace_deps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "test_files": { "type": "integer", "minimum": 0 },
+        "units": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "used_by", "crates", "fit", "note"],
+      "properties": {
+        "name": { "type": "string" },
+        "used_by": { "type": "integer", "minimum": 0 },
+        "crates": { "type": ["string", "null"] },
+        "fit": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "package",
+        "files",
+        "loc",
+        "wave",
+        "readiness",
+        "status",
+        "bridge",
+        "platforms",
+        "risks",
+        "internal_deps",
+        "workspace_deps",
+        "external_deps",
+        "direct_tests",
+        "fan_in",
+        "density",
+        "priority",
+        "exports",
+        "bridgeable",
+        "notes",
+        "path",
+        "lang",
+        "lines",
+        "functions"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "package": { "type": "string" },
+        "files": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "loc": { "type": "integer", "minimum": 0 },
+        "wave": { "type": "integer", "minimum": 0 },
+        "readiness": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ready", "caution", "blocked", "keep"] },
+        "bridge": { "type": "string" },
+        "platforms": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "risks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/risk" }
+        },
+        "internal_deps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "workspace_deps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "external_deps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "direct_tests": { "type": "integer", "minimum": 0 },
+        "fan_in": { "type": "integer", "minimum": 0 },
+        "density": { "type": "number" },
+        "priority": { "type": "integer" },
+        "exports": { "type": "integer", "minimum": 0 },
+        "bridgeable": { "type": "integer", "minimum": 0 },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "path": { "type": "string" },
+        "lang": { "type": "string" },
+        "module": { "type": "string" },
+        "lines": { "type": "integer", "minimum": 0 },
+        "functions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "kept": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/kept" }
+        }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "severity", "line", "count"],
+      "properties": {
+        "title": { "type": "string" },
+        "risk": { "type": "string" },
+        "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+        "line": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" },
+        "samples": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "kept": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "reason"],
+      "properties": {
+        "name": { "type": "string" },
+        "reason": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "whole_app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "entry_points", "dependencies", "pieces", "decisions"],
+      "properties": {
+        "shape": { "type": "string", "enum": ["cli", "server", "library"] },
+        "entry_points": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/entry_point" }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/whole_app_dependency" }
+        },
+        "pieces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/piece" }
+        },
+        "decisions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/decision" }
+        }
+      }
+    },
+    "entry_point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "evidence"],
+      "properties": {
+        "kind": { "type": "string" },
+        "path": { "type": "string" },
+        "name": { "type": "string" },
+        "evidence": { "type": "string" }
+      }
+    },
+    "whole_app_dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "names", "declared", "used_by", "crates", "fit", "note"],
+      "properties": {
+        "name": { "type": "string" },
+        "names": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "declared": { "type": "boolean" },
+        "used_by": { "type": "integer", "minimum": 0 },
+        "crates": { "type": ["string", "null"] },
+        "fit": { "type": "string" },
+        "note": { "type": "string" },
+        "go_module": { "type": "string" }
+      }
+    },
+    "piece": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wave", "units", "loc", "tangled"],
+      "properties": {
+        "wave": { "type": "integer", "minimum": 0 },
+        "units": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "loc": { "type": "integer", "minimum": 0 },
+        "tangled": { "type": "boolean" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "topic", "question", "recommendation"],
+      "properties": {
+        "id": { "type": "string" },
+        "topic": { "type": "string" },
+        "question": { "type": "string" },
+        "recommendation": { "type": "string" }
+      }
+    }
+  }
+}

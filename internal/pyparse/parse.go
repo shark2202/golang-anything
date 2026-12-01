@@ -9,12 +9,47 @@ import (
 	"strings"
 
 	"golang-anything/internal/model"
+	riskpkg "golang-anything/internal/risks"
+	"golang-anything/internal/tsparse"
 )
 
 // Parse 读取一个 Python 源文件。relPath 相对仓库根目录。
+//
+// 顶层函数、参数/返回类型、默认值和生成器标记来自 tree-sitter AST。旧的行
+// 扫描器只作为解析失败时的隔离回退（parseLegacy），风险扫描保持原样。
 func Parse(relPath string, src []byte) model.Unit {
-	lines := strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n")
-	unit := model.Unit{
+	unit := pythonUnit(relPath, src)
+	file, err := tsparse.Parse(tsparse.Python, src)
+	if err != nil {
+		return parseLegacy(relPath, src)
+	}
+	defer file.Close()
+	if file.HasError() {
+		return parseLegacy(relPath, src)
+	}
+	parsed := file.Python()
+	all := make(map[string]bool, len(parsed.All))
+	for _, name := range parsed.All {
+		all[name] = true
+	}
+	seen := map[string]bool{}
+	for _, decl := range parsed.Funcs {
+		if decl.Name == "" || seen[decl.Name] {
+			continue
+		}
+		seen[decl.Name] = true
+		if !pythonExported(decl.Name, parsed.HasAll, all) {
+			continue
+		}
+		unit.Funcs = append(unit.Funcs, pythonFunc(decl, unit.Module))
+	}
+	finishPython(&unit, src)
+	return unit
+}
+
+func pythonUnit(relPath string, src []byte) model.Unit {
+	lines := strings.Split(normalizePython(src), "\n")
+	return model.Unit{
 		Lang:    model.Python,
 		Path:    relPath,
 		Module:  ModulePath(relPath),
@@ -22,6 +57,118 @@ func Parse(relPath string, src []byte) model.Unit {
 		Lines:   len(lines),
 		Text:    string(src),
 	}
+}
+
+func normalizePython(src []byte) string {
+	return strings.ReplaceAll(string(src), "\r\n", "\n")
+}
+
+// pythonExported applies `__all__` and the leading-underscore rule.
+func pythonExported(name string, hasAll bool, all map[string]bool) bool {
+	if strings.HasPrefix(name, "_") {
+		return false
+	}
+	if hasAll {
+		return all[name]
+	}
+	return true
+}
+
+// pythonFunc maps a tree-sitter declaration to the dialect. Kept-reason
+// precedence matches the old line scanner: variadic/keyword-only first, then
+// async/generator, then decorators.
+func pythonFunc(decl tsparse.Func, module string) model.Func {
+	fn := model.Func{
+		Name:     decl.Name,
+		GoName:   model.GoName(decl.Name),
+		Fallible: true,
+		Static:   true,
+		Receiver: module,
+		Line:     decl.Line,
+	}
+	variadic, keywordOnly := false, false
+	for _, p := range decl.Params {
+		if p.KeywordOnly {
+			keywordOnly = true
+			continue
+		}
+		if p.This || p.Name == "" || p.Name == "self" || p.Name == "cls" {
+			continue
+		}
+		variadic = variadic || p.Variadic
+		var t model.Type
+		switch {
+		case p.HasType:
+			t = model.ParsePyType(p.Type)
+		case p.HasDefault:
+			t = inferDefault(p.Default)
+		default:
+			t = model.Type{Kind: model.Any}
+		}
+		param := model.Param{Name: p.Name, Type: t, HasDefault: p.HasDefault, Variadic: p.Variadic}
+		if p.HasDefault {
+			param.Default = defaultLiteral(p.Default)
+		}
+		fn.Params = append(fn.Params, param)
+	}
+	switch {
+	case variadic:
+		fn.Kept = "可变参数"
+	case keywordOnly:
+		fn.Kept = "仅关键字参数"
+	}
+	if decl.Async {
+		fn.Kept = "异步函数"
+	} else if decl.Generator {
+		fn.Kept = "生成器"
+	}
+	for _, d := range decl.Decorators {
+		switch {
+		case strings.Contains(d, "overload"):
+			fn.Kept = "重载签名"
+		case strings.Contains(d, "属性"):
+			fn.Kept = "属性"
+		}
+	}
+	switch {
+	case !decl.HasReturn:
+		fn.Results = []model.Type{{Kind: model.Any}}
+	case decl.Return == "None" || decl.Return == "":
+		fn.Results = nil
+	default:
+		fn.Results = []model.Type{model.ParsePyType(decl.Return)}
+	}
+	inferPythonParams(&fn, strings.Split(decl.Body, "\n"))
+	return fn
+}
+
+// finishPython adds the risks whose scanning does not depend on declaration
+// discovery.
+func finishPython(unit *model.Unit, src []byte) {
+	lines := strings.Split(normalizePython(src), "\n")
+	masked, raw := pyLexLines(lines)
+	unit.Risks = risks(masked, raw)
+	if bare := bareParamFunctions(masked); len(bare) > 0 {
+		unit.Risks = mergeLineRisk(unit.Risks, "动态类型", "medium", bare)
+	}
+	if compiled := PythonCompiled(string(src)); len(compiled) > 0 {
+		hitLines := make([]int, 0, len(compiled))
+		for _, c := range compiled {
+			hitLines = append(hitLines, c.Line)
+		}
+		unit.Risks = append(unit.Risks, model.Risk{
+			Title: "已编译（numba、Cython、JAX）", Severity: "medium",
+			Line: compiled[0].Line, Count: len(compiled), Lines: hitLines,
+		})
+	}
+}
+
+// parseLegacy is the pre-tree-sitter line scanner. It runs only when the
+// grammar reports an error, where recovered AST nodes cannot be trusted to
+// match the exported-function contract.
+func parseLegacy(relPath string, src []byte) model.Unit {
+	lines := strings.Split(normalizePython(src), "\n")
+	unit := pythonUnit(relPath, src)
 	all := collectAll(lines)
 	var decorators []string
 	seen := map[string]bool{}
@@ -77,7 +224,7 @@ func Parse(relPath string, src []byte) model.Unit {
 		decorators = nil
 		i = endLine
 	}
-	unit.Risks = risks(lines)
+	finishPython(&unit, src)
 	return unit
 }
 
@@ -302,7 +449,7 @@ func parseParams(text string) ([]model.Param, bool, bool) {
 		default:
 			t = model.Type{Kind: model.Any}
 		}
-		out = append(out, model.Param{Name: name, Type: t, HasDefault: hasDefault, Variadic: paramVariadic})
+		out = append(out, model.Param{Name: name, Type: t, HasDefault: hasDefault, Default: defaultLiteral(def), Variadic: paramVariadic})
 	}
 	return out, variadic, keywordOnly
 }
@@ -399,6 +546,24 @@ func inferDefault(def string) model.Type {
 		return model.Type{Kind: model.Map, Key: &model.Type{Kind: model.String}, Elem: &model.Type{Kind: model.Any}}
 	}
 	return model.Type{Kind: model.Any}
+}
+
+// defaultLiteral 只保留能原样写回 Python 签名的默认值。名字、调用或其他
+// 表达式依赖原始模块的运行时，宿主 wrapper 无法安全复制，留空让 wrapper
+// 使用 None（调用方通常仍显式传入）。
+func defaultLiteral(def string) string {
+	def = strings.TrimSpace(def)
+	switch {
+	case def == "", def == "None", def == "True", def == "False":
+		return def
+	case def == "[]", def == "()", def == "{}", def == "set()":
+		return def
+	case intRe.MatchString(def), floatRe.MatchString(def):
+		return def
+	case len(def) >= 2 && (def[0] == '"' || def[0] == '\'') && def[len(def)-1] == def[0]:
+		return def
+	}
+	return ""
 }
 
 // inferPythonParams 给未注解的参数一个近似类型：在算术/比较/max/min 中使用
@@ -512,38 +677,505 @@ type riskPattern struct {
 }
 
 var riskPatterns = []riskPattern{
-	{"动态代码（eval、exec）", "high", regexp.MustCompile(`\b(eval|exec|compile|__import__)\s*\(`)},
-	{"动态类型", "medium", regexp.MustCompile(`\b(isinstance|getattr|setattr|hasattr)\s*\(`)},
-	{"Go regexp 缺少的正则特性", "high", regexp.MustCompile(`(^|[^A-Za-z_])re\.(compile|match|search|sub|subn|findall|finditer|split)\s*\(`)},
-	{"异常", "low", regexp.MustCompile(`^\s*(raise|try)\b`)},
-	{"哈希迭代顺序", "high", regexp.MustCompile(`\bset\s*\(|\.keys\(\)|\.values\(\)|\.items\(\)`)},
-	{"整数宽度与溢出", "medium", regexp.MustCompile(`\*\*|<<|>>`)},
+	{"动态代码（eval、exec）", "high", regexp.MustCompile(`(?:^|[^\w.])(eval|exec|compile|__import__)\s*\(|\bimportlib\.import_module\s*\(`)},
+	{"动态类型", "medium", regexp.MustCompile(`\b(isinstance|getattr|setattr|delattr|hasattr|type)\s*\(`)},
+	{"反射与原型", "medium", regexp.MustCompile(`\b(globals|locals|vars)\s*\(`)},
+	{"异常", "low", regexp.MustCompile(`\b(raise|try)\b`)},
+	{"哈希迭代顺序", "high", regexp.MustCompile(`\b(set|frozenset)\s*\(`)},
+	{"整数宽度与溢出", "medium", regexp.MustCompile(`\*\*|<<`)},
+	{"数字语义", "low", regexp.MustCompile(`[&|^]|>>`)},
 	{"除法与取模", "medium", regexp.MustCompile(`[^/]//[^/]|%`)},
-	{"时钟与随机数", "low", regexp.MustCompile(`\b(time\.time|time\.monotonic|random\.|datetime\.now|uuid4)\b`)},
+	{"时钟与随机数", "low", regexp.MustCompile(`(time\.time(?:_ns)?|time\.monotonic|datetime\.now|datetime\.utcnow|datetime\.today|date\.today|datetime\.datetime\.(?:now|utcnow)|datetime\.date\.today|uuid\.uuid4|uuid4|os\.urandom|random\.|secrets\.)`)},
+	{"并发", "medium", regexp.MustCompile(`\b(threading\.Thread|Thread|ThreadPoolExecutor|ProcessPoolExecutor|asyncio\.gather)\b`)},
 	{"异步与 Promise", "medium", regexp.MustCompile(`\b(async|await)\b`)},
 	{"生成器", "medium", regexp.MustCompile(`\byield\b`)},
-	{"类继承", "medium", regexp.MustCompile(`^\s*class\s+\w+\s*\(`)},
+	{"类继承", "medium", regexp.MustCompile(`^\s*class\s+\w+\s*\([^)]`)},
 	{"JSON 往返", "low", regexp.MustCompile(`\bjson\.(loads|dumps)\b`)},
-	{"隐式类型转换", "medium", regexp.MustCompile(`\b(int|float|str|bool)\s*\(`)},
-	{"字符串偏移与切片", "high", regexp.MustCompile(`\[[^]]*:[^]]*\]|\.(find|index|rfind|split|replace|startswith|endswith)\s*\(`)},
+	{"字符串偏移与切片", "high", regexp.MustCompile(`\[[^]]*:[^]]*\]|\.(find|index|rfind)\s*\(`)},
+	{"数组参数", "high", regexp.MustCompile(`:\s*(?:np\.|numpy\.)?(?:ndarray|NDArray)\b`)},
+	{"运行时修改代码", "high", regexp.MustCompile(`^\s*[A-Z]\w*\.\w+\s*=`)},
 }
 
-func risks(lines []string) []model.Risk {
+// pyRegexCall finds a `re.<function>(` call; the first argument decides between
+// a literal pattern (checked for RE2 features) and a computed one.
+var pyRegexCall = regexp.MustCompile(`\bre\.[A-Za-z_]\w*\s*\(`)
+
+// pyRegexTitle reads the first argument of a regex call. Whitespace includes
+// newlines, so a pattern written on the line after the call is still read.
+func pyRegexTitle(rest string) string {
+	i := 0
+	for i < len(rest) && isPySpace(rest[i]) {
+		i++
+	}
+	start := i
+	for i < len(rest) && strings.ContainsRune("rRbBuUfF", rune(rest[i])) {
+		i++
+	}
+	prefix := rest[start:i]
+	if i < len(rest) && (rest[i] == '\'' || rest[i] == '"') {
+		pattern, ok := pyPatternLiteral(rest[i:], prefix)
+		if !ok {
+			return "动态正则"
+		}
+		if riskpkg.NeedsFancy(pattern, "") {
+			return "Go regexp 缺少的正则特性"
+		}
+		return ""
+	}
+	return "动态正则"
+}
+
+func isPySpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+// pyRegexRisks returns the title and line of every regex call, matching the
+// AST nodes rust-anything counts: a call may span lines, and a line may hold
+// more than one. Calls are found in masked (strings blanked); the first
+// argument is read from raw so a string literal can still be classified.
+func pyRegexRisks(masked, raw string) []struct {
+	title string
+	line  int
+} {
+	var out []struct {
+		title string
+		line  int
+	}
+	for _, loc := range pyRegexCall.FindAllStringIndex(masked, -1) {
+		if loc[1] > len(raw) {
+			continue
+		}
+		if title := pyRegexTitle(raw[loc[1]:]); title != "" {
+			out = append(out, struct {
+				title string
+				line  int
+			}{title, 1 + strings.Count(masked[:loc[0]], "\n")})
+		}
+	}
+	return out
+}
+
+// pyPatternLiteral reads a quoted Python string at the start of s. Raw strings
+// keep their backslashes; other strings unescape only `\\` and the quote, so a
+// regex escape such as `\d` (which Python keeps) is still visible.
+func pyPatternLiteral(s, prefix string) (string, bool) {
+	if strings.ContainsAny(prefix, "fFbB") {
+		return "", false
+	}
+	quote := s[0]
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			if strings.ContainsAny(prefix, "rR") {
+				b.WriteByte(c)
+				b.WriteByte(s[i+1])
+			} else {
+				b.WriteByte(s[i+1])
+			}
+			i++
+			continue
+		}
+		if c == quote {
+			return b.String(), true
+		}
+		b.WriteByte(c)
+	}
+	return "", false
+}
+
+// bareParamFunctions 列出有裸参数（无类型注解、无默认值、非 self/cls）的
+// 函数行。rust-anything 对这样的参数标记 dynamic-typing。
+func bareParamFunctions(lines []string) []int {
+	var out []int
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(stripComment(line))
+		if indent(line) != 0 || !isDef(trimmed) {
+			continue
+		}
+		sig, _, ok := scanDef(lines, i)
+		if !ok {
+			continue
+		}
+		if signatureHasBareParam(sig) {
+			out = append(out, i+1)
+		}
+	}
+	return out
+}
+
+func signatureHasBareParam(sig string) bool {
+	open := strings.IndexByte(sig, '(')
+	if open < 0 {
+		return false
+	}
+	close := matchParen(sig, open)
+	if close < 0 {
+		return false
+	}
+	for _, part := range model.SplitTop(sig[open+1:close], ',') {
+		part = strings.TrimSpace(part)
+		if part == "" || part == "*" || part == "/" {
+			continue
+		}
+		if strings.HasPrefix(part, "*") {
+			continue
+		}
+		left, _, hasDefault := splitFirstTop(part, '=')
+		if hasDefault || indexTop(left, ':') >= 0 {
+			continue
+		}
+		name := strings.TrimSpace(left)
+		if name == "" || name == "self" || name == "cls" {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// mergeLineRisk 把同一标题的所有命中行合并成一条风险。
+func mergeLineRisk(risks []model.Risk, title, severity string, lines []int) []model.Risk {
+	for i := range risks {
+		if risks[i].Title != title {
+			continue
+		}
+		risks[i].Count += len(lines)
+		risks[i].Lines = append(risks[i].Lines, lines...)
+		return risks
+	}
+	return append(risks, model.Risk{
+		Title: title, Severity: severity, Line: lines[0], Count: len(lines), Lines: lines,
+	})
+}
+
+// pyLexLines blanks comments and the contents of string literals (including
+// triple-quoted strings) while keeping the line count and byte offsets. The
+// raw lines keep string contents with comments blanked, so a re.* call's
+// pattern can still be read.
+//
+// An f-string's static text is not code, but a `{...}` replacement field is:
+// rust-anything's AST still visits calls and operators inside it. Format specs
+// after `:` are text (with their own nested `{...}` fields).
+func pyLexLines(lines []string) (masked, raw []string) {
+	masked = make([]string, len(lines))
+	raw = make([]string, len(lines))
+	const (
+		pyNormal = iota
+		pySubExpr
+		pySingle
+		pyDouble
+		pyTripleSingle
+		pyTripleDouble
+		pyFSingle
+		pyFDouble
+		pyFTripleSingle
+		pyFTripleDouble
+		pyFormatSpec
+		pyLineComment
+	)
+	type frame struct {
+		kind                  int
+		brace, paren, bracket int
+	}
+	stack := []frame{{kind: pyNormal}}
+	top := func() *frame { return &stack[len(stack)-1] }
+	pop := func() {
+		if len(stack) > 1 {
+			stack = stack[:len(stack)-1]
+		}
+	}
+	regular := func(kind int) (quote byte, triple bool) {
+		switch kind {
+		case pyDouble, pyFDouble:
+			quote = '"'
+		case pyTripleSingle, pyFTripleSingle:
+			quote, triple = '\'', true
+		case pyTripleDouble, pyFTripleDouble:
+			quote, triple = '"', true
+		default:
+			quote = '\''
+		}
+		return quote, triple
+	}
+	isF := func(kind int) bool {
+		return kind == pyFSingle || kind == pyFDouble || kind == pyFTripleSingle || kind == pyFTripleDouble
+	}
+	isString := func(kind int) bool {
+		switch kind {
+		case pySingle, pyDouble, pyTripleSingle, pyTripleDouble,
+			pyFSingle, pyFDouble, pyFTripleSingle, pyFTripleDouble:
+			return true
+		}
+		return false
+	}
+	// stringPrefix reports an f/F in the literal prefix immediately before the
+	// opening quote (`f`, `rf`, `Fr`, ...). Bytes literals cannot be f-strings.
+	prefixHasF := func(line string, quoteAt int) bool {
+		i := quoteAt - 1
+		hasF, isBytes := false, false
+		for i >= 0 {
+			switch line[i] {
+			case 'f', 'F':
+				hasF = true
+			case 'b', 'B':
+				isBytes = true
+			case 'r', 'R', 'u', 'U':
+			default:
+				return hasF && !isBytes
+			}
+			i--
+		}
+		return hasF && !isBytes
+	}
+	openString := func(line string, j int, f bool) (kind int, width int) {
+		c := line[j]
+		triple := j+2 < len(line) && line[j+1] == c && line[j+2] == c
+		if triple {
+			width = 3
+		} else {
+			width = 1
+		}
+		switch {
+		case f && triple && c == '\'':
+			kind = pyFTripleSingle
+		case f && triple:
+			kind = pyFTripleDouble
+		case f && c == '\'':
+			kind = pyFSingle
+		case f:
+			kind = pyFDouble
+		case triple && c == '\'':
+			kind = pyTripleSingle
+		case triple:
+			kind = pyTripleDouble
+		case c == '\'':
+			kind = pySingle
+		default:
+			kind = pyDouble
+		}
+		return kind, width
+	}
+	for i, line := range lines {
+		var m, r strings.Builder
+		m.Grow(len(line))
+		r.Grow(len(line))
+		for j := 0; j < len(line); {
+			c := line[j]
+			switch f := top(); f.kind {
+			case pyLineComment:
+				m.WriteByte(' ')
+				r.WriteByte(' ')
+				j++
+			case pyFormatSpec:
+				switch {
+				case c == '{':
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					stack = append(stack, frame{kind: pySubExpr})
+				case c == '}':
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					pop()
+				default:
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+				}
+			case pySubExpr:
+				switch {
+				case c == '#':
+					m.WriteByte(' ')
+					r.WriteByte(' ')
+					j++
+					stack = append(stack, frame{kind: pyLineComment})
+				case c == '\'' || c == '"':
+					kind, width := openString(line, j, prefixHasF(line, j))
+					m.WriteString(strings.Repeat(" ", width))
+					r.WriteString(line[j : j+width])
+					j += width
+					stack = append(stack, frame{kind: kind})
+				case c == '{':
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+					f.brace++
+				case c == '}':
+					if f.brace > 0 {
+						m.WriteByte(c)
+						r.WriteByte(c)
+						j++
+						f.brace--
+						continue
+					}
+					// Closes this replacement field.
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					pop()
+				case c == '(':
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+					f.paren++
+				case c == ')':
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+					if f.paren > 0 {
+						f.paren--
+					}
+				case c == '[':
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+					f.bracket++
+				case c == ']':
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+					if f.bracket > 0 {
+						f.bracket--
+					}
+				case c == ':' && f.brace == 0 && f.paren == 0 && f.bracket == 0 &&
+					!(j+1 < len(line) && line[j+1] == '='):
+					// `:` starts the format spec unless it is `:=`. The spec
+					// belongs to this replacement field, so it replaces the
+					// expression frame rather than nesting inside it.
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					pop()
+					stack = append(stack, frame{kind: pyFormatSpec})
+				default:
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+				}
+			default:
+				kind := f.kind
+				if isString(kind) {
+					quote, triple := regular(kind)
+					if c == '\\' && j+1 < len(line) {
+						m.WriteString("  ")
+						r.WriteString(line[j : j+2])
+						j += 2
+						continue
+					}
+					if triple {
+						if c == quote && j+2 < len(line) && line[j+1] == quote && line[j+2] == quote {
+							m.WriteString("   ")
+							r.WriteString(line[j : j+3])
+							j += 3
+							pop()
+							continue
+						}
+					} else if c == quote {
+						m.WriteByte(' ')
+						r.WriteByte(c)
+						j++
+						pop()
+						continue
+					}
+					if isF(kind) {
+						switch {
+						case c == '{' && j+1 < len(line) && line[j+1] == '{':
+							m.WriteString("  ")
+							r.WriteString(line[j : j+2])
+							j += 2
+						case c == '}' && j+1 < len(line) && line[j+1] == '}':
+							m.WriteString("  ")
+							r.WriteString(line[j : j+2])
+							j += 2
+						case c == '{':
+							m.WriteByte(' ')
+							r.WriteByte(c)
+							j++
+							stack = append(stack, frame{kind: pySubExpr})
+						case c == '}':
+							// A lone `}` is literal text in an f-string only
+							// when doubled; keep it masked either way.
+							m.WriteByte(' ')
+							r.WriteByte(c)
+							j++
+						default:
+							m.WriteByte(' ')
+							r.WriteByte(c)
+							j++
+						}
+						continue
+					}
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					if !triple {
+						// A single-quoted literal does not span a raw newline;
+						// it would end here and the next line starts normal.
+						if c == quote {
+							pop()
+						}
+					}
+					continue
+				}
+				switch {
+				case c == '#':
+					m.WriteByte(' ')
+					r.WriteByte(' ')
+					j++
+					stack = append(stack, frame{kind: pyLineComment})
+				case c == '\'' || c == '"':
+					kind, width := openString(line, j, prefixHasF(line, j))
+					m.WriteString(strings.Repeat(" ", width))
+					r.WriteString(line[j : j+width])
+					j += width
+					stack = append(stack, frame{kind: kind})
+				default:
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+				}
+			}
+		}
+		masked[i] = m.String()
+		raw[i] = r.String()
+		// A line comment ends at the newline.
+		if top().kind == pyLineComment {
+			pop()
+		}
+	}
+	return masked, raw
+}
+
+func risks(masked, raw []string) []model.Risk {
 	byTitle := map[string]*model.Risk{}
 	var order []string
-	for i, line := range lines {
-		code := stripComment(line)
-		for _, p := range riskPatterns {
-			if !p.re.MatchString(code) {
-				continue
-			}
-			if r, ok := byTitle[p.title]; ok {
-				r.Count++
-				continue
-			}
-			byTitle[p.title] = &model.Risk{Title: p.title, Severity: p.severity, Line: i + 1, Count: 1}
-			order = append(order, p.title)
+	add := func(title, severity string, line, count int) {
+		if count <= 0 {
+			return
 		}
+		if r, ok := byTitle[title]; ok {
+			r.Count += count
+			for i := 0; i < count; i++ {
+				r.Lines = append(r.Lines, line)
+			}
+			return
+		}
+		r := &model.Risk{Title: title, Severity: severity, Line: line, Count: count}
+		for i := 0; i < count; i++ {
+			r.Lines = append(r.Lines, line)
+		}
+		byTitle[title] = r
+		order = append(order, title)
+	}
+	for i, line := range masked {
+		for _, p := range riskPatterns {
+			add(p.title, p.severity, i+1, len(p.re.FindAllStringIndex(line, -1)))
+		}
+	}
+	for _, hit := range pyRegexRisks(strings.Join(masked, "\n"), strings.Join(raw, "\n")) {
+		add(hit.title, "high", hit.line, 1)
 	}
 	out := make([]model.Risk, 0, len(order))
 	for _, title := range order {

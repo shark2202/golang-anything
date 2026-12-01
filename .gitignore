@@ -3,3 +3,7 @@
 .golang-anything/
 .DS_Store
 .codegraph/
+dist/
+scripts/__pycache__/
+ACCEPTANCE_REPORT.json
+SUBSTITUTABILITY_REPORT.json

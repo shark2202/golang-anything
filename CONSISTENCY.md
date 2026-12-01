@@ -24,7 +24,7 @@
 | 维度 | 结论 | 证据 |
 | --- | --- | --- |
 | 静态结构 | 核心闭环的包和函数已建立对应；CLI 表面和大部分命令缺失 | [E1][E2][E3][E4][E5]–[E18] |
-| 功能契约 | 退出码和 `cases.jsonl` 产物一致；参数、默认值、JSON schema 未完全一致 | [E2][E3][E17][E25] |
+| 功能契约 | 退出码和 `cases.jsonl` 产物一致；参数默认值已覆盖自包含表达式，依赖原模块的默认表达式、少量 JSON 扩展字段和启发式边界仍有记录差异 | [E2][E3][E17][E25] |
 | 行为等价 | 核心闭环在 fixture 上 91/91、105/105；真实仓库未验证 | [E19][E20][E21][E22] |
 | 总体 | **核心闭环可用，未达到完全对齐** | §4 清单 |
 
@@ -36,7 +36,7 @@
 | --- | --- | --- | --- | --- |
 | `src/main.rs` | `main.go` + `internal/cli` | `Cmd`(23)、`AppCmd`(7)、`run`、`run_app` | 🟡 Go 7 命令 + version/help | [E2][E3][E4] |
 | `src/lib.rs` | 各包入口 | 模块导出 | 🟡 只导出已实现包 | [E1] |
-| `src/analyze.rs` | `internal/analyze` | 15 公共项 | 🟡 缺 whole-app/入口点/依赖图 | [E5] |
+| `src/analyze.rs` | `internal/analyze` | 15 公共项 | 🟡 whole_app 已嵌入，入口点仍简化 | [E5] |
 | `src/bridge.rs` | `internal/gotarget` + `internal/model` | 28 公共项 | 🟡 缺别名解析/`--keep`/`--batch` | [E6][E13] |
 | `src/codegen*.rs` | `internal/gotarget/codegen.go` + `driver.go` | ~102 公共项 | 🟡 只有 `port.go` 桩 + diff 驱动 | [E6][E8] |
 | `src/harness*.rs` | `internal/cases` + `internal/drivers` + `record.go` | ~67 公共项 | 🟡 缺 bench/场景/陷阱目录 | [E7][E10] |
@@ -44,24 +44,24 @@
 | `src/recording.rs` | `record.go` + `model.RecordedFrom` | 12 公共项 | 🟡 缺 known-diffs/coverage | [E18] |
 | `src/mismatch.rs` | `internal/cases/codec.go` + 生成驱动 | 18 公共项 | 🟡 缺 path/聚类/redact | [E17] |
 | `src/process.rs` | `internal/proc` | 9 公共项 | ✅ | [E11] |
-| `src/walk.rs` | 标准库 `filepath.WalkDir` | 6 公共项 | 🟡 跳过规则分散 | [E1] |
+| `src/walk.rs` | `internal/walk` | 6 公共项 | 🟡 `.gitignore`/`.ignore`/仓库根/隐藏文件已对齐 | [E1] |
 | `src/lang/mod.rs` | `internal/model` + 两个解析器 | 23 公共项 | 🟡 只支持 Python/Java | [E12] |
 | `src/lang/python.rs` | `internal/pyparse` | 9 公共项 | ✅ 核心 | [E5] |
 | `src/lang/java.rs` | `internal/javaparse` | 9 公共项 | ✅ 核心 | [E5] |
 | `src/lang/ruby.rs` | `internal/lang/ruby.go` + `internal/drivers/ruby.go` | 9 公共项 | ✅ 核心 | [E32] |
 | 其余 `src/lang/*.rs`（C、Kotlin、PHP、C#、PowerShell） | — | — | ❌ | [E30] |
 | `src/ts/*` | `internal/lang/ts.go` + `internal/drivers/ts.go` | 45 公共项 | 🟡 函数/ESM/CJS 子集 | [E31] |
-| `src/risks.rs` | `pyparse`/`javaparse` 风险表 | 11 公共项 | 🟡 34 标题 vs 30 条 | [E15] |
+| `src/risks.rs` | 各语言 `riskPattern` + `internal/risks` | 11 公共项 | 🟡 34 标题 vs 各语言可测启发式；共享目录未收敛 | [E15] |
 | `src/crates.rs` + `crates.toml` | — | 2 公共项 | ❌ | [E30] |
 | `src/profile.rs` | — | 11 公共项 | ❌ | [E30] |
 | `src/fuzz.rs` | — | 4 公共项 | ❌ | [E30] |
-| `src/shadow.rs` | — | 2 公共项 | ❌ | [E30] |
-| `src/enable.rs` | — | 8 公共项 | ❌ | [E30] |
+| `src/shadow.rs` | `internal/switchunit` + `internal/app` | 2 公共项 | ✅ 单元级 shadow 已实现（Python/Java/Node c-shared；Node/TS WASM）；HTTP 整应用 shadow 另在 app | [E30] |
+| `src/enable.rs` | `internal/switchunit` | 8 公共项 | ✅ Python/Java/Node c-shared 与 Node/TS WASM：标记块/方法守卫、kill switch、SHA-256 恢复 | [E30] |
 | `src/report.rs` + `src/card.rs` | — | 8 公共项 | ❌ | [E30] |
 | `src/mcp.rs` + `src/mcp_prompts.rs` | — | 4 公共项 | ❌ | [E30] |
 | `src/setup.rs` | — | 8 公共项 | ❌ | [E30] |
-| `src/package.rs` | — | 8 公共项 | ❌ | [E30] |
-| `src/whole_app.rs` + `src/app.rs` + `src/app_shadow.rs` | — | 31 公共项 | ❌ | [E30] |
+| `src/package.rs` | `internal/gotarget` | 8 公共项 | ✅ c-shared 库/头文件 + Python ctypes、Java JNA、Node ffi-napi wrapper，以及 wasm 的 `.wasm`/`wasm_exec.cjs` + JS wrapper 安装到显式项目；安装前 ABI/WASM、安装后回放 | [E30] |
+| `src/whole_app.rs` + `src/app.rs` + `src/app_shadow.rs` | `internal/wholeapp` + `internal/app` | 31 公共项 | 🟡 whole_app 嵌入 analyze JSON | [E30] |
 | `src/lift.rs` + `src/wire.rs` + `src/drift.rs` | — | 15 公共项 | ❌ | [E30] |
 | `src/front_door*.rs` | — | 14 公共项 | ❌ | [E30] |
 | `src/http.rs` + `src/effects.rs` | — | 16 公共项 | ❌ | [E30] |
@@ -116,27 +116,27 @@
 
 | 命令 | rust-anything | golang-anything | 状态 | 证据 |
 | --- | --- | --- | --- | --- |
-| `analyze` | `[root="."] --json --out/-o --lang --whole-app` | `[repo="."] --lang --json --out/-o` | 🟡 缺 `--whole-app`；Markdown 已对齐 | [E2][E3] |
-| `bridge` | `root unit --kind --out/-o --name --force --keep --batch --as-json --allocator` | `bridge <repo> <unit> --lang --out/-o --name --package --force --keep` | 🟡 缺 `--batch`；其余已对齐 | [E2][E3] |
-| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --float-tolerance --runs --timeout --node --ruby --python --java --javac` | 🟡 缺 `--from-tests`/`--pin-clock`；`--ignore-key-order` 无操作（map 按 key 比较） | [E2][E3] |
-| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance --redact --json` | ✅ 核心参数 | [E2][E3] |
-| `bench` | `[crate_dir="."] --min-ms --resolve-from --json --node-arg` | `[port-dir] --min-ms 200 --json --python/--java/--node/--ruby` | 🟡 核心参数；需先 record | [E40] |
-| `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | `[port-dir] --cases 200 --seed --time --keep --json --python/--java/--node/--ruby` | 🟡 核心参数；需先 record | [E41] |
-| `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | 🟡 检查名/schema | [E2][E3] |
-| `map` | `repo --crates --write --check --json` | `[repo="."] --json --write --check` | 🟡 缺 `--crates` | [E2][E3] |
+| `analyze` | `[root="."] --json --out/-o --lang --whole-app` | `[repo="."] --lang --json --out/-o --whole-app` | ✅ 顶层 JSON（language/summary/packages/dependencies/warnings/schema/target/root/start_here）和 units[] 的 id/status/bridge/wave/deps/exports 等 rust 字段已对齐；units 按源文件夹分组，file_units[] 保留逐文件兼容视图；risks 同时有 rust 的 risk/severity/count/samples 和 Go 的 title/line/text；遍历读取 .gitignore/.ignore/.git/info/exclude 与仓库内生效的全局 exclude（规则相对进程工作目录；不读仓库根以上），混合语言逐语言警告；--whole-app 把 whole_app 嵌入普通 analyze JSON | [E2][E3] |
+| `bridge` | `root unit --kind --out/-o --name --force --keep --batch --as-json --allocator` | `bridge <repo> <unit> --lang --out/-o --name --package --force --keep --batch --kind` | 🟡 `--batch` 已对齐；manifest 增加 `target: "go"`；`--kind c-shared` 与 `--kind wasm`（TS/JS）已实现；`--allocator`/`--as-json` ➖ | [E2][E3][E30] |
+| `record` | `[crate_dir="."] --count 200 --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --no-ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock` | `[port-dir="."] --count --inputs --module --resolve-from --node-arg --float-tolerance --ignore-key-order --from-tests --profile --device --pin-clock --no-pin-clock --runs --timeout --node --ruby --python --java --javac` | ✅（不适用项） `--module`/`--resolve-from`/`--node-arg` 仅 TS/JS；`--ignore-key-order` 写入 manifest，`--no-ignore-key-order` 明确报错；`--profile`/`--device` 接受后明确报错 | [E2][E3] |
+| `diff` | `[crate_dir="."] --profile --device --jni-libs --module --ignore-key-order --float-tolerance --redact --json --node-arg` | `[port-dir="."] --float-tolerance --redact --json --ignore-key-order --error-messages [--profile host]` | ✅（不适用项） 核心参数；`--ignore-key-order` 接受（map 按 key 比较）；JSON 含 `missing`/`trend` 与空数组；Android/Node 专属参数接受后明确报错 | [E2][E3] |
+| `bench` | `[crate_dir="."] --min-ms --resolve-from --json --node-arg` | `[port-dir] --min-ms 200 --resolve-from --node-arg --json --python/--java/--node/--ruby` | ✅（语言子集） 核心参数；JSON 是 rust 的 BenchRow[]；resolve/node 参数仅 TS/JS；需先 record | [E40] |
+| `fuzz` | `[crate_dir="."] --cases --seed --time --keep --resolve-from --json --node-arg` | `[port-dir] --cases 200 --seed --time --keep --resolve-from --node-arg --json --python/--java/--node/--ruby` | ✅（语言子集） 核心参数；JSON 用 rust 的 FuzzOutcome 顶层；resolve/node 参数仅 TS/JS；需先 record | [E41] |
+| `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | ✅ `{passed, checks}`，字段 name/passed/detail/fix；失败退出 1；空 checks 为数组；`--node-arg` 明确报错 | [E2][E3] |
+| `map` | `repo --crates --write --check --json` | `[repo="."] --crates --json --write --check` | ✅ | [E2][E3] |
 | `doctor` | `--json` | `--json` | ✅ | [E2][E3] |
-| `build` | `--profile --abi --api --ndk --jni-libs` | — | ❌ | [E2][E30] |
-| `bench` | `--min-ms --resolve-from --json --node-arg` | — | ❌ | [E2][E30] |
-| `fuzz` | `--cases --seed --time --keep --resolve-from --json --node-arg` | — | ❌ | [E2][E30] |
-| `profile` | `--json --lang` | — | ❌ | [E2][E30] |
-| `go` | `--root --agent --function --lang --count --rounds --json` | — | ❌ | [E2][E30] |
-| `enable`/`disable` | `--only --partial --force --json` / `--json` | — | ❌ | [E2][E30] |
-| `report` | `--out/-o --min-ms --json --node-arg --resolve-from` | — | ❌ | [E2][E30] |
-| `clean` | `--dry-run --force --json` | — | ❌ | [E2][E30] |
-| `shadow` | `--out/-o` | — | ❌ | [E2][E30] |
-| `package` | `--name --version --out --fallback --bin --original --dry-run --json` | — | ❌ | [E2][E30] |
-| `app` | 7 个子命令 | — | ❌ | [E4][E30] |
-| `mcp`/`setup`/`rules` | 各自参数 | — | ❌ | [E2][E30] |
+| `build` | `--profile --abi --api --ndk --jni-libs` | `build [dir] --json [--profile host]` | ✅（不适用项） `go build ./...`；Android/profile 参数接受后明确报错 | [E2][E30] |
+| `profile` | `--json --lang` | `profile [repo] --timeout --json` | 🟡 Python/Node/Java | [E2][E30] |
+| `go` | `--root --agent --function --lang --count --rounds --json` | `go --root --function --lang --count --json` | 🟡 引导式 profile→bridge→record→gate | [E2][E30] |
+| `report` | `--out/-o --min-ms --json --node-arg --resolve-from` | `report [port] --no-diff --out/-o --min-ms --resolve-from --node-arg --json` | ✅（语言子集） Markdown+SVG+bench 卡片；嵌套 diff 使用 `total`/`missing` | [E2][E30] |
+| `clean` | `--dry-run --force --json` | `clean [repo] --dry-run --json` | 🟡 | [E2][E30] |
+| `setup` | `--agent --remove --dry-run --no-backup --json` | `setup --agent ... --repo --dry-run --remove --no-backup --json` | 🟡 项目本地多 agent；覆盖前写 `.golang-anything.bak` | [E2][E30] |
+| `rules` | `--add --json` | `rules [repo] --add --json` | 🟡 | [E2][E30] |
+| `mcp` | — | `mcp`（stdio） | 🟡 最小工具服务 | [E2][E30] |
+| `app` | 7 个子命令 | `app record/replay/drift/front-door/shadow/wire/lift` | 🟡 CLI/HTTP 黑盒闭环已实现 | [E4][E30] |
+| `enable`/`disable` | `--only --partial --force --json` / `--json` | `port-dir --json` | ✅（Python/Java/Node c-shared；Node/TS WASM） | [E2][E30] |
+| `shadow`（单元） | `--out/-o` | `port-dir --out/-o --force --json` | ✅（Python/Java/Node c-shared；Node/TS WASM） | [E2][E30] |
+| `package` | `--name --version --out --fallback --bin --original --dry-run --json` | `package <port-dir> --target DIR [--dry-run] [--json]` | ✅ c-shared 与 wasm 宿主安装；安装前 ABI/WASM、安装后 `cases.jsonl` 回放，缺库/坏 ABI 非零 | [E2][E30] |
 
 ### 2.2 输入/输出契约
 
@@ -144,13 +144,13 @@
 | --- | --- | --- | --- | --- |
 | 退出码 | 0/1/2 | 0/1/2 | ✅ | [E21] |
 | `analyze` 默认 | Markdown | Markdown | ✅ | [E3] |
-| `analyze` JSON | `rust-anything/analyze@1` | `golang-anything/analyze@1` | 🟡 | [E5] |
-| `bridge` 产物 | `rust/<name>/{Cargo.toml,src/lib.rs,src/port.rs,rust-anything.json}` | `go/<pkg>/{go.mod,port.go,golang-anything.json}` | 🟡 | [E6][E13] |
+| `analyze` JSON | `rust-anything/analyze@1` | `rust-anything/analyze@1` + `target: "go"` | ✅ 顶层 language/summary/packages/dependencies/warnings 与 units[] 形状对齐；units 按源文件夹分组、loc 为逻辑行、risks 形状与排序对齐；file_units[] 额外保留逐文件 Go 字段 | [E5] |
+| `bridge` 产物 | `rust/<name>/{Cargo.toml,src/lib.rs,src/port.rs,rust-anything.json}` | `go/<pkg>/{go.mod,port.go,golang-anything.json}` | 🟡 manifest 增加 `target: "go"` | [E6][E13] |
 | `record` 产物 | `cases.jsonl` + `recorded-from.json` | 同名同格式 | ✅ | [E7][E18][E19][E20] |
 | `record` 默认用例数 | 200/函数 | 200/函数 | ✅ | [E7] |
-| `diff` 输出 | `passed/total` + path + 聚类 + `--redact` | `passed/total` + 用例号 + want/got；`--redact` 只输出形状 | 🟡 缺 path/聚类 | [E8][E19][E20] |
-| `diff --json` | 有 | 有（`golang-anything/diff@1`） | ✅ | [E8] |
-| `gate` 输出 | PASS/FAIL + `--json` | PASS/FAIL + `--json` | 🟡 检查名/字段 | [E9][E22] |
+| `diff` 输出 | `passed/total` + path + 聚类 + `--redact` | `passed/total` + JSON path + 聚类 + `--redact` | ✅ | [E8][E19][E20] |
+| `diff --json` | 有 | 有（`total`/`passed`/`failed`/`missing`/`mismatches`/`groups`/`stale_known`/`accepted`/`trend`；空数组不省略；Go 扩展 schema/skipped/sourceChanged/coverage/output） | ✅ | [E8] |
+| `gate` 输出 | PASS/FAIL + `--json` | `{passed, checks}`；检查字段 name/passed/detail/fix | ✅ | [E9][E22] |
 | 临时目录 | 共享 cargo target | Go 构建缓存 + `.golang-anything` | 🟡 | [E6] |
 
 ### 2.3 函数签名契约
@@ -159,6 +159,7 @@
 | --- | --- | --- | --- |
 | 所有端口函数返回尾部 `error` | `portSource` 生成 `(..., error)` | ✅ | [E6][E27] |
 | Python 默认参数展开 | `record_driver.py` 用 `inspect.signature` | ✅ | [E7][E19] |
+| TS/JS 默认参数展开 | `ts.go` 解析自包含表达式（字面量、运算、数组/对象、`Math.*` 等确定性内置调用），`record_driver.mjs` 补全省略的尾参；依赖原模块的表达式不生成省略调用 | ✅ | [E7][E33] |
 | Java 泛型容器逐元素转换 | `RecordDriver.convertGeneric` | ✅ | [E7][E20] |
 | 错误按 `Type: message` 的类型段比较 | 生成驱动的 `errType` | ✅ | [E8][E19] |
 | API 签名逐参数/返回类型检查 | `gate.apiCheck` 用 `go/parser` | ✅ | [E9][E27] |
@@ -241,7 +242,9 @@
 - [ ] 其余 5 种源语言（C、Kotlin、PHP、C#、PowerShell） [E30]
 - [ ] `ts/*` 等价物 [E30]
 - [ ] `crates.toml` 的 Go module 对照 [E30]
-- [ ] profile/fuzz/shadow/report/mcp/setup/package/whole-app/app/lift/wire/drift [E30]
+- [x] 单元 shadow（Python/Java/Node c-shared；Node/TS WASM）[E30]
+- [x] package 安装与回放（Python/Java/Node c-shared；Node/TS wasm）[E30]
+- [ ] profile/fuzz/report/mcp/setup/whole-app/app/lift/wire/drift [E30]
 - [x] 名称冲突表（`Recorded`/`Risk`/`Report`/`Port`/`Check`/`Equal`）作为回归检查 [E25]
 
 ### 4.2 功能契约
@@ -253,10 +256,10 @@
 - [x] `port.go` 签名与错误 [E6][E27]
 - [x] API 签名检查 [E27]
 - [x] `analyze` 默认 Markdown [E3]
-- [ ] `analyze` JSON schema 对齐 [E5]
+- [x] `analyze` JSON schema 对齐 [E5]
 - [x] 默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs` [E3]
-- [x] `--redact`、`--json`（diff）；`--ignore-key-order` 无操作 [E3]
-- [x] `map --write/--check`（`--crates` 待实现） [E3]
+- [x] `--redact`、`--json`（diff）；`--ignore-key-order`（record 写入 manifest，diff 接受） [E3]
+- [x] `map --write/--check/--crates` [E3]
 - [x] `doctor --json` [E3]
 - [ ] 16 个顶层命令 + 7 个 `app` 子命令 [E2][E4][E30]
 
@@ -290,11 +293,14 @@
 - [x] gate 防作弊测试 [E21]
 - [x] CodeGraph 索引与 MCP [E1]
 - [x] 独立公开仓库与远程 main [E24]
-- [ ] CI（Linux/Windows/macOS + Python/JDK 矩阵）
-- [ ] LICENSE
+- [x] Linux CI（`go test ./...` + 文档/契约检查）
+- [x] Windows CI（`empty --effect-env` 的 env dedup 只在 Windows 可验证）
+- [x] macOS 与 Python/JDK 矩阵（`.github/workflows/test.yml` 的 macOS job 跑完整套件；
+  Windows job 安装 MinGW 后运行 c-shared/WASM 与相对端口路径回归）
+- [x] LICENSE
 - [ ] 发行物（二进制、Homebrew/npm）
 - [ ] 版本策略与 CHANGELOG
-- [ ] 真实仓库试用报告
+- [x] 真实仓库试用报告（`ASSESSMENT.md`、`EVALUATION.md`、`STATUS.md` 官方案例）
 - [ ] 安全评估（执行任意源码的沙箱/超时/环境隔离）
 
 ## 5. 证据索引
@@ -348,7 +354,7 @@
 | E33 | R | TypeScript/JavaScript fixture 86/86；`TestTSLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestTSLoop` |
 | E34 | R | Ruby fixture 90/90；`TestRubyLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestRubyLoop` |
 | E35 | S | `--lang`/运行时参数：`internal/cli/cli.go`；`internal/lang/lang.go` | `go test ./internal/lang` |
-| E36 | R | vercel/ms 207/207；`TestOfficialVercelMS` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/vercel-ms/` | `go test ./internal/cli -run TestOfficialVercelMS` |
+| E36 | R | vercel/ms 214/214；`TestOfficialVercelMS` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/vercel-ms/` | `go test ./internal/cli -run TestOfficialVercelMS` |
 | E37 | R | CPython colorsys 246/246；`TestOfficialColorsys` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/python-colorsys/` | `go test ./internal/cli -run TestOfficialColorsys` |
 | E38 | R | JDK Jdk.java 229/229；`TestOfficialJDK` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/java-jdk/` | `go test ./internal/cli -run TestOfficialJDK` |
 | E39 | R | Fuse.js relevance 3,414/3,414；`TestOfficialFuse` @ `internal/cli/real_world_test.go`；官方 cases/Go 端口在 `testdata/real/fuse/` | `go test ./internal/cli -run TestOfficialFuse` |
@@ -396,7 +402,7 @@ git log --oneline -1
 | --- | --- | --- |
 | P0 | CLI 契约：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`map --write/--check`、`analyze` Markdown 已完成；`--redact`、`--json`（diff）、schema 待补 | [E2][E3] |
 | P1 | 内部函数：mismatch path/聚类/redact、风险目录收敛、Go module 对照表、bench/from-tests/pin-clock、gate error-paths/known-diffs/coverage | [E8][E9][E15][E18] |
-| P2 | 缺失命令：build、enable/disable、shadow、report、rules、clean、setup、mcp、package、app*、lift/wire/drift、profile、fuzz、bench、go | [E30] |
+| P2 | 缺失命令：build、report、rules、clean、setup、mcp、app*、lift/wire/drift、profile、fuzz、bench、go（`package` 与 `enable`/`disable`/单元 shadow 已实现，c-shared 与 WASM 宿主，WASM 的 enable/disable/shadow 与 c-shared 同等验收） | [E30] |
 | P3 | 更多源语言：TS/JS、C、Ruby、Kotlin、PHP、C#、PowerShell | [E30] |
 
 > 说明：行为等价目前只证明了两条 fixture 闭环；真实仓库、并发、跨平台和覆盖行仍未验证。
@@ -433,14 +439,15 @@ git log --oneline -1
 - C、Kotlin、PHP、C#、PowerShell 适配器。
 - rust-anything 的 16 个顶层命令和 7 个 `app` 子命令。
 - CLI 参数 P0：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、
-  `map --write/--check`、`analyze` 默认 Markdown 已完成；`--redact`、`--json`（diff）待补。
-- 真实仓库验证、CI 矩阵、LICENSE、发行物。
+  `map --write/--check`、`analyze` 默认 Markdown、`diff --redact/--json` 已完成。
+- 真实仓库验证、Android/真机发行物。Linux/macOS/Windows 的 CI 矩阵与 Python/Node/
+  c-shared/WASM 冒烟见 `.github/workflows/test.yml`；缺少 JNA/ffi-napi/Ruby 的宿主跳过。
 
 ## 9. 官方案例验证（当前目标）
 
 | 语言 | 官方案例 | 来源 | 记录用例 | 结果 | 证据 |
 | --- | --- | --- | ---: | --- | --- |
-| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 207 | 207/207，gate 通过 | [E36] |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 214 | 214/214，gate 通过 | [E36] |
 | TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） | [E39] |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 | [E37] |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 | [E38] |
@@ -452,3 +459,20 @@ vercel/ms 覆盖字符串解析、数字格式化、可选参数和 JS 数字格
 
 复现：`go test ./internal/cli -run TestOfficial`；源码、Go 端口和许可证说明在
 `testdata/real/`。
+
+## 严格一致 / 语义一致 / 允许差异
+
+详见 [INVARIANTS.md](INVARIANTS.md) 第 0 节：
+
+- **严格一致**：oracle、录制不可变/指纹、类型方言、可桥接 API、错误不丢、逐用例行为、退出码、无模型调用、失败可见、防作弊、CLI 命令名/必选参数、必选 JSON 字段、整应用 shadow/前门/lift 判据。
+- **语义一致**：录制域行为、覆盖、readiness/risk、AST 映射、whole-app、effects/DB 编码、流程图/序列图、组件图/架构图、性能、错误文本。
+- **允许差异**：Rust 回桥 vs Go import、trycmd vs JSONL、Go 扩展、FFI/进程拓扑、源语言覆盖、启发式风险/AST、平台 CI（Android/真机；Linux/macOS/Windows 已覆盖）。
+
+判定接口：
+
+```sh
+python3 scripts/verify_acceptance.py
+python3 scripts/ast_contract.py --check
+python3 scripts/cli_parity.py --check
+python3 scripts/cli_flows.py --check
+```

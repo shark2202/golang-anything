@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/app-record.json",
+  "title": "golang-anything app record --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "name", "run", "cases", "config", "cases_file"],
+  "properties": {
+    "schema": { "const": "golang-anything/app-record@1" },
+    "repo": { "type": "string" },
+    "name": { "type": "string" },
+    "run": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "cases": { "type": "integer", "minimum": 0 },
+    "unstable": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "config": { "type": "string" },
+    "cases_file": { "type": "string" }
+  }
+}

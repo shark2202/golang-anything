@@ -15,6 +15,7 @@ const (
 	Ts         Lang = "typescript"
 	Python     Lang = "python"
 	C          Lang = "c"
+	Go         Lang = "go"
 	Ruby       Lang = "ruby"
 	Java       Lang = "java"
 	Kotlin     Lang = "kotlin"
@@ -403,4 +404,43 @@ var goKeywords = map[string]bool{
 	"func": true, "go": true, "goto": true, "if": true, "import": true,
 	"interface": true, "map": true, "package": true, "range": true, "return": true,
 	"select": true, "struct": true, "switch": true, "type": true, "var": true,
+}
+
+// CommentPrefixes 是 lang 中表示整行注释的行首。`* `、`*/` 而不是 `*`，
+// 让以解引用开头的 C/Go 行仍算代码。用于统计有效代码行。
+func (l Lang) CommentPrefixes() []string {
+	switch l {
+	case Python, Ruby:
+		return []string{"#"}
+	case Php:
+		return []string{"//", "#", "/*", "* ", "*/"}
+	case Powershell:
+		return []string{"#", "<#"}
+	default:
+		return []string{"//", "/*", "* ", "*/"}
+	}
+}
+
+// LogicalLines 统计非空、非整行注释的行，与 rust-anything 的
+// syntax::code_lines 一致。`Lines` 字段仍是物理行数，供录制/报告使用。
+func LogicalLines(text string, l Lang) int {
+	prefixes := l.CommentPrefixes()
+	count := 0
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		comment := false
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(trimmed, prefix) || trimmed == strings.TrimRight(prefix, " ") {
+				comment = true
+				break
+			}
+		}
+		if !comment {
+			count++
+		}
+	}
+	return count
 }

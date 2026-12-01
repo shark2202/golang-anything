@@ -137,3 +137,15 @@ func TestBridgeable(t *testing.T) {
 		t.Fatal("non-string map keys should not bridge")
 	}
 }
+
+func TestTSPostfixArraysWithTokenSpacing(t *testing.T) {
+	for _, expr := range []string{"number[]", "number [ ]", "number[ ]", "Array<number>"} {
+		typ := ParseTSType(expr)
+		if typ.Kind != List || typ.Elem == nil || typ.Elem.Kind != Float64 {
+			t.Fatalf("ParseTSType(%q) = %#v", expr, typ)
+		}
+		if ok, why := typ.Bridgeable(); !ok {
+			t.Fatalf("ParseTSType(%q) 应可桥接：%s", expr, why)
+		}
+	}
+}

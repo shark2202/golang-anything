@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/diff.json",
+  "title": "golang-anything diff --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "total",
+    "passed",
+    "failed",
+    "skipped",
+    "missing",
+    "sourceChanged",
+    "mismatches",
+    "output"
+  ],
+  "properties": {
+    "schema": { "const": "golang-anything/diff@1" },
+    "total": { "type": "integer", "minimum": 0 },
+    "passed": { "type": "integer", "minimum": 0 },
+    "failed": { "type": "integer", "minimum": 0 },
+    "skipped": { "type": "integer", "minimum": 0 },
+    "missing": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "accepted": { "type": "integer", "minimum": 0 },
+    "sourceChanged": { "type": "boolean" },
+    "mismatches": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/mismatch" }
+    },
+    "groups": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/group" }
+    },
+    "stale_known": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/known_diff" }
+    },
+    "trend": { "$ref": "#/$defs/trend" },
+    "coverage": { "type": "string" },
+    "output": { "type": "string" }
+  },
+  "$defs": {
+    "mismatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fn", "args", "expected", "actual"],
+      "properties": {
+        "fn": { "type": "string" },
+        "case": { "type": "integer", "minimum": 0 },
+        "args": { "type": ["array", "null"] },
+        "expected": true,
+        "actual": true,
+        "at": { "$ref": "#/$defs/at" }
+      }
+    },
+    "at": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "kind"],
+      "properties": {
+        "channel": { "type": "string" },
+        "path": { "type": "string" },
+        "kind": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "column": { "type": "integer", "minimum": 0 },
+        "offset": { "$ref": "#/$defs/offset" },
+        "expectedType": { "type": "string" },
+        "actualType": { "type": "string" },
+        "expectedLen": { "type": "integer", "minimum": 0 },
+        "actualLen": { "type": "integer", "minimum": 0 },
+        "context": { "$ref": "#/$defs/context" }
+      }
+    },
+    "offset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["char", "byte"],
+      "properties": {
+        "char": { "type": "integer", "minimum": 0 },
+        "byte": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected", "actual"],
+      "properties": {
+        "expected": { "type": "string" },
+        "actual": { "type": "string" }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "channel", "kind", "cases", "example"],
+      "properties": {
+        "id": { "type": "string" },
+        "fn": { "type": "string" },
+        "channel": { "type": "string" },
+        "path": { "type": "string" },
+        "kind": { "type": "string" },
+        "cases": { "type": "integer", "minimum": 0 },
+        "example": { "$ref": "#/$defs/mismatch" }
+      }
+    },
+    "known_diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fn", "args", "actual", "reason"],
+      "properties": {
+        "fn": { "type": "string" },
+        "args": { "type": ["array", "null"] },
+        "actual": true,
+        "reason": { "type": "string" }
+      }
+    },
+    "trend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "total", "stalled"],
+      "properties": {
+        "passed": { "type": ["array", "null"], "items": { "type": "integer" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "stalled": { "type": "boolean" }
+      }
+    }
+  }
+}

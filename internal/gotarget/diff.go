@@ -13,6 +13,7 @@ import (
 
 	"golang-anything/internal/cases"
 	"golang-anything/internal/model"
+	"golang-anything/internal/pin"
 	"golang-anything/internal/proc"
 )
 
@@ -23,21 +24,91 @@ type DiffResult struct {
 	Passed        int
 	Failed        int
 	Skipped       int
+	Missing       []string
+	Accepted      int
 	SourceChanged bool
 	RecordedAt    string
+	Mismatches    []Mismatch
+	Groups        []Group
+	StaleKnown    []KnownDiff
+	CoverageLine  string
+	// Trend 与 rust-anything 的 DiffOutcome.trend 相同：port.go 最近几次
+	// 修改的通过数，以及是否连续几次没有进展。nil 时不输出。
+	Trend *Trend
+}
+
+// DiffJSON 是 `diff --json` 的顶层形状。字段名与 rust-anything 的
+// `DiffOutcome` 对齐（total/passed/failed/missing/mismatches/groups/
+// stale_known/accepted/trend）。Go 目标的扩展字段是 schema、skipped、
+// sourceChanged、coverage 和 output；rust-anything 不输出它们。
+// missing 与 mismatches 即使为空也输出为数组，与 rust-anything 的 Vec 一致。
+type DiffJSON struct {
+	Schema        string      `json:"schema"`
+	Total         int         `json:"total"`
+	Passed        int         `json:"passed"`
+	Failed        int         `json:"failed"`
+	Skipped       int         `json:"skipped"`
+	Missing       []string    `json:"missing"`
+	Accepted      int         `json:"accepted,omitempty"`
+	SourceChanged bool        `json:"sourceChanged"`
+	Mismatches    []Mismatch  `json:"mismatches"`
+	Groups        []Group     `json:"groups,omitempty"`
+	StaleKnown    []KnownDiff `json:"stale_known,omitempty"`
+	Trend         *Trend      `json:"trend,omitempty"`
+	Coverage      string      `json:"coverage,omitempty"`
+	Output        string      `json:"output"`
+}
+
+// JSON 返回带版本前缀的机器可读回放结果。
+func (r DiffResult) JSON() DiffJSON {
+	missing := r.Missing
+	if missing == nil {
+		missing = []string{}
+	}
+	mismatches := r.Mismatches
+	if mismatches == nil {
+		mismatches = []Mismatch{}
+	}
+	return DiffJSON{
+		Schema:        "golang-anything/diff@1",
+		Total:         r.Cases,
+		Passed:        r.Passed,
+		Failed:        r.Failed,
+		Skipped:       r.Skipped,
+		Missing:       missing,
+		Accepted:      r.Accepted,
+		SourceChanged: r.SourceChanged,
+		Mismatches:    mismatches,
+		Groups:        r.Groups,
+		StaleKnown:    r.StaleKnown,
+		Trend:         r.Trend,
+		Coverage:      r.CoverageLine,
+		Output:        r.Output,
+	}
 }
 
 // Diff 回放端口目录里的 cases.jsonl。
 func Diff(portDir string, tol float64, redact bool) (DiffResult, error) {
+	return DiffWith(portDir, tol, redact, false)
+}
+
+// DiffWith 回放端口；errorMessages 为 true 时同时比较完整错误消息。
+func DiffWith(portDir string, tol float64, redact, errorMessages bool) (DiffResult, error) {
+	// 回放驱动以端口内的临时目录为工作目录，参数里的相对路径会被再解析
+	// 一次；先把端口目录变成绝对路径。
+	portDir, err := filepath.Abs(portDir)
+	if err != nil {
+		return DiffResult{}, err
+	}
 	casesPath, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl"))
 	if err != nil {
 		return DiffResult{}, err
 	}
-	return diffWithCases(portDir, casesPath, tol, redact)
+	return diffWithCases(portDir, casesPath, tol, redact, errorMessages)
 }
 
 // diffWithCases 回放指定用例文件，供 diff 和 fuzz 共用。
-func diffWithCases(portDir, casesPath string, tol float64, redact bool) (DiffResult, error) {
+func diffWithCases(portDir, casesPath string, tol float64, redact, errorMessages bool) (DiffResult, error) {
 	var res DiffResult
 	m, err := ReadManifest(portDir)
 	if err != nil {
@@ -52,7 +123,7 @@ func diffWithCases(portDir, casesPath string, tol float64, redact bool) (DiffRes
 	}
 	files := map[string]string{
 		"go.mod":     diffGoMod(m),
-		"main.go":    diffMain(m, redact),
+		"main.go":    diffMain(m, redact, errorMessages),
 		"runtime.go": diffRuntime,
 	}
 	for name, text := range files {
@@ -62,8 +133,10 @@ func diffWithCases(portDir, casesPath string, tol float64, redact bool) (DiffRes
 	}
 
 	res.Cases, _ = countCases(casesPath)
+	var pinCfg *pin.Config
 	if rf, err := readRecordedFrom(portDir); err == nil {
 		res.RecordedAt = rf.RecordedAt
+		pinCfg = rf.Pin
 		if tol == 0 {
 			tol = rf.FloatTolerance
 		}
@@ -72,13 +145,42 @@ func diffWithCases(portDir, casesPath string, tol float64, redact bool) (DiffRes
 		}
 	}
 
-	cmd := exec.Command("go", "run", ".", casesPath, strconv.FormatFloat(tol, 'g', -1, 64))
+	mismatchPath := filepath.Join(work, "mismatches.jsonl")
+	_ = os.Remove(mismatchPath)
+	cmd := exec.Command("go", "run", ".", casesPath, strconv.FormatFloat(tol, 'g', -1, 64), mismatchPath)
 	cmd.Dir = work
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
-	output, err := proc.Run(cmd, 10*time.Minute)
+	// 端口可以直接读取这些变量，让回放看到和录制时相同的时刻/种子。
+	cmd.Env = pin.ApplyEnv(cmd.Env, pinCfg, "")
+	output, runErr := proc.Run(cmd, 10*time.Minute)
 	res.Output = output
 	parseSummary(&res)
-	return res, err
+
+	mismatches, haveMismatches := readMismatches(mismatchPath)
+	outcome := DiffOutcome{
+		Total: res.Cases, Passed: res.Passed, Failed: res.Failed,
+		Skipped: res.Skipped, Mismatches: mismatches,
+	}
+	Annotate(&outcome)
+	entries, err := KnownDiffs(portDir)
+	if err != nil {
+		return res, err
+	}
+	ApplyKnown(&outcome, entries)
+	res.Passed, res.Failed, res.Accepted = outcome.Passed, outcome.Failed, outcome.Accepted
+	res.Mismatches = outcome.Mismatches
+	res.StaleKnown = outcome.StaleKnown
+	if redact {
+		res.Mismatches = RedactMismatches(res.Mismatches)
+	}
+	res.Groups = GroupMismatches(res.Mismatches)
+	res.CoverageLine = CoverageLine(SavedCoverage(portDir))
+	if haveMismatches && res.Cases > 0 && res.Failed == 0 && len(res.StaleKnown) == 0 {
+		if _, ok := runErr.(*exec.ExitError); ok {
+			runErr = nil
+		}
+	}
+	return res, runErr
 }
 
 var (

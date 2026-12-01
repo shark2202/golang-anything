@@ -626,6 +626,12 @@ def main() -> int:
         print("missing %s" % SRC, file=sys.stderr)
         return 1
     out = build()
+    if "--check" in sys.argv:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != out:
+            print("consistency.html 与 CONSISTENCY.md 不一致；运行 python3 scripts/consistency_html.py", file=sys.stderr)
+            return 1
+        print("consistency.html 已同步")
+        return 0
     OUT.write_text(out, encoding="utf-8")
     print("wrote %s (%d bytes)" % (OUT, len(out.encode("utf-8"))))
     return 0

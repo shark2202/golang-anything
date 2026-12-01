@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything 使用手册</title>
+<style>
+  :root{--bg:#f7f5f0;--paper:#fffdf8;--ink:#1c1917;--muted:#57534e;--line:#e7e2d8;
+    --accent:#0f766e;--accent2:#b45309;--code:#f0ece3;--shadow:0 10px 30px rgba(28,25,23,.07)}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+  .layout{display:grid;grid-template-columns:270px minmax(0,1fr);max-width:1280px;margin:0 auto}
+  aside{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);
+    background:#fbf9f4}
+  aside h1{font-size:18px;margin:0 0 6px;letter-spacing:-.02em}
+  aside .ver{font-size:12px;color:var(--muted);margin-bottom:18px}
+  nav a{display:block;padding:6px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:14px}
+  nav a:hover{background:var(--code);color:var(--ink)}
+  main{padding:42px 48px 80px;min-width:0}
+  header.hero{padding-bottom:26px;border-bottom:1px solid var(--line);margin-bottom:30px}
+  .eyebrow{letter-spacing:.16em;text-transform:uppercase;font-size:12px;color:var(--accent);font-weight:700}
+  h1.title{font-size:clamp(30px,4vw,46px);line-height:1.15;margin:10px 0 12px;letter-spacing:-.03em}
+  .lede{font-size:18px;color:var(--muted);max-width:760px}
+  h2{font-size:25px;margin:48px 0 12px;letter-spacing:-.02em;scroll-margin-top:24px}
+  h3{font-size:18px;margin:26px 0 8px}
+  p{margin:10px 0}.muted{color:var(--muted)}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px 22px;
+    box-shadow:var(--shadow);margin:16px 0}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  pre{background:#151311;color:#fafaf9;border-radius:12px;padding:16px 18px;overflow:auto;
+    font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);
+    padding:1px 6px;border-radius:6px;font-size:.92em}
+  pre code{background:none;padding:0;color:inherit}
+  table{width:100%;border-collapse:collapse;margin:14px 0;background:var(--paper);
+    border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+  th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:#faf7f1}
+  tr:last-child td{border-bottom:0}
+  .tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:#ecfdf5;
+    color:#065f46;border:1px solid #a7f3d0;margin:2px 4px 2px 0}
+  .tag.warn{background:#fffbeb;color:#92400e;border-color:#fde68a}
+  .tag.no{background:#fef2f2;color:#991b1b;border-color:#fecaca}
+  .callout{border-left:4px solid var(--accent);background:var(--paper);padding:14px 18px;
+    border-radius:0 10px 10px 0;margin:16px 0}
+  .callout.warn{border-color:var(--accent2)}
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0}
+  .step{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center;font-size:13px}
+  .step b{display:block;color:var(--accent)}
+  footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}aside{position:static;height:auto;border-right:0;
+    border-bottom:1px solid var(--line)}main{padding:28px 20px 60px}.grid,.flow{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside>
+  <h1>golang-anything</h1>
+  <div class="ver">使用手册 · 以 <code>version</code> 输出为准</div>
+  <nav>
+    <a href="#install">安装与构建</a>
+    <a href="#loop">核心闭环</a>
+    <a href="#commands">命令参考</a>
+    <a href="#types">类型方言</a>
+    <a href="#record">录制与输入</a>
+    <a href="#gate">Gate</a>
+    <a href="#app">整应用</a>
+    <a href="#effects">effects 与 DB</a>
+    <a href="#profile">profile / go</a>
+    <a href="#mcp">MCP / setup</a>
+    <a href="#docs">文档与对齐</a>
+    <a href="#trouble">故障排查</a>
+    <a href="#limits">当前边界</a>
+  </nav>
+</aside>
+<main>
+<header class="hero">
+  <div class="eyebrow">User Manual</div>
+  <h1 class="title">golang-anything 使用手册</h1>
+  <p class="lede">把 Python、Java、JS/TS 端口翻译为 Go，并用原始程序的录制行为证明端口一致。语言只是参数；原始程序是唯一 oracle。</p>
+</header>
+
+<h2 id="install">1. 安装与构建</h2>
+<pre><code>cd /Users/mac/rust-anything/golang-anything
+go build -o golang-anything .
+./golang-anything version
+./golang-anything doctor</code></pre>
+<div class="card">
+  <p><b>要求</b>：Go 1.22+ 用于构建；录制/回放还需要对应源语言运行时（<code>python3</code>、可运行的 <code>java/javac</code>、<code>node</code>）。</p>
+  <p class="muted">仅使用 Go 标准库；不需要网络依赖。</p>
+</div>
+
+<h2 id="loop">2. 核心闭环</h2>
+<div class="flow">
+  <div class="step"><b>analyze</b>看单元/风险</div>
+  <div class="step"><b>bridge</b>生成 Go 桩</div>
+  <div class="step"><b>record</b>运行原程序</div>
+  <div class="step"><b>port.go</b>手写实现</div>
+  <div class="step"><b>diff / gate</b>回放验收</div>
+</div>
+<pre><code>golang-anything analyze &lt;repo&gt;
+golang-anything bridge &lt;repo&gt; &lt;unit&gt; --out ./go/&lt;pkg&gt;
+golang-anything record ./go/&lt;pkg&gt;
+# 实现 ./go/&lt;pkg&gt;/port.go
+golang-anything diff ./go/&lt;pkg&gt;
+golang-anything gate ./go/&lt;pkg&gt;</code></pre>
+
+<h2 id="commands">3. 命令参考</h2>
+<table>
+<thead><tr><th>命令</th><th>作用</th><th>常用参数</th></tr></thead>
+<tbody>
+<tr><td><code>analyze</code></td><td>单元、风险、就绪度、建议起点</td><td><code>--lang</code> <code>--whole-app</code> <code>--json</code> <code>--out/-o</code></td></tr>
+<tr><td><code>bridge</code></td><td>生成 Go 模块、port 桩、manifest</td><td><code>--out/-o</code> <code>--name</code> <code>--keep</code> <code>--force</code> <code>--batch</code></td></tr>
+<tr><td><code>record</code></td><td>运行原程序并写 cases</td><td><code>--count</code> <code>--inputs</code> <code>--float-tolerance</code> <code>--from-tests</code> <code>--pin-clock</code> <code>--module</code> <code>--resolve-from</code> <code>--node-arg</code></td></tr>
+<tr><td><code>diff</code></td><td>逐用例回放 Go 端口</td><td><code>--float-tolerance</code> <code>--error-messages</code> <code>--redact</code> <code>--json</code></td></tr>
+<tr><td><code>gate</code></td><td>完成定义，12 项检查</td><td><code>--json</code> <code>--node-arg</code></td></tr>
+<tr><td><code>bench</code></td><td>原实现 vs Go ns/call</td><td><code>--min-ms</code> <code>--json</code> <code>--resolve-from</code> <code>--node-arg</code></td></tr>
+<tr><td><code>fuzz</code></td><td>生成新输入找漏录</td><td><code>--cases</code> <code>--seed</code> <code>--time</code> <code>--keep</code> <code>--keep=all</code></td></tr>
+<tr><td><code>profile</code></td><td>热点函数</td><td><code>--json</code> <code>--timeout</code> <code>-- &lt;cmd&gt;</code></td></tr>
+<tr><td><code>go</code></td><td>引导式热路径闭环</td><td><code>--root</code> <code>--function</code> <code>--count</code> <code>-- &lt;cmd&gt;</code></td></tr>
+<tr><td><code>build</code></td><td><code>go build ./...</code></td><td><code>--json</code></td></tr>
+<tr><td><code>clean</code></td><td>清理 <code>.golang-anything</code></td><td><code>--dry-run</code> <code>--json</code></td></tr>
+<tr><td><code>map</code></td><td>端口地图/上游变化</td><td><code>--write</code> <code>--check</code> <code>--crates</code></td></tr>
+<tr><td><code>report</code></td><td>Markdown+SVG 报告</td><td><code>--no-diff</code> <code>--min-ms</code> <code>--out/-o</code></td></tr>
+<tr><td><code>rules</code></td><td>维护 RULES.md</td><td><code>--add</code> <code>--json</code></td></tr>
+<tr><td><code>setup</code></td><td>项目本地 MCP 配置</td><td><code>--agent</code> <code>--repo</code> <code>--dry-run</code> <code>--remove</code> <code>--no-backup</code></td></tr>
+<tr><td><code>mcp</code></td><td>stdio MCP 工具服务</td><td>无参数</td></tr>
+<tr><td><code>doctor</code></td><td>工具链检查</td><td><code>--json</code></td></tr>
+</tbody>
+</table>
+<div class="callout">
+  <b>退出码</b>：0 成功；1 检查/回放/差异失败；2 用法或操作错误。
+</div>
+
+<h2 id="types">4. 类型方言</h2>
+<table>
+<thead><tr><th>源类型</th><th>方言</th><th>Go</th></tr></thead>
+<tbody>
+<tr><td>Python <code>str</code> / Java <code>String</code> / TS <code>string</code></td><td><code>string</code></td><td><code>string</code></td></tr>
+<tr><td>整数</td><td><code>int</code> / <code>int64</code></td><td><code>int64</code></td></tr>
+<tr><td>浮点</td><td><code>float64</code></td><td><code>float64</code></td></tr>
+<tr><td><code>bool</code></td><td><code>bool</code></td><td><code>bool</code></td></tr>
+<tr><td>bytes</td><td><code>bytes</code></td><td><code>[]byte</code></td></tr>
+<tr><td><code>list[T]</code> / <code>T[]</code></td><td><code>[]T</code></td><td><code>[]T</code></td></tr>
+<tr><td><code>dict[str,T]</code> / <code>Map&lt;String,T&gt;</code></td><td><code>map[string]T</code></td><td><code>map[string]T</code></td></tr>
+<tr><td><code>Optional[T]</code></td><td><code>opt[T]</code></td><td><code>*T</code></td></tr>
+<tr><td>其他/自定义类型</td><td><code>opaque:T</code></td><td>保留在源语言</td></tr>
+</tbody>
+</table>
+<p class="muted">不可桥接的函数会列出保留原因；不要期望任意类/实例方法自动跨语言。</p>
+
+<h2 id="record">5. 录制与输入</h2>
+<h3>内置录制</h3>
+<pre><code>golang-anything record ./go/pkg --count 200
+golang-anything record ./go/pkg --inputs cases-inputs.jsonl
+golang-anything record ./go/pkg --float-tolerance 1e-12</code></pre>
+<p><code>--inputs</code> 每行：<code>{"fn":"name","args":[...],"kwargs":{...}}</code>。</p>
+<h3>从测试/文档</h3>
+<pre><code>golang-anything record ./go/pkg --from-tests
+golang-anything app record . --inputs app-inputs.jsonl
+# app record 默认还会扫描 README/docs 的 shell 示例</code></pre>
+<h3>固定时钟/随机</h3>
+<pre><code>golang-anything record ./go/pkg --pin-clock
+golang-anything record ./go/pkg --no-pin-clock
+golang-anything app record . --pin-clock -- python3 cli.py</code></pre>
+<p>Python 固定 time/datetime/random；Node/TS 固定 Date/Math.random。HTTP pin 明确不支持。</p>
+
+<h2 id="gate">6. Gate：完成定义</h2>
+<table>
+<thead><tr><th>检查</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td><code>fmt</code></td><td><code>gofmt -l</code> 无输出</td></tr>
+<tr><td><code>vet</code></td><td><code>go vet ./...</code></td></tr>
+<tr><td><code>build</code></td><td><code>go build ./...</code></td></tr>
+<tr><td><code>test</code></td><td><code>go test ./...</code></td></tr>
+<tr><td><code>behavior</code></td><td>每条录制用例回放匹配</td></tr>
+<tr><td><code>api</code></td><td>可桥接函数签名一致</td></tr>
+<tr><td><code>unsafe</code></td><td>无 unsafe/cgo/linkname</td></tr>
+<tr><td><code>panic</code></td><td>原程序返回错误处无 panic</td></tr>
+<tr><td><code>literals</code></td><td>无硬编码录制值</td></tr>
+<tr><td><code>tests</code></td><td>测试/断言基线不下降</td></tr>
+<tr><td><code>recording</code></td><td>cases/源码指纹未变</td></tr>
+<tr><td><code>size</code></td><td>端口不超过源 3 倍 + 50 行</td></tr>
+</tbody>
+</table>
+<pre><code>golang-anything gate ./go/pkg
+golang-anything gate ./go/pkg --json</code></pre>
+
+<h2 id="app">7. 整应用</h2>
+<pre><code># CLI
+golang-anything app record . -- python3 cli.py
+golang-anything app front-door .
+golang-anything app replay . --build ./go/app/app
+golang-anything app drift . --build ./go/app/app
+
+# HTTP
+golang-anything app record . --http --ready 'GET /health' -- python3 server.py
+golang-anything app shadow . --build 'go run ./cmd/server' --requests 100 --keep
+
+# 接线
+golang-anything app wire . ./go/unit --command hello
+golang-anything app lift .</code></pre>
+<h3>wire 契约</h3>
+<pre><code>//golang-anything:handle hello
+func Hello(args []string, stdin io.Reader, stdout, stderr io.Writer) int
+
+//golang-anything:route GET /health
+func Health(w http.ResponseWriter, r *http.Request)</code></pre>
+<p>单元需有 <code>go.mod</code>；未声明契约的部分保留 <code>wired_impl.go</code> scaffold。</p>
+
+<h2 id="effects">8. effects 与 DB</h2>
+<pre><code>golang-anything app record . \
+  --effects http,smtp \
+  --effect-env WEBHOOK_URL=http-url \
+  --effect-response 'POST /v1/charge=201 {"ok":true}' \
+  --db-reset './reset.sh' \
+  --db-dump 'sqlite3 app.db .dump' \
+  -- python3 cli.py</code></pre>
+<ul>
+  <li>HTTP sink 记录 method/URL/body，支持 glob 响应。</li>
+  <li>SMTP sink 记录 envelope/MIME/附件哈希。</li>
+  <li>DB reset 在用例前运行，dump 在用例后记录并比较。</li>
+  <li>shadow 构建侧默认走本地 HTTP sink；原程序保持 live。</li>
+</ul>
+
+<h2 id="profile">9. profile / go</h2>
+<pre><code>golang-anything profile . -- python3 app.py
+golang-anything profile . -- node app.js
+golang-anything profile . -- java -jar app.jar
+golang-anything go --root . --count 200 -- python3 app.py</code></pre>
+<p>profile 输出热点函数表；<code>go</code> 是引导式闭环：profile → bridge → record → gate，不自动编写 port.go。</p>
+
+<h2 id="mcp">10. MCP / setup</h2>
+<pre><code>golang-anything mcp
+golang-anything setup --agent claude --dry-run
+golang-anything setup --agent codex,claude --repo . --no-backup</code></pre>
+<p>MCP 工具：analyze、diff、gate、report、map、doctor、prompts。setup 写项目本地配置，不修改全局 agent。</p>
+
+<h2 id="docs">11. 文档与对齐</h2>
+<table>
+<thead><tr><th>文件</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td><code>README.md</code></td><td>项目概览、快速开始</td></tr>
+<tr><td><code>ESSENCE.html</code></td><td>第一性原理/本体论</td></tr>
+<tr><td><code>LANGUAGE_ALIGNMENT.md</code></td><td>Python/Java/JS-TS 覆盖</td></tr>
+<tr><td><code>ALIGNMENT_SPEC.md</code></td><td>L0–L4 验收标准</td></tr>
+<tr><td><code>INVARIANTS.md</code></td><td>共同/整应用不变量</td></tr>
+<tr><td><code>CLI_FLOWS.md</code></td><td>31 个 CLI 流程图/序列图</td></tr>
+<tr><td><code>CLI_PARITY.md</code></td><td>命令入口 parity</td></tr>
+<tr><td><code>AST_CONTRACT.md</code></td><td>Rust→Go AST 映射与缺口</td></tr>
+<tr><td><code>ARCHITECTURE.md</code></td><td>组件图/架构图</td></tr>
+</tbody>
+</table>
+<pre><code>python3 scripts/cli_flows.py --check
+python3 scripts/cli_parity.py --check
+python3 scripts/ast_contract.py --check</code></pre>
+
+<h2 id="trouble">12. 故障排查</h2>
+<table>
+<thead><tr><th>现象</th><th>处理</th></tr></thead>
+<tbody>
+<tr><td><code>record</code> 找不到模块/导入</td><td>用 <code>--resolve-from</code>、<code>--module</code>，或调整 sourceRoot</td></tr>
+<tr><td>Python 版本不符</td><td>显式 <code>--python /path/to/python3.12</code></td></tr>
+<tr><td>时间/随机导致不稳定</td><td><code>--pin-clock</code>；仍有差异用 <code>--inputs</code> 固定</td></tr>
+<tr><td>浮点差异</td><td><code>--float-tolerance</code>；报告里看首个差异</td></tr>
+<tr><td>gate behavior 失败</td><td>先 <code>diff</code>；修 port.go 或补录制</td></tr>
+<tr><td>gate tests 失败</td><td>恢复测试/断言；不要删除</td></tr>
+<tr><td>前门覆盖失败</td><td>确认 <code>go/app</code>；必要时 <code>--force</code></td></tr>
+<tr><td>shadow 出现出站请求</td><td>检查 effects/sink；构建侧默认 HTTP sink</td></tr>
+</tbody>
+</table>
+
+<h2 id="limits">13. 当前边界</h2>
+<div class="card">
+  <p><span class="tag">完成</span>三语言核心闭环、官方 4 案例、CLI 入口 parity、wire/lift 契约级、effects/DB 基础</p>
+  <p><span class="tag warn">部分</span>全工具参数/JSON schema、effects 边界编码、AST 语义（真实缺口已大幅收敛）</p>
+  <p><span class="tag no">未完成</span>Android、C/Kotlin/PHP/C#/PowerShell、完全自动 glue</p>
+  <p class="muted">录制级等价只覆盖录制域；不是任意输入的形式化证明。不可桥接项会保留并说明原因。</p>
+</div>
+
+<footer>
+  golang-anything 使用手册 · 维护于 <code>MANUAL.html</code> · 以 <code>STATUS.md</code>、<code>LANGUAGE_ALIGNMENT.md</code>、<code>AST_CONTRACT.md</code> 为最新证据
+</footer>
+</main>
+</div>
+</body>
+</html>

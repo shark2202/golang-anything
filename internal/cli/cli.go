@@ -9,20 +9,28 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"golang-anything/internal/analyze"
+	apppkg "golang-anything/internal/app"
+	"golang-anything/internal/goflow"
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/javaparse"
 	langpkg "golang-anything/internal/lang"
+	"golang-anything/internal/mcp"
 	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
+	"golang-anything/internal/profile"
 	"golang-anything/internal/pyparse"
+	"golang-anything/internal/setup"
+	"golang-anything/internal/switchunit"
+	"golang-anything/internal/wholeapp"
 )
 
 // Version 是本次构建的版本。
-const Version = "0.1.0"
+const Version = "0.16.0"
 
 // Run 执行一个命令并返回进程退出码。
 func Run(args []string) int {
@@ -49,6 +57,35 @@ func Run(args []string) int {
 		return cmdMap(args[1:])
 	case "doctor":
 		return cmdDoctor(args[1:])
+	case "build":
+		return cmdBuild(args[1:])
+	case "enable":
+		return cmdEnable(args[1:])
+	case "disable":
+		return cmdDisable(args[1:])
+	case "shadow":
+		return cmdShadow(args[1:])
+	case "package":
+		return cmdPackage(args[1:])
+	case "clean":
+		return cmdClean(args[1:])
+	case "report":
+		return cmdReport(args[1:])
+	case "rules":
+		return cmdRules(args[1:])
+	case "profile":
+		return cmdProfile(args[1:])
+	case "setup":
+		return cmdSetup(args[1:])
+	case "go":
+		return cmdGo(args[1:])
+	case "mcp":
+		if err := mcp.Serve(Version); err != nil {
+			return fail("%v", err)
+		}
+		return 0
+	case "app":
+		return cmdApp(args[1:])
 	case "version", "--version", "-V":
 		fmt.Printf("golang-anything %s（%s）\n", Version, runtime.Version())
 		return 0
@@ -66,40 +103,144 @@ func usage() {
 
 用法：golang-anything <命令> [参数]
 
-  analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--json]
-      列出单元、导出函数、风险和建议起点。
+  analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--whole-app] [--json]
+      列出单元、导出函数、风险和建议起点；遍历读取 .gitignore/.ignore；--whole-app 把整应用计划
+      放进 JSON 的 whole_app 字段（与 rust-anything 相同）。
 
-  bridge <repo> <unit> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--out DIR] [--package NAME] [--force]
-      写出带 port.go 桩和 golang-anything.json 的 Go 模块。
+  bridge <repo> <unit> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--kind c-shared|wasm] [--out DIR] [--package NAME] [--force]
+      写出带 port.go 桩和 golang-anything.json 的 Go 模块。--kind c-shared 额外生成
+      cabi/（cgo C ABI 共享库，GoCall/GoFree + C 头文件）和 wrapper/（Python ctypes
+      门面，保持原模块调用点 API），并构建 .so/.dylib/.dll。--kind wasm（仅
+      TypeScript/JavaScript）生成 wasm/（GOOS=js GOARCH=wasm，syscall/js 暴露
+      GoCall/GoFree）和 wrapper/wasm/（保持原模块路径的 JS 门面），并构建 .wasm。
 
-  record <port-dir> [--runs 2] [--timeout 10m] [--node PATH] [--ruby PATH] [--python PATH] [--java PATH] [--javac PATH] [--clang PATH] [--php PATH] [--pwsh PATH] [--kotlin PATH] [--dotnet PATH]
-      在生成的用例上运行原始程序，保存 cases.jsonl。
+  record <port-dir> [--runs 2] [--timeout 10m] [--count 200] [--inputs FILE] [--from-tests [-- TEST-COMMAND...]]
+         [--ignore-key-order] [--module FILE] [--resolve-from DIR] [--node-arg ARG]
+         [--pin-clock|--no-pin-clock] [--node PATH] [--ruby PATH] [--python PATH] [--java PATH] [--javac PATH] [--clang PATH] [--php PATH] [--pwsh PATH] [--kotlin PATH] [--dotnet PATH]
+      在生成的用例上运行原始程序，保存 cases.jsonl；--from-tests 不带命令时静态解析 pytest 字面量调用，
+      带 “-- <command>” 时执行测试并捕获真实调用；
+      --ignore-key-order 把“对象按键比较”写入 manifest；--module/--resolve-from/--node-arg 只用于
+      TypeScript/JavaScript 单元；--pin-clock 固定 Python 或 Node/JS/TS 单元的挂钟与随机种子。
 
-  diff <port-dir> [--float-tolerance 0]
-      用 Go 端口回放每一条录制用例。
+  diff <port-dir> [--float-tolerance 0] [--redact] [--ignore-key-order] [--json]
+      用 Go 端口回放每一条录制用例；对象始终按键比较，--ignore-key-order 为兼容而接受。
 
   gate <port-dir> [--json]
-      fmt、vet、build、test、回放、API、unsafe、panic、字面量、测试、录制、体积。
+      fmt、vet、build、test、回放、API、unsafe、panic、字面量、测试、录制、体积；
+      由 bridge --kind c-shared 生成的端口另有 ABI 加载、错误映射和释放检查；
+      --kind wasm 端口有 WASM 加载/错误映射/GoFree 检查（需要 node）。
 
-  bench <port-dir> [--min-ms 200] [--json]
+  bench <port-dir> [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--json]
       在原始运行时和 Go 端口进程内计时，报告每条函数的 ns/call 和加速比。
 
-  fuzz <port-dir> [--cases 200] [--seed N] [--time SECS] [--keep] [--json]
-      生成新种子输入，跑原始程序并用 Go 端口比较；--keep 追加失败用例。
+  fuzz <port-dir> [--cases 200] [--seed N] [--time SECS] [--keep[=all]] [--resolve-from DIR] [--node-arg ARG] [--json]
+      生成新种子输入，跑原始程序并用 Go 端口比较；--keep 追加失败用例，--keep=all 追加全部。
+      --resolve-from/--node-arg 只用于 TypeScript/JavaScript 原程序。
 
-  map <repo> [--json]
+  map <repo> [--crates DIR] [--json] [--write] [--check]
       列出仓库下的每个端口。
 
   doctor
       检查工具链。
 
+  build [dir] [--kind c-shared|wasm] [--json] [--profile host] [--abi A] [--api N] [--ndk DIR] [--jni-libs DIR]
+      构建 Go 端口模块（go build ./...）。--kind c-shared 改用
+      go build -buildmode=c-shared ./cabi，产出共享库和 C 头文件。
+      --kind wasm 改用 GOOS=js GOARCH=wasm go build ./wasm，产出 .wasm 和
+      wasm_exec.cjs。Go 目标没有 Android/JNI 绑定；Android 参数明确报错。
+
+  enable <port-dir> [--json]
+      把 Python 单元的原调用点切到 c-shared Go 回桥：在源文件写入标记块，
+      重绑可桥接函数，调用方不改。GOLANG_ANYTHING_MODE=old 或
+      GOLANG_ANYTHING_UNIT_<NAME>=original 保留原实现；重复运行只替换块。
+
+  disable <port-dir> [--json]
+      删除 enable 块并核对 SHA-256；源文件恢复到 enable 前的字节。
+
+  shadow <port-dir> [--out FILE] [--force] [--json]
+      生成单元级 shadow 模块：原实现回答，Go 只比较；差异只记录形状
+      （类型/长度/键/路径），不记录值。GOLANG_ANYTHING_MODE=old|shadow|new。
+
+  package <port-dir> --target DIR [--dry-run] [--json]
+       把 c-shared 共享库和宿主 wrapper 安装到显式宿主项目：库放在项目根目录，
+      wrapper 放回原单元路径，调用点不改。--kind wasm 端口安装 .wasm 和
+      wasm_exec.cjs，并把 JS wrapper 放回原单元路径。安装前验证 ABI/WASM 加载，
+      安装后用 cases.jsonl 回放；缺库、坏 ABI 或回放不一致非零退出。
+
+  clean [repo] [--dry-run] [--json]
+      删除 .golang-anything 临时目录。
+
+  report [port-dir] [--no-diff] [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--out FILE] [--json]
+      生成端口报告 PORT_REPORT.md，并给原程序和 Go 端口计时。
+
+  rules [repo] [--add RULE] [--json]
+      维护 RULES.md 移植规则。
+
+  profile <repo> [--timeout SECS] [--json] -- <command...>
+      运行 workload 并提取 Python/Node 热点函数。
+
+  setup [--agent claude|cursor|codex]... [--repo DIR] [--dry-run] [--remove] [--no-backup] [--json]
+      --agent 可重复或逗号分隔；写入项目本地 MCP 配置，覆盖前默认保存 .golang-anything.bak 副本。
+
+  go [--root DIR] [--function NAME] [--lang L] [--count N] [--json] -- <workload...>
+      引导式热路径闭环：profile -> bridge -> record -> gate；port.go 由用户/agent 实现。
+
+  mcp
+      在 stdio 上运行最小 MCP 服务（analyze/diff/gate/report/map/doctor）。
+
+  app record <repo> [--inputs FILE] [--normalize NAME] [--fresh PATH] [--timeout SECS]
+             [--no-docs] [--pin-clock|--no-pin-clock]
+             [--http] [--port N] [--arg ARG] [--ready "GET /path"] [--pace MS]
+             [--float-tolerance T] [--float-file PATH=f32le|f64le]
+             [--effects http,smtp] [--effect-env VAR=KIND] [--effect-response SPEC]
+             [--db-reset CMD] [--db-dump CMD] -- <command...>
+  app replay <repo> [--build COMMAND] [--case NAME] [--port N] [--redact] [--json]
+  app drift <repo> [--build COMMAND] [--json]
+  app front-door <repo> [--library] [--no-check] [--json]
+  app shadow <repo> --build COMMAND [--listen PORT] [--requests N] [--keep] [--json]
+  app lift <repo> [--json]
+  app wire <repo> <unit> [--command CMD] [--route "GET /path"] [--skip-gate] [--no-check] [--json]
+      整应用黑盒录制、回放、漂移检查、Go 前门、HTTP 影子代理、前门回退率检查和接线桩。
+      --effects 记录出站 HTTP/SMTP；--db-reset/--db-dump 重置并比较数据库状态。
+
 闭环：analyze -> bridge -> record -> port.go -> diff -> gate。
+整应用：app record -> app front-door -> app replay/drift。
 `)
 }
 
 func fail(format string, args ...any) int {
 	fmt.Fprintf(os.Stderr, "错误："+format+"\n", args...)
-	return 1
+	return 2
+}
+
+// rejectAndroidFlags 明确拒绝 Go 目标没有的 Android/JNI 参数。rust-anything
+// 用它们生成 JNI 库或到设备上录制；Go 端口是直接 import 生成的 Go 代码，
+// 没有对应物，所以接受参数后报错，而不是让 flag 包报“未定义”或静默忽略。
+func rejectAndroidFlags(command, profile, device string, abis []string, api int, ndk, jniLibs string) error {
+	var set []string
+	if profile != "" && profile != "host" {
+		set = append(set, "--profile "+profile)
+	}
+	if device != "" {
+		set = append(set, "--device")
+	}
+	if len(abis) > 0 {
+		set = append(set, "--abi")
+	}
+	if api != 0 {
+		set = append(set, "--api")
+	}
+	if ndk != "" {
+		set = append(set, "--ndk")
+	}
+	if jniLibs != "" {
+		set = append(set, "--jni-libs")
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s：Go 目标是直接 import 生成的 Go 代码，不生成 Android/JNI 绑定；%s 不适用（Android 录制/构建请使用 rust-anything 或原语言工具）",
+		command, strings.Join(set, "、"))
 }
 
 func parseLang(s string) (model.Lang, error) {
@@ -161,14 +302,56 @@ func (m *multiFlag) Set(s string) error {
 	return nil
 }
 
+// optionalFloat 区分“没有给值”和“给了 0”。
+type optionalFloat struct {
+	value float64
+	set   bool
+}
+
+func (o *optionalFloat) String() string {
+	if !o.set {
+		return ""
+	}
+	return strconv.FormatFloat(o.value, 'g', -1, 64)
+}
+
+func (o *optionalFloat) Set(s string) error {
+	value, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	o.value, o.set = value, true
+	return nil
+}
+
+// keepModeFlag 支持 --keep（=mismatches）与 --keep=all。
+type keepModeFlag struct {
+	mode gotarget.KeepMode
+}
+
+func (k *keepModeFlag) String() string   { return string(k.mode) }
+func (k *keepModeFlag) IsBoolFlag() bool { return true }
+func (k *keepModeFlag) Set(s string) error {
+	switch s {
+	case "", "true", "mismatches":
+		k.mode = gotarget.KeepMismatches
+	case "all":
+		k.mode = gotarget.KeepAll
+	default:
+		return fmt.Errorf("--keep 只接受 mismatches 或 all（%q）", s)
+	}
+	return nil
+}
+
 func cmdAnalyze(args []string) int {
 	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	langFlag := fs.String("lang", "", "源语言")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	whole := fs.Bool("whole-app", false, "生成整应用移植计划")
 	var out string
 	fs.StringVar(&out, "out", "", "写入文件")
 	fs.StringVar(&out, "o", "", "写入文件（缩写）")
-	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
+	if err := fs.Parse(reorder(args, "json", "force", "whole-app")); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
@@ -181,6 +364,30 @@ func cmdAnalyze(args []string) int {
 	lang, err := parseLang(*langFlag)
 	if err != nil {
 		return fail("%v", err)
+	}
+	if *whole {
+		plan, err := wholeapp.Analyze(root, lang)
+		if err != nil {
+			return fail("%v", err)
+		}
+		var text string
+		if *asJSON {
+			b, err := json.MarshalIndent(plan, "", "  ")
+			if err != nil {
+				return fail("%v", err)
+			}
+			text = string(b) + "\n"
+		} else {
+			text = wholeapp.RenderMarkdown(plan)
+		}
+		if out != "" {
+			if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
+				return fail("%v", err)
+			}
+			return 0
+		}
+		fmt.Print(text)
+		return 0
 	}
 	report, err := analyze.Analyze(root, lang)
 	if err != nil {
@@ -209,6 +416,7 @@ func cmdAnalyze(args []string) int {
 func cmdBridge(args []string) int {
 	fs := flag.NewFlagSet("bridge", flag.ContinueOnError)
 	langFlag := fs.String("lang", "", "源语言")
+	kindFlag := fs.String("kind", "", "回桥类型：c-shared（生成 C ABI 共享库与宿主 wrapper）")
 	var out string
 	fs.StringVar(&out, "out", "", "输出目录")
 	fs.StringVar(&out, "o", "", "输出目录（缩写）")
@@ -217,11 +425,57 @@ func cmdBridge(args []string) int {
 	force := fs.Bool("force", false, "写入非空目录")
 	var keep multiFlag
 	fs.Var(&keep, "keep", "保留导出：name 或 name:reason，可重复")
+	var batch multiFlag
+	fs.Var(&batch, "batch", "批量单元路径，可重复")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
+	kind := strings.TrimSpace(*kindFlag)
+	switch kind {
+	case "", "package", "go":
+		kind = ""
+	case "c-shared", "wasm":
+	default:
+		return fail("--kind %q 不支持；可选 c-shared、wasm（默认输出纯 Go 包）", *kindFlag)
+	}
+	if len(batch) > 0 {
+		if fs.NArg() < 1 || fs.NArg() > 2 {
+			return fail("用法：golang-anything bridge <repo> [unit] --batch UNIT [...]")
+		}
+		if out != "" {
+			return fail("--batch 不能和单一 --out 同时使用；请分别 bridge 或去掉 --out")
+		}
+		root := fs.Arg(0)
+		units := append([]string{}, fs.Args()[1:]...)
+		units = append(units, batch...)
+		for _, unit := range units {
+			child := []string{"bridge", root, unit}
+			if *langFlag != "" {
+				child = append(child, "--lang", *langFlag)
+			}
+			if *kindFlag != "" {
+				child = append(child, "--kind", *kindFlag)
+			}
+			if *pkgFlag != "" {
+				child = append(child, "--package", *pkgFlag)
+			}
+			if *nameFlag != "" {
+				child = append(child, "--name", *nameFlag)
+			}
+			if *force {
+				child = append(child, "--force")
+			}
+			for _, k := range keep {
+				child = append(child, "--keep", k)
+			}
+			if code := Run(child); code != 0 {
+				return code
+			}
+		}
+		return 0
+	}
 	if fs.NArg() != 2 {
-		return fail("用法：golang-anything bridge <repo> <unit> [--lang ...] [--out DIR] [--name NAME] [--keep name[:reason]] [--force]")
+		return fail("用法：golang-anything bridge <repo> <unit> [--lang ...] [--kind c-shared|wasm] [--out DIR] [--name NAME] [--keep name[:reason]] [--force] [--batch UNIT]")
 	}
 	root, err := filepath.Abs(fs.Arg(0))
 	if err != nil {
@@ -254,6 +508,9 @@ func cmdBridge(args []string) int {
 		if err != nil {
 			return fail("%v", err)
 		}
+	}
+	if kind == "wasm" && lang != model.Ts {
+		return fail("--kind wasm 只支持 TypeScript/JavaScript 单元；%s 是 %s", unitPath, lang)
 	}
 	var unit model.Unit
 	switch lang {
@@ -336,6 +593,7 @@ func cmdBridge(args []string) int {
 	}
 	m := model.Manifest{
 		Lang:        lang,
+		Kind:        kind,
 		Root:        root,
 		Unit:        unitPath,
 		SourceRoot:  sourceRoot,
@@ -363,6 +621,22 @@ func cmdBridge(args []string) int {
 		return fail("%v", err)
 	}
 	fmt.Printf("已写入 %s\n\n", out)
+	if m.Kind == "c-shared" {
+		build, err := gotarget.BuildShared(out)
+		if err != nil {
+			return fail("%v", err)
+		}
+		fmt.Printf("  回桥：%s（头文件 %s）\n", build.Lib, build.Header)
+		fmt.Printf("  宿主 wrapper：%s\n", filepath.Join(out, gotarget.WrapperDir))
+	}
+	if m.Kind == "wasm" {
+		build, err := gotarget.BuildWasm(out)
+		if err != nil {
+			return fail("%v", err)
+		}
+		fmt.Printf("  WASM：%s（加载器 %s）\n", build.Wasm, build.Exec)
+		fmt.Printf("  JS wrapper：%s\n", filepath.Join(out, gotarget.WrapperDir, "wasm"))
+	}
 	fmt.Printf("  包 %s（模块 %s）\n", m.Package, m.GoModule)
 	var ported []string
 	for _, fn := range m.Functions {
@@ -381,12 +655,23 @@ func cmdBridge(args []string) int {
 }
 
 func cmdRecord(args []string) int {
+	left, testCommand := splitDoubleDash(args)
 	fs := flag.NewFlagSet("record", flag.ContinueOnError)
 	runs := fs.Int("runs", 2, "原始程序运行次数")
 	count := fs.Int("count", 200, "每个函数生成的用例数")
 	inputs := fs.String("inputs", "", "额外用例 JSONL")
+	fromTests := fs.Bool("from-tests", false, "从项目的 pytest 测试中补充调用；给出 `-- <command>` 时执行真实测试")
+	pinClock := fs.Bool("pin-clock", false, "固定 Python 或 Node/JS/TS 单元的挂钟与随机种子")
+	noPinClock := fs.Bool("no-pin-clock", false, "清除已保存的 --pin-clock")
+	profile := fs.String("profile", "host", "目标 profile（Go 目标只支持 host）")
+	device := fs.String("device", "", "Android 设备序列号（Go 目标不支持）")
 	floatTolerance := fs.Float64("float-tolerance", 0, "浮点结果的相对容差，保存在 recorded-from.json")
-	ignore := fs.Bool("ignore-key-order", false, "对象按 key 比较，顺序本就忽略（占位）")
+	ignoreKeyOrder := fs.Bool("ignore-key-order", false, "对象按 key 比较（Go 的目标语义，保存到 manifest）")
+	noIgnoreKeyOrder := fs.Bool("no-ignore-key-order", false, "明确拒绝：Go 端口无法保留 JSON 对象顺序")
+	module := fs.String("module", "", "TypeScript/JavaScript 单元改从这个模块（如构建产物）导入")
+	resolveFrom := fs.String("resolve-from", "", "从该文件夹的 node_modules 解析 npm 包（TS/JS）")
+	var nodeArgs multiFlag
+	fs.Var(&nodeArgs, "node-arg", "传给 node 的额外参数，例如 --import=tsx")
 	timeout := fs.Duration("timeout", 10*time.Minute, "每次驱动运行的超时")
 	python := fs.String("python", "", "python3 可执行文件")
 	java := fs.String("java", "", "java 可执行文件")
@@ -398,19 +683,46 @@ func cmdRecord(args []string) int {
 	pwsh := fs.String("pwsh", "", "pwsh 可执行文件")
 	kotlin := fs.String("kotlin", "", "kotlin 可执行文件")
 	dotnet := fs.String("dotnet", "", "dotnet 可执行文件")
-	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
+	if err := fs.Parse(reorder(left, "json", "force", "from-tests", "pin-clock", "no-pin-clock", "ignore-key-order", "no-ignore-key-order")); err != nil {
 		return 2
 	}
-	_ = *ignore
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--float-tolerance 0] [--runs 2] [--timeout 10m]")
+		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--from-tests [-- TEST-COMMAND...]] [--pin-clock|--no-pin-clock] [--float-tolerance 0] [--ignore-key-order] [--module FILE] [--resolve-from DIR] [--node-arg ARG] [--profile host] [--runs 2] [--timeout 10m]")
+	}
+	if len(testCommand) > 0 && !*fromTests {
+		return fail("`--` 之后的命令是 --from-tests 的测试命令；请同时给出 --from-tests")
+	}
+	if *pinClock && *noPinClock {
+		return fail("--pin-clock 与 --no-pin-clock 不能同时使用")
+	}
+	if err := rejectAndroidFlags("record", *profile, *device, nil, 0, "", ""); err != nil {
+		return fail("%v", err)
+	}
+	if *ignoreKeyOrder && *noIgnoreKeyOrder {
+		return fail("--ignore-key-order 与 --no-ignore-key-order 不能同时使用")
+	}
+	if *noIgnoreKeyOrder {
+		return fail("--no-ignore-key-order 无法在 Go 端口上实现：Go 的 map 总是按 key 比较对象，不保留 JSON 键顺序；去掉该标志即可（record 默认就忽略键顺序）")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
 		portDir = "."
 	}
+	if *ignoreKeyOrder {
+		manifest, err := gotarget.ReadManifest(portDir)
+		if err != nil {
+			return fail("%v", err)
+		}
+		manifest.IgnoreKeyOrder = true
+		if err := gotarget.WriteManifest(portDir, manifest); err != nil {
+			return fail("%v", err)
+		}
+	}
 	res, err := gotarget.Record(portDir, gotarget.RecordOptions{
-		Runs: *runs, Count: *count, Inputs: *inputs, FloatTolerance: *floatTolerance,
+		Runs: *runs, Count: *count, Inputs: *inputs, FromTests: *fromTests, TestCommand: testCommand,
+		PinClock: *pinClock, NoPinClock: *noPinClock,
+		FloatTolerance: *floatTolerance,
+		Module:         *module, ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
 		Timeout: *timeout, Python: *python, Java: *java, Javac: *javac,
 		Node: *node, Ruby: *ruby, Clang: *clang, Php: *php, Pwsh: *pwsh, Kotlin: *kotlin, Dotnet: *dotnet,
 	})
@@ -418,8 +730,18 @@ func cmdRecord(args []string) int {
 		return fail("%v", err)
 	}
 	fmt.Printf("已在 %s 录制 %d 条用例\n", filepath.Join(portDir, "cases.jsonl"), res.Cases)
+	if res.FromTests > 0 {
+		if res.TestSource == "command" {
+			fmt.Printf("测试命令捕获到 %d 条调用\n", res.FromTests)
+		} else {
+			fmt.Printf("从 %d 个 pytest 测试文件找到 %d 条字面量调用\n", res.TestFiles, res.FromTests)
+		}
+	}
 	if res.Wildcards > 0 {
 		fmt.Printf("%d 条用例两次运行不一致，匹配任意值：%s\n", res.Wildcards, strings.Join(unique(res.Unstable), ", "))
+	}
+	if line := gotarget.CoverageLine(res.Coverage); line != "" {
+		fmt.Println(line)
 	}
 	return 0
 }
@@ -441,41 +763,88 @@ func cmdDiff(args []string) int {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	tol := fs.Float64("float-tolerance", 0, "浮点结果的相对容差；0 使用 record 保存的值")
 	redact := fs.Bool("redact", false, "只输出形状（类型、长度、哈希）")
+	errorMessages := fs.Bool("error-messages", false, "同时比较完整错误消息")
 	asJSON := fs.Bool("json", false, "输出 JSON")
-	ignore := fs.Bool("ignore-key-order", false, "对象按 key 比较，顺序本就忽略（占位）")
-	if err := fs.Parse(reorder(args, "json", "force", "redact", "ignore-key-order")); err != nil {
+	ignore := fs.Bool("ignore-key-order", false, "对象按 key 比较（Go 的目标语义；接受以兼容 rust-anything）")
+	profile := fs.String("profile", "host", "目标 profile（Go 目标只支持 host）")
+	device := fs.String("device", "", "Android 设备序列号（Go 目标不支持）")
+	jniLibs := fs.String("jni-libs", "", "Android JNI 库文件夹（Go 目标不支持）")
+	module := fs.String("module", "", "要测试的 JS 模块（Go 端口不使用；明确报错）")
+	var nodeArgs multiFlag
+	fs.Var(&nodeArgs, "node-arg", "传给 node 的额外参数（Go 端口不使用；明确报错）")
+	if err := fs.Parse(reorder(args, "json", "force", "redact", "ignore-key-order", "error-messages")); err != nil {
 		return 2
 	}
+	// Go 的 map 本来就不保留键顺序，所以该标志不会改变比较；它被接受，
+	// 让 rust-anything 的脚本可以直接复用。
 	_ = *ignore
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything diff [port-dir] [--float-tolerance 0] [--redact] [--json]")
+		return fail("用法：golang-anything diff [port-dir] [--float-tolerance 0] [--redact] [--json] [--profile host]")
+	}
+	if err := rejectAndroidFlags("diff", *profile, *device, nil, 0, "", *jniLibs); err != nil {
+		return fail("%v", err)
+	}
+	if *module != "" || len(nodeArgs) > 0 {
+		return fail("diff 的 --module/--node-arg 不适用于 Go 端口：回放运行的是生成的 Go 代码，不运行 Node")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
 		portDir = "."
 	}
-	res, err := gotarget.Diff(portDir, *tol, *redact)
+	res, err := gotarget.DiffWith(portDir, *tol, *redact, *errorMessages)
 	if *asJSON {
-		printJSON(struct {
-			Schema        string `json:"schema"`
-			Cases         int    `json:"cases"`
-			Passed        int    `json:"passed"`
-			Failed        int    `json:"failed"`
-			Skipped       int    `json:"skipped"`
-			SourceChanged bool   `json:"sourceChanged"`
-			Output        string `json:"output"`
-		}{"golang-anything/diff@1", res.Cases, res.Passed, res.Failed, res.Skipped, res.SourceChanged, res.Output})
-		if err != nil {
-			return 1
+		// trend 与 rust-anything 的 diff --json 一样只在有 port.go 时出现；
+		// 先记录本次再序列化，人类可读路径稍后自己调用 Track。
+		if res.Cases > 0 {
+			res.Trend = gotarget.Track(portDir, res.Passed, res.Cases)
 		}
-		return 0
+		printJSON(res.JSON())
+		return diffExitCode(res, err)
 	}
+	prevPassed, prevTotal, hasPrev := gotarget.LastDiff(portDir)
 	fmt.Print(res.Output)
+	if res.Accepted > 0 {
+		fmt.Printf("known-diffs：%d 条差异按条目接受\n", res.Accepted)
+	}
+	for _, e := range res.StaleKnown {
+		fmt.Fprintf(os.Stderr, "known-diffs 条目不再发生：%s（%s）；删除这条\n", e.Fn, e.Reason)
+	}
+	for i, g := range res.Groups {
+		if i >= 5 {
+			break
+		}
+		fmt.Printf("  %s，%d 条\n", g.Label(), g.Cases)
+	}
+	if res.CoverageLine != "" {
+		fmt.Println(res.CoverageLine)
+	}
 	if res.SourceChanged {
 		fmt.Fprintln(os.Stderr, "警告：原始程序在录制后发生变化；请重新运行 record")
 	}
-	if err != nil {
+	if res.Cases == 0 {
+		return 2
+	}
+	if hasPrev {
+		fmt.Printf("上次：%d/%d\n", prevPassed, prevTotal)
+	}
+	if trend := gotarget.Track(portDir, res.Passed, res.Cases); trend != nil && trend.Stalled {
+		fmt.Fprintln(os.Stderr, "连续几次修改端口没有多匹配任何用例；检查是否卡住。")
+	}
+	return diffExitCode(res, err)
+}
+
+// diffExitCode 对齐 rust-anything：没有录制用例是用法/操作错误 2；有差异、
+// 原始程序变化或 known-diffs 过期是检查失败 1；其余运行错误（如端口无法构建）
+// 是 2，而不是被当成差异。
+func diffExitCode(res gotarget.DiffResult, err error) int {
+	if res.Cases == 0 {
+		return 2
+	}
+	if res.Failed > 0 || res.SourceChanged || len(res.StaleKnown) > 0 {
 		return 1
+	}
+	if err != nil {
+		return 2
 	}
 	return 0
 }
@@ -483,11 +852,16 @@ func cmdDiff(args []string) int {
 func cmdGate(args []string) int {
 	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	var nodeArgs multiFlag
+	fs.Var(&nodeArgs, "node-arg", "传给 node 的额外参数（Go 端口不使用；明确报错）")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
 		return fail("用法：golang-anything gate [port-dir] [--json]")
+	}
+	if len(nodeArgs) > 0 {
+		return fail("--node-arg 不适用于 Go 端口：gate 回放的是生成的 Go 代码，不运行 Node；Node 解析参数只在 record/bench/fuzz/report 的 TS/JS 原程序上生效")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
@@ -497,8 +871,13 @@ func cmdGate(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	outcome := gotarget.Outcome(checks)
 	if *asJSON {
-		return printJSON(checks)
+		printJSON(outcome)
+		if !outcome.Passed {
+			return 1
+		}
+		return 0
 	}
 	failed := 0
 	for _, c := range checks {
@@ -525,8 +904,12 @@ func cmdFuzz(args []string) int {
 	casesN := fs.Int("cases", 200, "每个函数每轮的新用例数")
 	seed := fs.Int64("seed", 0, "第一轮种子；0 表示随机并打印")
 	secs := fs.Float64("time", 0, "持续运行的秒数；0 表示只跑一轮")
-	keep := fs.Bool("keep", false, "把失败用例追加到 cases.jsonl")
+	keep := &keepModeFlag{}
+	fs.Var(keep, "keep", "把失败用例追加到 cases.jsonl（--keep=all 追加全部）")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	resolveFrom := fs.String("resolve-from", "", "从该文件夹的 node_modules 解析 npm 包（TS/JS）")
+	var nodeArgs multiFlag
+	fs.Var(&nodeArgs, "node-arg", "传给 node 的额外参数，例如 --import=tsx（TS/JS）")
 	python := fs.String("python", "", "python3 可执行文件")
 	java := fs.String("java", "", "java 可执行文件")
 	javac := fs.String("javac", "", "javac 可执行文件")
@@ -536,29 +919,42 @@ func cmdFuzz(args []string) int {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything fuzz [port-dir] [--cases 200] [--seed N] [--time SECS] [--keep] [--json]")
+		return fail("用法：golang-anything fuzz [port-dir] [--cases 200] [--seed N] [--time SECS] [--keep] [--resolve-from DIR] [--node-arg ARG] [--json]")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
 		portDir = "."
 	}
 	res, err := gotarget.Fuzz(portDir, gotarget.FuzzOptions{
-		Cases: *casesN, Seed: *seed, Time: time.Duration(*secs * float64(time.Second)), Keep: *keep,
+		Cases: *casesN, Seed: *seed, Time: time.Duration(*secs * float64(time.Second)), Keep: keep.mode,
 		Record: gotarget.RecordOptions{
 			Timeout: 10 * time.Minute, Python: *python, Java: *java, Javac: *javac, Node: *node, Ruby: *ruby,
+			ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
 		},
 	})
 	if err != nil {
 		return fail("%v", err)
 	}
+	failed := res.Failed > 0
 	if *asJSON {
-		return printJSON(res)
+		printJSON(res)
+		if failed {
+			return 1
+		}
+		return 0
 	}
-	for i, r := range res.Rounds {
+	for i, r := range res.RoundDetails {
 		fmt.Printf("第 %d 轮（seed=%d）：%d/%d 匹配，%d 不同\n", i+1, r.Seed, r.Passed, r.Cases, r.Failed)
 	}
 	if res.Kept > 0 {
-		fmt.Printf("已追加 %d 条失败用例到 cases.jsonl\n", res.Kept)
+		if keep.mode == gotarget.KeepAll {
+			fmt.Printf("已追加 %d 条新用例到 cases.jsonl\n", res.Kept)
+		} else {
+			fmt.Printf("已追加 %d 条失败用例到 cases.jsonl\n", res.Kept)
+		}
+	}
+	if failed {
+		return 1
 	}
 	return 0
 }
@@ -567,6 +963,9 @@ func cmdBench(args []string) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	minMs := fs.Int("min-ms", 200, "每条函数至少计时的毫秒数")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	resolveFrom := fs.String("resolve-from", "", "从该文件夹的 node_modules 解析 npm 包（TS/JS）")
+	var nodeArgs multiFlag
+	fs.Var(&nodeArgs, "node-arg", "传给 node 的额外参数，例如 --import=tsx（TS/JS）")
 	python := fs.String("python", "", "python3 可执行文件")
 	java := fs.String("java", "", "java 可执行文件")
 	node := fs.String("node", "", "node 可执行文件")
@@ -575,7 +974,7 @@ func cmdBench(args []string) int {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything bench [port-dir] [--min-ms 200] [--json]")
+		return fail("用法：golang-anything bench [port-dir] [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--json]")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
@@ -583,12 +982,14 @@ func cmdBench(args []string) int {
 	}
 	res, err := gotarget.Bench(portDir, *minMs, gotarget.BenchOptions{
 		Timeout: 10 * time.Minute, Python: *python, Java: *java, Node: *node, Ruby: *ruby,
+		ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
 	})
 	if err != nil {
 		return fail("%v", err)
 	}
 	if *asJSON {
-		return printJSON(res)
+		// rust-anything 的 `bench --json` 是 BenchRow 数组，不是对象。
+		return printJSON(res.Rows)
 	}
 	if len(res.Rows) == 0 {
 		fmt.Println("没有可计时的函数")
@@ -600,7 +1001,7 @@ func cmdBench(args []string) int {
 		if row.Speedup > 0 && row.Speedup < 0.9 {
 			slow = true
 		}
-		fmt.Printf("%-24s %14.1f %12.1f %9.2fx\n", row.Fn, row.OriginalNsPerCall, row.GoNsPerCall, row.Speedup)
+		fmt.Printf("%-24s %14.1f %12.1f %9.2fx\n", row.Fn, row.OriginalNs, row.RustNs, row.Speedup)
 	}
 	if slow {
 		fmt.Println("\n结论：至少一条函数比原实现慢；保留原实现，或考虑 batch。")
@@ -610,29 +1011,38 @@ func cmdBench(args []string) int {
 	return 0
 }
 
+func portDir(root, display string) string {
+	if filepath.IsAbs(display) {
+		return display
+	}
+	return filepath.Join(root, display)
+}
+
 func cmdMap(args []string) int {
 	fs := flag.NewFlagSet("map", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	write := fs.Bool("write", false, "写入 PORT_MAP.md")
 	check := fs.Bool("check", false, "录制过期时退出 1")
+	var crates multiFlag
+	fs.Var(&crates, "crates", "额外扫描的端口文件夹，可重复")
 	if err := fs.Parse(reorder(args, "json", "write", "check")); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything map [repo] [--json] [--write] [--check]")
+		return fail("用法：golang-anything map [repo] [--crates DIR] [--json] [--write] [--check]")
 	}
 	root := fs.Arg(0)
 	if root == "" {
 		root = "."
 	}
-	ports, err := analyze.Ports(root)
+	ports, err := analyze.PortsWith(root, crates)
 	if err != nil {
 		return fail("%v", err)
 	}
 	stale := false
 	if *check {
 		for _, p := range ports {
-			dir := filepath.Join(root, p.Dir)
+			dir := portDir(root, p.Dir)
 			m, err := gotarget.ReadManifest(dir)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "%s：%v\n", p.Dir, err)
@@ -699,7 +1109,7 @@ func cmdDoctor(args []string) int {
 		return fail("用法：golang-anything doctor [--json]")
 	}
 	tools := []doctorTool{{Name: "go", Version: runtime.Version(), OK: true}}
-	if path, err := exec.LookPath("python3"); err != nil {
+	if path, ok := proc.FindPython(); !ok {
 		tools = append(tools, doctorTool{Name: "python3", Detail: "未找到", OK: false})
 	} else if out, err := proc.Run(exec.Command(path, "--version"), 10*time.Second); err != nil {
 		tools = append(tools, doctorTool{Name: "python3", Path: path, Detail: firstLine(out), OK: false})
@@ -712,8 +1122,18 @@ func cmdDoctor(args []string) int {
 	} else {
 		tools = append(tools, doctorTool{Name: "java", Detail: "没有可运行的 java/javac", OK: false})
 	}
+	okAll := true
+	for _, t := range tools {
+		if !t.OK {
+			okAll = false
+		}
+	}
 	if *asJSON {
-		return printJSON(tools)
+		printJSON(tools)
+		if !okAll {
+			return 1
+		}
+		return 0
 	}
 	fmt.Printf("golang-anything %s\n", Version)
 	for _, t := range tools {
@@ -727,6 +1147,9 @@ func cmdDoctor(args []string) int {
 		default:
 			fmt.Printf("%-8s %s\n", t.Name+"：", t.Detail)
 		}
+	}
+	if !okAll {
+		return 1
 	}
 	return 0
 }
@@ -782,5 +1205,839 @@ func printJSON(v any) int {
 		return fail("%v", err)
 	}
 	fmt.Println(string(b))
+	return 0
+}
+
+func cmdApp(args []string) int {
+	if len(args) == 0 {
+		return fail("用法：golang-anything app record|replay|drift|front-door ...")
+	}
+	switch args[0] {
+	case "record":
+		return cmdAppRecord(args[1:])
+	case "replay":
+		return cmdAppReplay(args[1:])
+	case "drift":
+		return cmdAppDrift(args[1:])
+	case "front-door":
+		return cmdAppFrontDoor(args[1:])
+	case "shadow":
+		return cmdAppShadow(args[1:])
+	case "lift":
+		return cmdAppLift(args[1:])
+	case "wire":
+		return cmdAppWire(args[1:])
+	}
+	return fail("未知 app 子命令 %q", args[0])
+}
+
+func splitDoubleDash(args []string) ([]string, []string) {
+	for i, a := range args {
+		if a == "--" {
+			return args[:i], args[i+1:]
+		}
+	}
+	return args, nil
+}
+
+func cmdAppRecord(args []string) int {
+	left, run := splitDoubleDash(args)
+	fs := flag.NewFlagSet("app record", flag.ContinueOnError)
+	inputs := fs.String("inputs", "", "额外用例 JSONL")
+	timeout := fs.Int("timeout", 0, "每次运行超时秒数；0 使用已保存值或 30")
+	name := fs.String("name", "", "应用名")
+	noTraps := fs.Bool("no-traps", false, "不生成语义陷阱")
+	httpMode := fs.Bool("http", false, "按 HTTP 服务器录制")
+	noHTTP := fs.Bool("no-http", false, "按 CLI 录制，清除 HTTP 配置")
+	port := fs.Int("port", 0, "服务器固定端口；0 使用空闲端口")
+	noArgs := fs.Bool("no-args", false, "清除服务器附加参数")
+	noFresh := fs.Bool("no-fresh", false, "清除 fresh 文件快照")
+	noDocs := fs.Bool("no-docs", false, "不扫描 README.md / docs/**/*.md 中的示例")
+	pinClock := fs.Bool("pin-clock", false, "固定 Python 或 Node/JS/TS CLI 录制的挂钟与随机种子")
+	noPinClock := fs.Bool("no-pin-clock", false, "清除已保存的 --pin-clock")
+	pace := fs.Int("pace", 0, "每个响应后等待毫秒")
+	ready := fs.String("ready", "", "就绪请求，例如 GET /health")
+	readyTimeout := fs.Int("ready-timeout", 0, "等待服务器就绪秒数")
+	dbReset := fs.String("db-reset", "", "每个用例/服务器启动前运行的数据库重置命令")
+	dbDump := fs.String("db-dump", "", "每个用例/请求后运行的数据库导出命令")
+	var floatTolerance optionalFloat
+	fs.Var(&floatTolerance, "float-tolerance", "浮点结果的相对容差；0 表示移除")
+	var effectKinds, effectEnv, effectResponse multiFlag
+	fs.Var(&effectKinds, "effects", "出站副作用 sink：http、smtp、smtp-raw，可逗号分隔或重复")
+	fs.Var(&effectEnv, "effect-env", "把应用自己的变量指向 sink：VAR=http-url|smtp-host|smtp-port|smtp-url")
+	fs.Var(&effectResponse, "effect-response", "HTTP sink 固定响应：METHOD /path=STATUS [BODY|@FILE]")
+	var floatFiles multiFlag
+	fs.Var(&floatFiles, "float-file", "按原始浮点比较的文件：PATH=f32le|f64le")
+	var serverArgs multiFlag
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	var normalize multiFlag
+	var fresh multiFlag
+	fs.Var(&normalize, "normalize", "规范化器：timestamps、uuids、key-order 或 name=regex")
+	fs.Var(&fresh, "fresh", "每个用例复制到临时目录的仓库路径")
+	fs.Var(&serverArgs, "arg", "服务器启动附加参数，可重复")
+	if err := fs.Parse(reorder(left, "no-traps", "json", "http", "no-http", "no-args", "no-fresh", "no-docs", "pin-clock", "no-pin-clock")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything app record [repo] [flags] -- <command...>")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	if *pinClock && *noPinClock {
+		return fail("--pin-clock 与 --no-pin-clock 不能同时使用")
+	}
+	if *pinClock && *httpMode {
+		return fail("--pin-clock 目前只支持 Python 或 Node/JS/TS CLI 录制，不支持 --http")
+	}
+	if *noHTTP && (*httpMode || *port != 0 || len(serverArgs) > 0 || *pace != 0 || *ready != "" || *readyTimeout != 0) {
+		return fail("--no-http 不能与 --http/--port/--arg/--pace/--ready/--ready-timeout 同时使用")
+	}
+	var tolerance *float64
+	if floatTolerance.set {
+		tolerance = &floatTolerance.value
+	}
+	res, err := apppkg.Record(apppkg.RecordOptions{
+		Repo: repo, Run: run, Inputs: *inputs, Normalize: normalize, Name: *name,
+		NoTraps: *noTraps, Timeout: *timeout, Fresh: fresh, HTTP: *httpMode, NoHTTP: *noHTTP,
+		NoFresh: *noFresh, NoArgs: *noArgs,
+		NoDocs: *noDocs, PinClock: *pinClock, NoPinClock: *noPinClock,
+		HTTPPort: *port, HTTPArgs: serverArgs, PaceMS: *pace, ReadySecs: *readyTimeout, ReadyRequest: *ready,
+		EffectKinds: effectKinds, EffectEnv: effectEnv, EffectResponse: effectResponse,
+		DBReset: *dbReset, DBDump: *dbDump, FloatTolerance: tolerance, FloatFiles: floatFiles,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	fmt.Printf("已录制 %d 条整应用用例：%s\n", res.Cases, res.CasesFile)
+	if len(res.Unstable) > 0 {
+		fmt.Printf("输出不稳定（回放忽略 stdout/stderr）：%s\n", strings.Join(res.Unstable, ", "))
+	}
+	return 0
+}
+
+func cmdAppReplay(args []string) int {
+	fs := flag.NewFlagSet("app replay", flag.ContinueOnError)
+	build := fs.String("build", "", "回放命令")
+	timeout := fs.Int("timeout", 0, "每次运行超时秒数")
+	serverPort := fs.Int("port", 0, "HTTP 固定端口；0 使用录制/空闲端口")
+	onlyCase := fs.String("case", "", "只回放这条用例")
+	redact := fs.Bool("redact", false, "只输出形状")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "redact", "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything app replay [repo] [--build COMMAND] [--case NAME] [--redact] [--json]")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	var command []string
+	if *build != "" {
+		var err error
+		command, err = apppkg.SplitCommand(*build)
+		if err != nil {
+			return fail("解析 --build：%v", err)
+		}
+	}
+	res, err := apppkg.Replay(apppkg.ReplayOptions{
+		Repo: repo, Build: command, Timeout: *timeout, OnlyCase: *onlyCase, Redact: *redact, Port: *serverPort,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+	} else {
+		for _, row := range res.Rows {
+			status := "PASS"
+			if !row.Passed {
+				status = "FAIL"
+			}
+			fmt.Printf("%s %s", status, row.Name)
+			if row.Reason != "" {
+				fmt.Printf(" — %s", row.Reason)
+			}
+			fmt.Println()
+			for _, line := range row.Diff {
+				fmt.Println("  " + line)
+			}
+		}
+		fmt.Printf("\n%d/%d 条整应用用例匹配；报告：%s\n", res.Passed, res.Cases, res.Report)
+	}
+	if res.Failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func cmdAppDrift(args []string) int {
+	fs := flag.NewFlagSet("app drift", flag.ContinueOnError)
+	build := fs.String("build", "", "Go 构建命令")
+	timeout := fs.Int("timeout", 0, "每次运行超时秒数")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything app drift [repo] [--build COMMAND] [--json]")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	var command []string
+	if *build != "" {
+		var err error
+		command, err = apppkg.SplitCommand(*build)
+		if err != nil {
+			return fail("解析 --build：%v", err)
+		}
+	}
+	res, err := apppkg.Drift(repo, command, *timeout)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+	} else {
+		fmt.Printf("原始程序变化：%v（%d/%d）\n", res.OriginalChanged, res.Original.Passed, res.Original.Cases)
+		if res.Build.Cases > 0 {
+			fmt.Printf("Go 构建：%d/%d\n", res.Build.Passed, res.Build.Cases)
+		}
+		fmt.Printf("报告：%s\n", res.Report)
+	}
+	if res.OriginalChanged || res.BuildFailed {
+		return 1
+	}
+	return 0
+}
+
+func cmdAppFrontDoor(args []string) int {
+	fs := flag.NewFlagSet("app front-door", flag.ContinueOnError)
+	noCheck := fs.Bool("no-check", false, "只写文件，不构建/回放")
+	force := fs.Bool("force", false, "覆盖内容不同的 go/app/main.go")
+	library := fs.Bool("library", false, "生成可导入的 Go 包而不是可执行文件")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "no-check", "json", "force", "library")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything app front-door [repo] [--library] [--no-check] [--json]")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	res, err := apppkg.FrontDoor(apppkg.FrontDoorOptions{Repo: repo, NoCheck: *noCheck, Force: *force, Library: *library})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+	} else {
+		fmt.Printf("已写入 %s\n", res.Main)
+		if res.Replay != nil {
+			fmt.Printf("前门回放：%d/%d\n", res.Replay.Passed, res.Replay.Cases)
+		}
+	}
+	if res.Replay != nil && res.Replay.Failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func cmdAppShadow(args []string) int {
+	fs := flag.NewFlagSet("app shadow", flag.ContinueOnError)
+	build := fs.String("build", "", "Go 构建命令")
+	listen := fs.Int("listen", 0, "代理监听端口；0 使用空闲端口")
+	upstream := fs.String("upstream", "", "已在运行的原程序 HOST:PORT")
+	requests := fs.Int("requests", 0, "处理 N 个请求后停止；0 持续运行")
+	timeout := fs.Int("timeout", 0, "超时秒数")
+	keep := fs.Bool("keep", false, "把差异请求追加到 shadow/inputs.jsonl")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "keep", "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 || *build == "" {
+		return fail("用法：golang-anything app shadow [repo] --build COMMAND [--listen PORT] [--requests N] [--keep] [--json]")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	command, err := apppkg.SplitCommand(*build)
+	if err != nil {
+		return fail("解析 --build：%v", err)
+	}
+	res, err := apppkg.Shadow(apppkg.ShadowOptions{
+		Repo: repo, Build: command, Listen: *listen, Upstream: *upstream,
+		Requests: *requests, Timeout: *timeout, Keep: *keep,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+	} else {
+		fmt.Printf("影子代理 127.0.0.1:%d，请求 %d，出站副作用 %d，差异 %d\n", res.Listen, res.Requests, res.Effects, len(res.Mismatches))
+		for _, mm := range res.Mismatches {
+			fmt.Printf("  %s %s: %s\n", mm.Method, mm.PathHash, strings.Join(mm.Diff, "; "))
+		}
+	}
+	if len(res.Mismatches) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func cmdAppLift(args []string) int {
+	fs := flag.NewFlagSet("app lift", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything app lift [repo] [--json]")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	res, err := apppkg.Lift(repo)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+	} else {
+		fmt.Printf("前门回放 %d/%d，回退 %d，适配器 %d，脚手架=%v，严格模式通过=%v，纯 Go=%v\n",
+			res.Passed, res.Cases, res.Fallback, res.Handlers, res.Scaffold, res.StrictPassed, res.Pure)
+		fmt.Printf("报告：%s\n", res.Report)
+	}
+	if !res.Pure {
+		return 1
+	}
+	return 0
+}
+
+func cmdEnable(args []string) int {
+	fs := flag.NewFlagSet("enable", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything enable [port-dir] [--json]")
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	res, err := switchunit.Enable(dir)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	fmt.Printf("已启用 %s：%d 个函数走 Go 回桥（%s）\n", res.Package, len(res.Functions), strings.Join(res.Functions, ", "))
+	fmt.Printf("  kill switch：%s=original 或 GOLANG_ANYTHING_MODE=old\n", res.Switch)
+	for _, f := range res.Files {
+		fmt.Printf("  源文件（调用点未改）：%s\n", f)
+	}
+	for _, f := range res.Generated {
+		fmt.Printf("  生成物（disable 会删除）：%s\n", f)
+	}
+	if len(res.Skipped) > 0 {
+		fmt.Printf("  保留原实现：%s\n", strings.Join(res.Skipped, "; "))
+	}
+	fmt.Printf("  恢复：golang-anything disable %s\n", dir)
+	return 0
+}
+
+func cmdDisable(args []string) int {
+	fs := flag.NewFlagSet("disable", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything disable [port-dir] [--json]")
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	res, err := switchunit.Disable(dir)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	if !res.Restored {
+		fmt.Println("单元未启用；源文件未修改")
+		return 0
+	}
+	for _, f := range res.Files {
+		fmt.Printf("已恢复 %s\n", f)
+		if before := res.BeforeSHA256[f]; before != "" {
+			after := res.AfterSHA256[f]
+			state := "一致"
+			if !res.Verified {
+				state = "无 enable 前哈希，未核对"
+			}
+			fmt.Printf("  SHA-256 %s：enable 前 %s，恢复后 %s（%s）\n", f, before, after, state)
+		}
+	}
+	return 0
+}
+
+func cmdShadow(args []string) int {
+	fs := flag.NewFlagSet("shadow", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	out := fs.String("out", "", "shadow 模块输出文件")
+	force := fs.Bool("force", false, "覆盖已存在的输出文件")
+	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything shadow [port-dir] [--out FILE] [--force] [--json]")
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	res, err := switchunit.Shadow(dir, *out, *force)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	fmt.Printf("已写入单元级 shadow：%s\n", res.Path)
+	for _, f := range res.Generated {
+		fmt.Printf("  生成物：%s\n", f)
+	}
+	fmt.Printf("  模块 %s；函数：%s\n", res.Module, strings.Join(res.Functions, ", "))
+	fmt.Printf("  默认模式 shadow：原实现回答，Go 比较；差异只记录形状\n")
+	fmt.Printf("  开关：GOLANG_ANYTHING_MODE=old|shadow|new，%s=original\n", res.Switch)
+	if len(res.Skipped) > 0 {
+		fmt.Printf("  保留原实现：%s\n", strings.Join(res.Skipped, "; "))
+	}
+	return 0
+}
+
+func cmdBuild(args []string) int {
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	kindFlag := fs.String("kind", "", "构建产物：c-shared（C ABI 共享库）")
+	profile := fs.String("profile", "host", "目标 profile（Go 目标只支持 host）")
+	var abis multiFlag
+	fs.Var(&abis, "abi", "Android ABI（Go 目标不支持）")
+	api := fs.Int("api", 0, "Android API level（Go 目标不支持）")
+	ndk := fs.String("ndk", "", "Android NDK 根目录（Go 目标不支持）")
+	jniLibs := fs.String("jni-libs", "", "Android JNI 库文件夹（Go 目标不支持）")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything build [dir] [--kind c-shared|wasm] [--json]")
+	}
+	if err := rejectAndroidFlags("build", *profile, "", abis, *api, *ndk, *jniLibs); err != nil {
+		return fail("%v", err)
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	kind := strings.TrimSpace(*kindFlag)
+	switch kind {
+	case "":
+	case "c-shared":
+		build, err := gotarget.BuildShared(dir)
+		if *asJSON {
+			value := map[string]any{"schema": "golang-anything/build@1", "dir": dir, "ok": err == nil, "kind": kind}
+			if err == nil {
+				value["lib"], value["header"] = build.Lib, build.Header
+			} else {
+				value["output"] = err.Error()
+			}
+			printJSON(value)
+		} else if err != nil {
+			fmt.Println(err)
+			return 2
+		} else {
+			fmt.Printf("c-shared：%s\n头文件：%s\n", build.Lib, build.Header)
+		}
+		if err != nil {
+			return 1
+		}
+		return 0
+	case "wasm":
+		build, err := gotarget.BuildWasm(dir)
+		if *asJSON {
+			value := map[string]any{"schema": "golang-anything/build@1", "dir": dir, "ok": err == nil, "kind": kind}
+			if err == nil {
+				value["wasm"], value["exec"] = build.Wasm, build.Exec
+			} else {
+				value["output"] = err.Error()
+			}
+			printJSON(value)
+		} else if err != nil {
+			fmt.Println(err)
+			return 2
+		} else {
+			fmt.Printf("WASM：%s\n加载器：%s\n", build.Wasm, build.Exec)
+		}
+		if err != nil {
+			return 1
+		}
+		return 0
+	default:
+		return fail("--kind %q 不支持；可选 c-shared、wasm", *kindFlag)
+	}
+	cmd := exec.Command("go", "build", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	output, err := proc.Run(cmd, 10*time.Minute)
+	value := map[string]any{"schema": "golang-anything/build@1", "dir": dir, "ok": err == nil, "output": output}
+	if *asJSON {
+		printJSON(value)
+	} else if err != nil {
+		fmt.Print(output)
+		return 2
+	} else {
+		fmt.Println("go build ./... 通过")
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+func cmdPackage(args []string) int {
+	fs := flag.NewFlagSet("package", flag.ContinueOnError)
+	target := fs.String("target", "", "宿主项目目录（必填）")
+	var into string
+	fs.StringVar(&into, "into", "", "宿主项目目录（--target 的别名）")
+	dryRun := fs.Bool("dry-run", false, "只列出要安装的文件")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	python := fs.String("python", "", "python 可执行文件")
+	java := fs.String("java", "", "java 可执行文件")
+	javac := fs.String("javac", "", "javac 可执行文件")
+	node := fs.String("node", "", "node 可执行文件")
+	jna := fs.String("jna", "", "JNA jar")
+	nodeModules := fs.String("ffi-node-modules", "", "包含 ffi-napi/ref-napi 的 node_modules")
+	if err := fs.Parse(reorder(args, "json", "dry-run")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything package [port-dir] --target DIR [--dry-run] [--json]")
+	}
+	if *target == "" {
+		*target = into
+	}
+	if *target == "" {
+		return fail("package 需要显式的宿主项目目录：--target DIR")
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	res, err := gotarget.Package(dir, *target, gotarget.PackageOptions{
+		Python: *python, Java: *java, Javac: *javac, Node: *node,
+		JNA: *jna, NodeModules: *nodeModules, DryRun: *dryRun,
+	})
+	if err != nil {
+		if *asJSON {
+			printJSON(map[string]any{
+				"schema": "golang-anything/package@1",
+				"ok":     false,
+				"port":   dir,
+				"target": *target,
+				"error":  err.Error(),
+			})
+		} else {
+			fmt.Fprintln(os.Stderr, "错误："+err.Error())
+		}
+		return 1
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	if res.DryRun {
+		fmt.Printf("将安装到 %s（%s 宿主）：\n", res.Target, res.Host)
+	} else {
+		fmt.Printf("已安装到 %s（%s 宿主）：\n", res.Target, res.Host)
+	}
+	for _, f := range res.Files {
+		fmt.Printf("  %s\n", f)
+	}
+	if res.DryRun {
+		return 0
+	}
+	fmt.Printf("  ABI：%s\n", res.ABI)
+	fmt.Printf("  回放：%s\n", res.Replay)
+	return 0
+}
+
+func cmdClean(args []string) int {
+	fs := flag.NewFlagSet("clean", flag.ContinueOnError)
+	dry := fs.Bool("dry-run", false, "只列出")
+	force := fs.Bool("force", false, "兼容 rust-anything 的 --force（Go 无额外保护）")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "dry-run", "json", "force")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything clean [repo] [--dry-run] [--json]")
+	}
+	root := fs.Arg(0)
+	if root == "" {
+		root = "."
+	}
+	_ = force
+	paths, err := gotarget.Clean(root, *dry)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(map[string]any{"schema": "golang-anything/clean@1", "root": root, "dryRun": *dry, "paths": paths})
+	}
+	for _, p := range paths {
+		fmt.Println(p)
+	}
+	return 0
+}
+
+func cmdAppWire(args []string) int {
+	fs := flag.NewFlagSet("app wire", flag.ContinueOnError)
+	var commands, routes multiFlag
+	fs.Var(&commands, "command", "接线命令，可重复")
+	fs.Var(&routes, "route", "接线路由，例如 GET /health，可重复")
+	skipGate := fs.Bool("skip-gate", false, "不先运行单元 gate")
+	noCheck := fs.Bool("no-check", false, "只写 wiring，不构建/回放")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "skip-gate", "no-check", "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() != 2 {
+		return fail("用法：golang-anything app wire <repo> <unit> [--command CMD] [--route \"GET /path\"]")
+	}
+	res, err := apppkg.Wire(apppkg.WireOptions{
+		Repo: fs.Arg(0), Unit: fs.Arg(1), Commands: commands, Routes: routes,
+		SkipGate: *skipGate, NoCheck: *noCheck,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+	} else {
+		fmt.Printf("已写入 %s\n", res.Wired)
+		if len(res.Handlers) > 0 {
+			fmt.Printf("单元适配器：%d 个入口\n", len(res.Handlers))
+		}
+		if res.Scaffold {
+			fmt.Println("仍有入口走 wired_impl.go 脚手架回退")
+		}
+		if res.Replay != nil {
+			fmt.Printf("前门回放：%d/%d\n", res.Replay.Passed, res.Replay.Cases)
+		}
+	}
+	if res.Replay != nil && res.Replay.Failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func cmdReport(args []string) int {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	noDiff := fs.Bool("no-diff", false, "不运行回放")
+	minMs := fs.Int("min-ms", 200, "每条函数至少计时的毫秒数")
+	resolveFrom := fs.String("resolve-from", "", "从该文件夹的 node_modules 解析 npm 包（TS/JS）")
+	var nodeArgs multiFlag
+	fs.Var(&nodeArgs, "node-arg", "传给 node 的额外参数，例如 --import=tsx（TS/JS）")
+	var out string
+	fs.StringVar(&out, "out", "", "输出文件")
+	fs.StringVar(&out, "o", "", "输出文件（缩写）")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "no-diff", "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything report [port-dir] [--no-diff] [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--out FILE] [--json]")
+	}
+	if *minMs < 1 {
+		return fail("--min-ms 至少为 1（report 需要计时原程序和 Go 端口）")
+	}
+	portDir := fs.Arg(0)
+	if portDir == "" {
+		portDir = "."
+	}
+	res, err := gotarget.BuildReportWith(portDir, gotarget.ReportOptions{
+		RunDiff: !*noDiff, Out: out, MinMs: *minMs,
+		ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+		if res.Diff != nil && res.Diff.Failed > 0 {
+			return 1
+		}
+		return 0
+	}
+	fmt.Print(res.Markdown)
+	fmt.Printf("\n报告：%s；SVG：%s\n", res.Path, res.SVGPath)
+	if res.Diff != nil && res.Diff.Failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func cmdRules(args []string) int {
+	fs := flag.NewFlagSet("rules", flag.ContinueOnError)
+	var add multiFlag
+	fs.Var(&add, "add", "追加规则，可重复")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything rules [repo] [--add RULE] [--json]")
+	}
+	root := fs.Arg(0)
+	if root == "" {
+		root = "."
+	}
+	res, err := gotarget.UpdateRules(root, add)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	fmt.Printf("规则文件：%s\n", res.Path)
+	for _, r := range res.Rules {
+		fmt.Println("- " + r)
+	}
+	return 0
+}
+
+func cmdProfile(args []string) int {
+	left, command := splitDoubleDash(args)
+	fs := flag.NewFlagSet("profile", flag.ContinueOnError)
+	timeout := fs.Int("timeout", 600, "超时秒数")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(left, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 || len(command) == 0 {
+		return fail("用法：golang-anything profile [repo] [--timeout SECS] [--json] -- <command...>")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	res, err := profile.Run(profile.Options{
+		Repo: repo, Command: command, Timeout: time.Duration(*timeout) * time.Second,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(res)
+	}
+	fmt.Print(profile.Markdown(res))
+	return 0
+}
+
+func cmdSetup(args []string) int {
+	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	var agents multiFlag
+	fs.Var(&agents, "agent", "claude/cursor/codex，可重复或逗号分隔")
+	repo := fs.String("repo", ".", "项目目录")
+	dry := fs.Bool("dry-run", false, "只打印配置")
+	remove := fs.Bool("remove", false, "移除配置")
+	noBackup := fs.Bool("no-backup", false, "直接改配置，不保存 .golang-anything.bak 副本")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "dry-run", "remove", "json", "no-backup")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		return fail("用法：golang-anything setup [--agent claude|cursor|codex]... [--repo DIR] [--dry-run] [--remove] [--no-backup] [--json]")
+	}
+	var list []string
+	for _, item := range agents {
+		for _, agent := range strings.Split(item, ",") {
+			if agent = strings.TrimSpace(agent); agent != "" {
+				list = append(list, agent)
+			}
+		}
+	}
+	report, err := setup.ApplyMany(setup.Options{Repo: *repo, DryRun: *dry, Remove: *remove, NoBackup: *noBackup}, list)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(report)
+	}
+	for _, res := range report.Results {
+		if *dry {
+			fmt.Print(res.Config)
+			continue
+		}
+		fmt.Printf("已写入 %s（%s）\n", res.Path, res.Note)
+		if res.Backup != "" {
+			fmt.Printf("  备份：%s\n", res.Backup)
+		}
+	}
+	return 0
+}
+
+func cmdGo(args []string) int {
+	left, command := splitDoubleDash(args)
+	fs := flag.NewFlagSet("go", flag.ContinueOnError)
+	root := fs.String("root", ".", "仓库根目录")
+	function := fs.String("function", "", "热点函数名")
+	lang := fs.String("lang", "", "源语言")
+	count := fs.Int("count", 200, "录制用例数")
+	rounds := fs.Int("rounds", 3, "轮次（当前只执行一轮）")
+	agent := fs.String("agent", "", "宿主 agent 名（仅记录）")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(left, "json")); err != nil {
+		return 2
+	}
+	if len(command) == 0 {
+		return fail("用法：golang-anything go [--root DIR] -- <workload...>")
+	}
+	res, err := goflow.Run(goflow.Options{
+		Root: *root, Function: *function, Lang: *lang, Count: *count, Rounds: *rounds,
+		Agent: *agent, Command: command,
+	})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		printJSON(res)
+		if !res.Gated {
+			return 1
+		}
+		return 0
+	}
+	fmt.Print(goflow.Markdown(res))
+	if !res.Gated {
+		return 1
+	}
 	return 0
 }

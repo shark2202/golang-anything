@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/app-shadow.json",
+  "title": "golang-anything app shadow --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "listen", "requests", "effects", "mismatches"],
+  "properties": {
+    "schema": { "const": "golang-anything/app-shadow@1" },
+    "repo": { "type": "string" },
+    "listen": { "type": "integer", "minimum": 0 },
+    "requests": { "type": "integer", "minimum": 0 },
+    "effects": { "type": "integer", "minimum": 0 },
+    "mismatches": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "pathHash", "diff"],
+        "properties": {
+          "method": { "type": "string" },
+          "pathHash": { "type": "string" },
+          "diff": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "mismatch_file": { "type": "string" }
+  }
+}

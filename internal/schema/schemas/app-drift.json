@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/app-drift.json",
+  "title": "golang-anything app drift --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "original_changed", "build_failed", "original", "build", "report"],
+  "properties": {
+    "schema": { "const": "golang-anything/app-drift@1" },
+    "original_changed": { "type": "boolean" },
+    "build_failed": { "type": "boolean" },
+    "original": { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
+    "build": { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
+    "report": { "type": "string" }
+  }
+}

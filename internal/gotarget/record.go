@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -17,14 +18,23 @@ import (
 	"golang-anything/internal/drivers"
 	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
+	"golang-anything/internal/pin"
 	"golang-anything/internal/proc"
+	"golang-anything/internal/pyparse"
+	walkpkg "golang-anything/internal/walk"
 )
 
 // RecordOptions 调整 record 运行原始程序的方式。
 type RecordOptions struct {
-	Runs           int
-	Count          int
-	Inputs         string
+	Runs      int
+	Count     int
+	Inputs    string
+	FromTests bool
+	// TestCommand 是 `--from-tests -- <command>` 给出的测试命令；非空时执行测试并
+	// 捕获真实调用，为空时退回保守的 pytest 字面量解析。
+	TestCommand    []string
+	PinClock       bool
+	NoPinClock     bool
 	FloatTolerance float64
 	Timeout        time.Duration
 	Python         string
@@ -37,6 +47,21 @@ type RecordOptions struct {
 	Pwsh           string
 	Kotlin         string
 	Dotnet         string
+	// Module 是 TypeScript/JavaScript 单元要导入的替代模块（如构建产物），
+	// 而不是源文件。其他语言明确报错。
+	Module string
+	// ResolveFrom 是 TypeScript/JavaScript 单元解析 npm 包的目录（其
+	// node_modules 被 Node 的 resolve 钩子使用）。其他语言明确报错。
+	ResolveFrom string
+	// NodeArgs 是传给 node 的额外参数（如 --import=tsx），仅 TS/JS。
+	NodeArgs []string
+
+	// pin 是解析后的固定时钟，pinDir 是已写出的钩子目录；runDriver 用它们
+	// 包装 Python/Node 驱动。
+	pin    *pin.Config
+	pinDir string
+	// coverageDir 是 Node 写 V8 覆盖的目录，仅 TypeScript/JavaScript 单元使用。
+	coverageDir string
 }
 
 // RecordResult 汇总一次录制。
@@ -44,6 +69,12 @@ type RecordResult struct {
 	Cases     int
 	Wildcards int
 	Unstable  []string
+	FromTests int
+	TestFiles int
+	// TestSource 说明 FromTests 的来源：command（执行测试命令）或 pytest-literal
+	// （没有命令时的保守静态解析）。
+	TestSource string
+	Coverage   *model.Coverage
 }
 
 // Record 生成用例，把原始程序跑两遍，保存一致的结果。两次
@@ -61,17 +92,101 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 	if err != nil {
 		return res, err
 	}
+	if err := validateRecordLanguageOptions(m, opts); err != nil {
+		return res, err
+	}
+	existing, rfErr := readRecordedFrom(portDir)
+	hasExisting := rfErr == nil
+	pinCfg, err := resolveRecordPin(m, existing, hasExisting, opts)
+	if err != nil {
+		return res, err
+	}
+	if pinCfg != nil {
+		dir, cleanup, err := pin.Prepare(pinCfg)
+		if err != nil {
+			return res, err
+		}
+		defer cleanup()
+		opts.pin, opts.pinDir = pinCfg, dir
+	}
 	work := filepath.Join(portDir, WorkDir)
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return res, err
 	}
+	if m.Lang == model.Ts {
+		opts.coverageDir = filepath.Join(work, "coverage")
+		_ = os.RemoveAll(opts.coverageDir)
+		if err := os.MkdirAll(opts.coverageDir, 0o755); err != nil {
+			return res, err
+		}
+	}
 	calls := cases.Generate(m.Functions, opts.Count)
+	if m.Lang == model.Ts {
+		// TS/JS 只有自包含的默认表达式能写进录制驱动；依赖原模块运行时的
+		// 表达式回放时会变成零值，宁可不生成，也不记录一条注定不同的用例。
+		calls = dropUnknownDefaultCalls(calls, m.Functions)
+	}
 	if opts.Inputs != "" {
 		extra, err := cases.ReadCalls(opts.Inputs)
 		if err != nil {
 			return res, fmt.Errorf("--inputs：%w", err)
 		}
 		calls = append(calls, extra...)
+	}
+	if opts.FromTests {
+		if m.Lang != model.Python {
+			return res, fmt.Errorf("--from-tests 目前只支持 Python 单元，%s 单元不支持", m.Lang)
+		}
+		var extra []cases.Call
+		if len(opts.TestCommand) > 0 {
+			captured, err := Capture(portDir, opts.TestCommand, opts.Timeout)
+			if err != nil {
+				return res, fmt.Errorf("--from-tests：%w", err)
+			}
+			extra, err = cases.ReadCalls(captured.Inputs)
+			if err != nil {
+				return res, fmt.Errorf("--from-tests：%w", err)
+			}
+			res.FromTests, res.TestSource = len(extra), "command"
+			if len(extra) == 0 {
+				return res, fmt.Errorf("--from-tests：测试命令运行了，但没有调用 %s 的导出函数", m.Module)
+			}
+		} else {
+			var exported []string
+			for _, fn := range m.Functions {
+				if ok, _ := fn.Bridgeable(); ok {
+					exported = append(exported, fn.Name)
+				}
+			}
+			root := m.Root
+			if root == "" {
+				root = m.SourceRoot
+			}
+			harvested, err := pyparse.HarvestTests(root, m.Module, exported)
+			if err != nil {
+				return res, fmt.Errorf("--from-tests：%w", err)
+			}
+			res.FromTests, res.TestFiles = len(harvested.Calls), len(harvested.Files)
+			res.TestSource = "pytest-literal"
+			if len(harvested.Calls) == 0 {
+				return res, fmt.Errorf("--from-tests：在 %s 中没有找到 %s 导出函数的字面量调用；只读取 test_*.py / *_test.py 的测试函数，参数必须是 None/True/False、数字、字符串或它们组成的 list/tuple/dict；要执行真实测试，用 --from-tests -- <test command>", root, m.Module)
+			}
+			for _, call := range harvested.Calls {
+				extra = append(extra, cases.Call{Fn: call.Fn, Args: call.Args, Kwargs: call.Kwargs})
+			}
+		}
+		seen := map[string]bool{}
+		for _, call := range calls {
+			seen[callKey(call)] = true
+		}
+		for _, call := range extra {
+			key := callKey(call)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			calls = append(calls, call)
+		}
 	}
 	if len(calls) == 0 {
 		return res, fmt.Errorf("%s 中没有可桥接的函数", m.Unit)
@@ -171,16 +286,122 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		CasesHash:      casesHashValue,
 		Cases:          count,
 		FloatTolerance: opts.FloatTolerance,
+		Pin:            opts.pin,
 		RecordedAt:     time.Now().UTC().Format(time.RFC3339),
 	}
-	b, err := json.MarshalIndent(rf, "", "  ")
-	if err != nil {
+	if err := writeRecordedFrom(portDir, rf); err != nil {
 		return res, err
 	}
-	if err := os.WriteFile(filepath.Join(portDir, "recorded-from.json"), append(b, '\n'), 0o644); err != nil {
+	if opts.coverageDir != "" {
+		res.Coverage = NodeCoverage(opts.coverageDir, m)
+	}
+	if err := SaveFingerprint(portDir, m, res.Coverage); err != nil {
 		return res, err
 	}
 	return res, nil
+}
+
+// dropUnknownDefaultCalls 去掉省略了无法还原默认值的参数的调用。TS/JS
+// 只有自包含的默认表达式能写进录制驱动（见 tsDefaultLiteral）；模块/导入
+// 绑定、undefined、模板替换等依赖原始模块的运行时，回放时只会拿到 Go
+// 零值，因此不生成这类用例。
+func dropUnknownDefaultCalls(calls []cases.Call, fns []model.Func) []cases.Call {
+	byName := make(map[string]model.Func, len(fns))
+	for _, fn := range fns {
+		byName[fn.Name] = fn
+	}
+	out := calls[:0]
+	for _, c := range calls {
+		fn, ok := byName[c.Fn]
+		if !ok || len(c.Kwargs) > 0 {
+			out = append(out, c)
+			continue
+		}
+		drop := false
+		for i := len(c.Args); i < len(fn.Params); i++ {
+			if fn.Params[i].HasDefault && fn.Params[i].Default == "" {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// resolveRecordPin 合并命令行与 recorded-from.json 中的固定时钟，并在
+// 不支持的语言上明确报错。
+func resolveRecordPin(m model.Manifest, existing model.RecordedFrom, hasExisting bool, opts RecordOptions) (*pin.Config, error) {
+	if opts.PinClock && opts.NoPinClock {
+		return nil, errors.New("--pin-clock 与 --no-pin-clock 不能同时使用")
+	}
+	if opts.NoPinClock {
+		return nil, nil
+	}
+	var saved *pin.Config
+	if hasExisting {
+		saved = existing.Pin
+	}
+	if !pinLangSupported(m.Lang) {
+		if saved != nil {
+			return nil, fmt.Errorf("已保存 --pin-clock 只支持 Python 和 Node/JS/TS 单元录制；%s 单元请加 --no-pin-clock", m.Lang)
+		}
+		if opts.PinClock {
+			return nil, fmt.Errorf("--pin-clock 目前只支持 Python 和 Node/JS/TS 单元录制，%s 单元不支持", m.Lang)
+		}
+		return nil, nil
+	}
+	if !opts.PinClock {
+		if saved == nil {
+			return nil, nil
+		}
+		return pin.Clone(saved), nil
+	}
+	if saved != nil {
+		return pin.Clone(saved), nil
+	}
+	return pin.Default(), nil
+}
+
+func pinLangSupported(l model.Lang) bool {
+	return l == model.Python || l == model.Ts
+}
+
+// validateRecordLanguageOptions 拒绝 Node/TS 专属选项用在其他语言上，
+// 而不是静默忽略。Rust 只在 TS/JS 上解释这些参数。
+func validateRecordLanguageOptions(m model.Manifest, opts RecordOptions) error {
+	if m.Lang == model.Ts {
+		return nil
+	}
+	var unsupported []string
+	if opts.Module != "" {
+		unsupported = append(unsupported, "--module")
+	}
+	if opts.ResolveFrom != "" {
+		unsupported = append(unsupported, "--resolve-from")
+	}
+	if len(opts.NodeArgs) > 0 {
+		unsupported = append(unsupported, "--node-arg")
+	}
+	if len(unsupported) > 0 {
+		return fmt.Errorf("%s 只支持 TypeScript/JavaScript 单元，%s 单元不支持；Node 解析参数不适用于该语言",
+			strings.Join(unsupported, "、"), m.Lang)
+	}
+	return nil
+}
+
+func callKey(c cases.Call) string {
+	payload := map[string]any{"fn": c.Fn, "args": cases.Encode(c.Args)}
+	if len(c.Kwargs) > 0 {
+		payload["kwargs"] = cases.Encode(c.Kwargs)
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Sprintf("%s%v%v", c.Fn, c.Args, c.Kwargs)
+	}
+	return string(b)
 }
 
 func sameRun(a, b cases.Recorded) bool {
@@ -207,6 +428,7 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		cmd := exec.Command(pythonBin(opts.Python), driver, m.SourceRoot, m.Module, casesIn, out)
 		cmd.Dir = work
 		cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1", "CI=1")
+		cmd.Env = pin.ApplyEnv(cmd.Env, opts.pin, opts.pinDir)
 		output, err := proc.Run(cmd, opts.Timeout)
 		if err != nil {
 			return fmt.Errorf("Python 驱动失败：%w\n%s", err, tail(output, 30))
@@ -262,14 +484,20 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		return nil
 	}
 	return langpkg.Record(m.Lang, work, m, casesIn, out, langpkg.Options{
-		Timeout: opts.Timeout,
-		Node:    opts.Node,
-		Ruby:    opts.Ruby,
-		Clang:   opts.Clang,
-		Php:     opts.Php,
-		Pwsh:    opts.Pwsh,
-		Kotlin:  opts.Kotlin,
-		Dotnet:  opts.Dotnet,
+		Timeout:     opts.Timeout,
+		Node:        opts.Node,
+		Ruby:        opts.Ruby,
+		Clang:       opts.Clang,
+		Php:         opts.Php,
+		Pwsh:        opts.Pwsh,
+		Kotlin:      opts.Kotlin,
+		Dotnet:      opts.Dotnet,
+		Pin:         opts.pin,
+		PinDir:      opts.pinDir,
+		Module:      opts.Module,
+		ResolveFrom: opts.ResolveFrom,
+		NodeArgs:    opts.NodeArgs,
+		CoverageDir: opts.coverageDir,
 	})
 }
 
@@ -277,8 +505,8 @@ func pythonBin(preferred string) string {
 	if preferred != "" {
 		return preferred
 	}
-	if _, err := exec.LookPath("python3"); err == nil {
-		return "python3"
+	if path, ok := proc.FindPython(); ok {
+		return path
 	}
 	return "python"
 }
@@ -289,21 +517,16 @@ func javaSources(root string) ([]string, error) {
 		".git": true, "target": true, "build": true, "out": true, ".gradle": true,
 		"node_modules": true, WorkDir: true, "classes": true,
 	}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if skip[d.Name()] {
-				return filepath.SkipDir
+	err := walkpkg.Walk(root, func(name string) bool { return skip[name] },
+		func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(path, ".java") {
+				out = append(out, path)
 			}
 			return nil
-		}
-		if strings.HasSuffix(path, ".java") {
-			out = append(out, path)
-		}
-		return nil
-	})
+		})
 	if err != nil {
 		return nil, err
 	}

@@ -7,22 +7,9 @@ import (
 	"golang-anything/internal/model"
 )
 
-// diffRuntime 是生成 diff 驱动中固定的那一半：值转换、编码和
-// 比较逻辑。它与生成的 switch 分开成文件，让 switch 保持简短。
-const diffRuntime = `package main
-
-import (
-	"bytes"
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
-	"math"
-	"reflect"
-	"strconv"
-	"strings"
-)
-
-type wildcard struct{}
+// convRuntime 是 diff 驱动和 c-shared 回桥共用的值转换与编码逻辑。
+// 两份产物看到同一套标记语义，避免 JSON 边界上的行为漂移。
+const convRuntime = `type wildcard struct{}
 type opaque struct{ s string }
 
 type convPanic struct {
@@ -302,7 +289,35 @@ func encodeValue(rv reflect.Value) any {
 	return map[string]any{"$repr": fmt.Sprint(rv.Interface())}
 }
 
+func convErrorType(t reflect.Type) string {
+	if conversionType == "Error" && (t.Kind() == reflect.Map || t.Kind() == reflect.Interface) {
+		return "TypeError"
+	}
+	return ""
+}
+`
+
+// diffRuntime 是生成 diff 驱动中固定的那一半：值转换、编码和
+// 比较逻辑。它与生成的 switch 分开成文件，让 switch 保持简短。
+const diffRuntime = `package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+` + convRuntime + `
+
 func expectedShape(got []any) any {
+	if len(got) == 0 {
+		return nil
+	}
 	if len(got) == 1 {
 		return got[0]
 	}
@@ -474,13 +489,6 @@ func displayErr(s string) string {
 	return strconv.Quote(s)
 }
 
-func convErrorType(t reflect.Type) string {
-	if conversionType == "Error" && (t.Kind() == reflect.Map || t.Kind() == reflect.Interface) {
-		return "TypeError"
-	}
-	return ""
-}
-
 func fnv(s string) uint32 {
 	h := uint32(2166136261)
 	for i := 0; i < len(s); i++ {
@@ -533,7 +541,7 @@ func errType(s string) string {
 `
 
 // diffMain 为一个 manifest 生成函数分发 switch。
-func diffMain(m model.Manifest, redact bool) string {
+func diffMain(m model.Manifest, redact, errorMessages bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `package main
 
@@ -569,6 +577,11 @@ func main() {
 	pass, fail, skip := 0, 0, 0
 	caseNo := 0
 	var failures []string
+	var mismatches []map[string]any
+	mismatchPath := ""
+	if len(os.Args) > 3 {
+		mismatchPath = os.Args[3]
+	}
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -588,15 +601,21 @@ func main() {
 			args[i] = normalize(a)
 		}
 		if c.Err != nil && *c.Err != "" {
-			_, gotErr, _ := call(c.Fn, args)
+			got, gotErr, _ := call(c.Fn, args)
 			if gotErr == nil {
 				fail++
 				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望错误 %%s，实际是值", c.Fn, caseNo, displayErr(*c.Err)))
+				mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": map[string]any{"error": *c.Err}, "actual": expectedShape(got)})
 				continue
 			}
-			if errType(gotErr.Error()) != errType(*c.Err) {
+			if errType(gotErr.Error()) != errType(*c.Err) || (errorMessages && gotErr.Error() != *c.Err) {
 				fail++
-				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：错误类型：期望 %%q，实际 %%q", c.Fn, caseNo, errType(*c.Err), errType(gotErr.Error())))
+				if errType(gotErr.Error()) != errType(*c.Err) {
+					failures = append(failures, fmt.Sprintf("%%s 用例 %%d：错误类型：期望 %%q，实际 %%q", c.Fn, caseNo, errType(*c.Err), errType(gotErr.Error())))
+				} else {
+					failures = append(failures, fmt.Sprintf("%%s 用例 %%d：错误消息：期望 %%q，实际 %%q", c.Fn, caseNo, *c.Err, gotErr.Error()))
+				}
+				mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": map[string]any{"error": *c.Err}, "actual": map[string]any{"error": gotErr.Error()}})
 				continue
 			}
 			pass++
@@ -611,6 +630,7 @@ func main() {
 		if gotErr != nil {
 			fail++
 			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望 %%s，实际错误 %%s", c.Fn, caseNo, show(want), displayErr(gotErr.Error())))
+			mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": want, "actual": map[string]any{"error": gotErr.Error()}})
 			continue
 		}
 		if ok, why := equal(want, expectedShape(got), tol); ok {
@@ -618,6 +638,7 @@ func main() {
 		} else {
 			fail++
 			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：%%s", c.Fn, caseNo, why))
+			mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": want, "actual": expectedShape(got)})
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -641,6 +662,15 @@ func main() {
 	}
 	if len(failures) > limit {
 		fmt.Printf("  ……还有 %%d 条\n", len(failures)-limit)
+	}
+	if mismatchPath != "" {
+		if f, err := os.Create(mismatchPath); err == nil {
+			enc := json.NewEncoder(f)
+			for _, m := range mismatches {
+				_ = enc.Encode(m)
+			}
+			_ = f.Close()
+		}
 	}
 	if fail > 0 {
 		os.Exit(1)
@@ -716,7 +746,7 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 	return nil, fmt.Errorf("未知函数 %q", fn), false
 }
 `)
-	fmt.Fprintf(&b, "\nvar conversionType = %q\nvar redact = %v\n", conversionErrorType(m.Lang), redact)
+	fmt.Fprintf(&b, "\nvar conversionType = %q\nvar redact = %v\nvar errorMessages = %v\n", conversionErrorType(m.Lang), redact, errorMessages)
 	return b.String()
 }
 

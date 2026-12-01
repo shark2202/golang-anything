@@ -19,8 +19,9 @@ const DefaultMax = 150
 
 // Call 是一次生成的调用。
 type Call struct {
-	Fn   string
-	Args []any
+	Fn     string
+	Args   []any
+	Kwargs map[string]any
 }
 
 // Generate 按参数类型生成确定性边界用例：一个基础用例、每次只变
@@ -106,7 +107,7 @@ func argsKey(args []any) string {
 func values(t model.Type) []any {
 	switch t.Kind {
 	case model.String:
-		return []any{"", "a", "hello", "héllo", "日本語", "😀", " padded ", "\t\n", "-0", "A1b2", "a..b", "Hello, World!", "abcdefghij", "  two  spaces  "}
+		return []any{"", "a", "hello", "héllo", "日本語", "😀", " padded ", "\t\n", "-0", "A1b2", "a..b", "Hello, World!", "abcdefghij", "  two  spaces  ", "0", "-1", "42", "3.14", "00123", "1e3", "2024-01-01"}
 	case model.Int, model.Int64:
 		return []any{int64(0), int64(1), int64(-1), int64(2), int64(-2), int64(42), int64(-42), int64(127), int64(128), int64(-128), int64(2147483647), int64(-2147483648), int64(9223372036854775807)}
 	case model.Int32:
@@ -157,7 +158,11 @@ func elemType(t model.Type) model.Type {
 func WriteCalls(w io.Writer, calls []Call) error {
 	bw := bufio.NewWriter(w)
 	for _, c := range calls {
-		line, err := json.Marshal(map[string]any{"fn": c.Fn, "args": Encode(c.Args)})
+		entry := map[string]any{"fn": c.Fn, "args": Encode(c.Args)}
+		if len(c.Kwargs) > 0 {
+			entry["kwargs"] = Encode(c.Kwargs)
+		}
+		line, err := json.Marshal(entry)
 		if err != nil {
 			return err
 		}
@@ -235,8 +240,9 @@ func ReadCalls(path string) ([]Call, error) {
 			continue
 		}
 		var rec struct {
-			Fn   string `json:"fn"`
-			Args []any  `json:"args"`
+			Fn     string         `json:"fn"`
+			Args   []any          `json:"args"`
+			Kwargs map[string]any `json:"kwargs"`
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
@@ -250,7 +256,14 @@ func ReadCalls(path string) ([]Call, error) {
 		for i, a := range rec.Args {
 			args[i] = Normalize(a)
 		}
-		out = append(out, Call{Fn: rec.Fn, Args: args})
+		var kwargs map[string]any
+		if len(rec.Kwargs) > 0 {
+			kwargs = map[string]any{}
+			for k, v := range rec.Kwargs {
+				kwargs[k] = Normalize(v)
+			}
+		}
+		out = append(out, Call{Fn: rec.Fn, Args: args, Kwargs: kwargs})
 	}
 	return out, sc.Err()
 }

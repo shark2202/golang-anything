@@ -3,6 +3,7 @@ package gotarget
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,24 +11,36 @@ import (
 	"strings"
 	"time"
 
+	"golang-anything/internal/cases"
 	"golang-anything/internal/drivers"
+	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
 )
 
-// BenchRow 是一条函数的计时结果。
+// BenchRow 是一条函数的计时结果。字段名与 rust-anything 的 BenchRow
+// 对齐：cases、original_ns、rust_ns（Go 端口）和 speedup 都是每次调用的
+// 数值；failing 表示该函数有录制用例不匹配（或端口缺少它），此时它的
+// 时间不是端口工作的时间。
+//
+// origCalls/origTotalNs/goCalls/goTotalNs 是 Go 目标的扩展，保留总调用
+// 次数和总耗时，便于核对进程内计时；rust-anything 不输出它们。
 type BenchRow struct {
-	Fn                string  `json:"fn"`
-	OrigCalls         int64   `json:"origCalls"`
-	OrigNs            int64   `json:"origNs"`
-	GoCalls           int64   `json:"goCalls"`
-	GoNs              int64   `json:"goNs"`
-	OriginalNsPerCall float64 `json:"originalNsPerCall"`
-	GoNsPerCall       float64 `json:"goNsPerCall"`
-	Speedup           float64 `json:"speedup"`
+	Fn         string  `json:"fn"`
+	Cases      int     `json:"cases"`
+	OriginalNs float64 `json:"original_ns"`
+	RustNs     float64 `json:"rust_ns"`
+	Speedup    float64 `json:"speedup"`
+	Failing    bool    `json:"failing,omitempty"`
+
+	OrigCalls   int64 `json:"origCalls,omitempty"`
+	OrigTotalNs int64 `json:"origTotalNs,omitempty"`
+	GoCalls     int64 `json:"goCalls,omitempty"`
+	GoTotalNs   int64 `json:"goTotalNs,omitempty"`
 }
 
-// BenchResult 是一次 bench 的全部行。
+// BenchResult 是 bench 的内部汇总。`bench --json` 按 rust-anything 的形状
+// 只输出 Rows 数组；schema 和 minMs 留在这里给报告等内部消费者。
 type BenchResult struct {
 	Schema string     `json:"schema"`
 	MinMs  int        `json:"minMs"`
@@ -47,6 +60,11 @@ type BenchOptions struct {
 	Java    string
 	Node    string
 	Ruby    string
+	// ResolveFrom 与 NodeArgs 只用于 TypeScript/JavaScript 原程序：前者让
+	// Node 从该目录的 node_modules 解析 npm 包，后者把额外参数传给 node。
+	// 其他语言明确报错。
+	ResolveFrom string
+	NodeArgs    []string
 }
 
 // Bench 在原始运行时和 Go 端口进程内分别计时，并比较每条函数的 ns/call。
@@ -58,8 +76,17 @@ func Bench(portDir string, minMs int, opts BenchOptions) (BenchResult, error) {
 		minMs = 200
 	}
 	res.MinMs = minMs
+	// 驱动以 portDir/.golang-anything 为工作目录运行，相对路径会被再解析
+	// 一次；先把端口目录变成绝对路径。
+	portDir, err := filepath.Abs(portDir)
+	if err != nil {
+		return res, err
+	}
 	m, err := ReadManifest(portDir)
 	if err != nil {
+		return res, err
+	}
+	if err := validateRecordLanguageOptions(m, RecordOptions{ResolveFrom: opts.ResolveFrom, NodeArgs: opts.NodeArgs}); err != nil {
 		return res, err
 	}
 	casesPath, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl"))
@@ -77,6 +104,8 @@ func Bench(portDir string, minMs int, opts BenchOptions) (BenchResult, error) {
 	if err != nil {
 		return res, err
 	}
+	caseCounts := caseCountsByFn(casesPath)
+	res.Rows = []BenchRow{}
 	for _, fn := range m.Functions {
 		if ok, _ := fn.Bridgeable(); !ok {
 			continue
@@ -86,19 +115,62 @@ func Bench(portDir string, minMs int, opts BenchOptions) (BenchResult, error) {
 		if !ook || !gok {
 			continue
 		}
-		row := BenchRow{Fn: fn.Name, OrigCalls: o.Calls, OrigNs: o.Ns, GoCalls: g.Calls, GoNs: g.Ns}
+		row := BenchRow{
+			Fn: fn.Name, Cases: caseCounts[fn.Name],
+			OrigCalls: o.Calls, OrigTotalNs: o.Ns, GoCalls: g.Calls, GoTotalNs: g.Ns,
+		}
 		if o.Calls > 0 {
-			row.OriginalNsPerCall = float64(o.Ns) / float64(o.Calls)
+			row.OriginalNs = float64(o.Ns) / float64(o.Calls)
 		}
 		if g.Calls > 0 {
-			row.GoNsPerCall = float64(g.Ns) / float64(g.Calls)
+			row.RustNs = float64(g.Ns) / float64(g.Calls)
 		}
-		if row.OriginalNsPerCall > 0 && row.GoNsPerCall > 0 {
-			row.Speedup = row.OriginalNsPerCall / row.GoNsPerCall
+		if row.OriginalNs > 0 && row.RustNs > 0 {
+			row.Speedup = row.OriginalNs / row.RustNs
 		}
 		res.Rows = append(res.Rows, row)
 	}
+	failing := failingFunctions(portDir, casesPath, m)
+	for i := range res.Rows {
+		res.Rows[i].Failing = failing[res.Rows[i].Fn]
+	}
 	return res, nil
+}
+
+// caseCountsByFn 统计录制文件里每个函数的用例数；它与计时调用次数不同，
+// 对应 rust-anything BenchRow.cases。
+func caseCountsByFn(casesPath string) map[string]int {
+	counts := map[string]int{}
+	f, err := os.Open(casesPath)
+	if err != nil {
+		return counts
+	}
+	defer f.Close()
+	recs, err := cases.ReadRecorded(f)
+	if err != nil {
+		return counts
+	}
+	for _, rec := range recs {
+		counts[rec.Fn]++
+	}
+	return counts
+}
+
+// failingFunctions 回放录制用例，标记有差异或缺失的函数。与 rust-anything
+// 一样，这些函数不进整体加速比：它们的耗时是失败的成本，不是端口的工作。
+func failingFunctions(portDir, casesPath string, m model.Manifest) map[string]bool {
+	out := map[string]bool{}
+	d, err := diffWithCases(portDir, casesPath, 0, false, m.ErrorMessages)
+	if err != nil && !strings.Contains(d.Output, "条用例匹配") {
+		return out
+	}
+	for _, mismatch := range d.Mismatches {
+		out[mismatch.Fn] = true
+	}
+	for _, name := range d.Missing {
+		out[name] = true
+	}
+	return out
 }
 
 func benchOriginal(portDir string, m model.Manifest, casesPath string, minMs int, opts BenchOptions) (map[string]benchLine, error) {
@@ -130,9 +202,22 @@ func benchOriginal(portDir string, m model.Manifest, casesPath string, minMs int
 		case ".ts", ".tsx", ".mts", ".cts":
 			args = append(args, "--experimental-strip-types")
 		}
+		resolveFrom := ""
+		if opts.ResolveFrom != "" {
+			dir, register, err := langpkg.PrepareNodeResolve(work, opts.ResolveFrom)
+			if err != nil {
+				return nil, err
+			}
+			resolveFrom = dir
+			args = append(args, "--import="+nodeFileURL(register))
+		}
+		args = append(args, opts.NodeArgs...)
 		args = append(args, driver, "--bench", m.SourceRoot, m.Unit, casesPath, strconv.Itoa(minMs))
 		cmd = exec.Command(node, args...)
 		cmd.Env = append(os.Environ(), "CI=1", "NODE_NO_WARNINGS=1")
+		if resolveFrom != "" {
+			cmd.Env = append(cmd.Env, "GOLANG_ANYTHING_RESOLVE_FROM="+resolveFrom)
+		}
 	case model.Ruby:
 		driver := filepath.Join(work, "record_driver.rb")
 		if err := os.WriteFile(driver, []byte(drivers.RubyRecord), 0o644); err != nil {
@@ -192,6 +277,11 @@ func benchGo(portDir string, m model.Manifest, casesPath string, minMs int) (map
 		return nil, fmt.Errorf("Go bench 失败：%w\n%s", err, tail(output, 30))
 	}
 	return parseBench(output), nil
+}
+
+// nodeFileURL 把绝对路径变成 Node --import 能使用的 file: URL。
+func nodeFileURL(path string) string {
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
 }
 
 func parseBench(output string) map[string]benchLine {

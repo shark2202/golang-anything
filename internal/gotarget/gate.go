@@ -21,14 +21,38 @@ import (
 	"golang-anything/internal/cases"
 	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
+	walkpkg "golang-anything/internal/walk"
 )
 
-// Check 是一条 gate 结果。
+// Check 是一条 gate 结果。字段与 rust-anything 的 `gate --json` 相同：
+// name、passed、detail，失败时还有 fix。
 type Check struct {
 	Name   string `json:"name"`
 	Passed bool   `json:"passed"`
-	Detail string `json:"detail,omitempty"`
+	Detail string `json:"detail"`
 	Fix    string `json:"fix,omitempty"`
+}
+
+// GateOutcome 是 `gate --json` 的顶层形状，对齐 rust-anything 的
+// `{passed, checks}`。
+type GateOutcome struct {
+	Passed bool    `json:"passed"`
+	Checks []Check `json:"checks"`
+}
+
+// Outcome 把检查列表包成顶层结果，并计算整体是否通过。
+func Outcome(checks []Check) GateOutcome {
+	if checks == nil {
+		checks = []Check{}
+	}
+	outcome := GateOutcome{Passed: true, Checks: checks}
+	for _, c := range checks {
+		if !c.Passed {
+			outcome.Passed = false
+			break
+		}
+	}
+	return outcome
 }
 
 // Gate 是一个端口的完成定义：gofmt、vet、build、测试、干净回放、
@@ -57,26 +81,55 @@ func Gate(portDir string) ([]Check, error) {
 	if err != nil {
 		return nil, err
 	}
+	scopedNonTest, err := scopedFiles(portDir, m, nonTest)
+	if err != nil {
+		return nil, err
+	}
+	scopedAll, err := scopedFiles(portDir, m, allGo)
+	if err != nil {
+		return nil, err
+	}
 
 	add(fmtCheck(portDir, allGo))
 	add(commandCheck("vet", "go vet ./...", portDir, "go", "vet", "./..."))
 	add(commandCheck("build", "go build ./...", portDir, "go", "build", "./..."))
 	add(commandCheck("test", "go test ./...", portDir, "go", "test", "./..."))
+	if m.Kind == "c-shared" {
+		add(abiCheck(portDir, m))
+	}
+	if m.Kind == "wasm" {
+		add(wasmCheck(portDir, m))
+	}
 
-	diffRes, diffErr := Diff(portDir, 0, false)
+	diffRes, diffErr := DiffWith(portDir, 0, false, m.ErrorMessages)
 	detail := lastLine(diffRes.Output)
 	if diffErr != nil && detail == "" {
 		detail = diffErr.Error()
 	}
-	add(Check{Name: "behavior", Passed: diffErr == nil, Detail: detail, Fix: "运行 `golang-anything diff .`"})
+	if len(diffRes.StaleKnown) > 0 {
+		var stale []string
+		for _, e := range diffRes.StaleKnown {
+			stale = append(stale, e.Fn)
+		}
+		detail += "；known-diffs 条目不再发生：" + strings.Join(stale, ", ")
+	}
+	add(Check{
+		Name: "behavior", Passed: diffErr == nil && len(diffRes.StaleKnown) == 0,
+		Detail: detail, Fix: "运行 `golang-anything diff .`",
+	})
 
-	add(apiCheck(portDir, m))
-	add(unsafeCheck(nonTest))
-	add(panicCheck(nonTest))
-	add(literalsCheck(portDir, m, nonTest))
-	add(testsCheck(portDir))
+	add(apiCheck(portDir, m, scopedNonTest))
+	add(unsafeCheck(scopedNonTest))
+	if m.Kind == "c-shared" || m.Kind == "wasm" {
+		add(purePortCheck(portDir, m, scopedNonTest))
+	}
+	for _, c := range Checks(portDir, m, scopedNonTest) {
+		add(c)
+	}
+	add(literalsCheck(portDir, m, scopedNonTest))
+	add(testsCheck(portDir, scopedAll))
 	add(recordingCheck(portDir, m))
-	add(sizeCheck(m, nonTest))
+	add(sizeCheck(m, scopedNonTest))
 	return checks, nil
 }
 
@@ -107,6 +160,126 @@ func commandCheck(name, label, dir string, args ...string) Check {
 	return Check{Name: name, Passed: true, Detail: "ok"}
 }
 
+// abiCheck 构建 c-shared 库，并用 ctypes 加载：未知函数、非法 JSON 和
+// 参数不足都必须返回错误 JSON 而不是崩溃；随后反复调用并释放。
+func abiCheck(portDir string, m model.Manifest) Check {
+	failABI := func(detail, fix string) Check {
+		return Check{Name: "abi", Passed: false, Detail: detail, Fix: fix}
+	}
+	build, err := BuildShared(portDir)
+	if err != nil {
+		return failABI(err.Error(), "运行 go build -buildmode=c-shared ./cabi")
+	}
+	header, err := os.ReadFile(build.Header)
+	if err != nil {
+		return failABI(err.Error(), "重新构建 c-shared 库")
+	}
+	for _, symbol := range []string{"GoCall", "GoFree"} {
+		if !strings.Contains(string(header), symbol) {
+			return failABI("头文件缺少 "+symbol, "检查 cabi 的 //export 声明")
+		}
+	}
+	python, ok := proc.FindPython()
+	if !ok {
+		return failABI("没有可用的 Python 解释器（python3 或 python）", "安装 python3（或设置 GOLANG_ANYTHING_PYTHON）")
+	}
+	fn, required := firstABIFunction(m)
+	if fn == "" {
+		return failABI("没有可调用的导出函数", "恢复导出函数")
+	}
+	dir, err := os.MkdirTemp("", "golang-anything-abi-")
+	if err != nil {
+		return failABI(err.Error(), "")
+	}
+	defer os.RemoveAll(dir)
+	script := filepath.Join(dir, "probe.py")
+	if err := os.WriteFile(script, []byte(abiProbe), 0o644); err != nil {
+		return failABI(err.Error(), "")
+	}
+	cmd := exec.Command(python, script, build.Lib, fn, strconv.Itoa(required))
+	output, err := proc.Run(cmd, 2*time.Minute)
+	if err != nil {
+		return failABI(strings.TrimSpace(output), "检查 C ABI、错误映射和 GoFree")
+	}
+	return Check{Name: "abi", Passed: true, Detail: "库加载、错误映射和释放通过（" + filepath.Base(build.Lib) + "）"}
+}
+
+// firstABIFunction 选择 ABI 探针调用的函数，并返回其必需参数个数。
+func firstABIFunction(m model.Manifest) (string, int) {
+	for _, fn := range m.Functions {
+		if ok, _ := fn.Bridgeable(); !ok {
+			continue
+		}
+		required := len(fn.Params)
+		for i := len(fn.Params) - 1; i >= 0; i-- {
+			p := fn.Params[i]
+			if p.HasDefault || p.Type.Kind == model.Optional {
+				required = i
+				continue
+			}
+			break
+		}
+		return fn.Name, required
+	}
+	return "", 0
+}
+
+// wasmCheck 构建 GOOS=js GOARCH=wasm 产物。wazero 先在不依赖 Node 的情况下
+// 解析、验证并编译模块，核对 gojs/syscall/js 导入、run/mem 导出和
+// GoCall/GoFree ABI 符号；有 Node 时再运行运行时探针：未知函数、非法 JSON、
+// 参数不足都必须返回错误 JSON，GoFree 可调用，反复调用不崩溃。没有 Node 的
+// 机器只跳过运行时探针，结构 ABI 仍被验收。
+func wasmCheck(portDir string, m model.Manifest) Check {
+	failWasm := func(detail, fix string) Check {
+		return Check{Name: "wasm", Passed: false, Detail: detail, Fix: fix}
+	}
+	build, err := BuildWasm(portDir)
+	if err != nil {
+		return failWasm(err.Error(), "运行 GOOS=js GOARCH=wasm go build ./wasm")
+	}
+	abi, err := VerifyWasmABI(build.Wasm)
+	if err != nil {
+		return failWasm("WASM 结构验证失败："+err.Error(), "重新运行 bridge --kind wasm 和 build --kind wasm")
+	}
+	fn, required := firstABIFunction(m)
+	if fn == "" {
+		return failWasm("没有可调用的导出函数", "恢复导出函数")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if env := os.Getenv("GOLANG_ANYTHING_NODE"); env != "" {
+			node = env
+		} else {
+			return Check{
+				Name: "wasm", Passed: true,
+				Detail: "WASM 结构验证通过（wazero）：" + WASMABIDetail(abi) + "；node 不可用，跳过运行时探针",
+			}
+		}
+	}
+	dir, err := os.MkdirTemp("", "golang-anything-wasm-")
+	if err != nil {
+		return failWasm(err.Error(), "")
+	}
+	defer os.RemoveAll(dir)
+	script := filepath.Join(dir, "probe.mjs")
+	if err := os.WriteFile(script, []byte(wasmProbeSource), 0o644); err != nil {
+		return failWasm(err.Error(), "")
+	}
+	cmd := exec.Command(node, script, build.Wasm, fn, strconv.Itoa(required))
+	cmd.Env = append(os.Environ(), "NODE_NO_WARNINGS=1", "GOLANG_ANYTHING_WASM_EXEC="+build.Exec)
+	output, err := proc.Run(cmd, 2*time.Minute)
+	if err != nil {
+		return failWasm(strings.TrimSpace(output), "检查 syscall/js 导出、JSON wire 和 GoFree")
+	}
+	if !strings.Contains(output, "abi ok") {
+		return failWasm(strings.TrimSpace(output), "WASM 探针没有报告 abi ok")
+	}
+	return Check{
+		Name: "wasm", Passed: true,
+		Detail: "WASM 结构验证（wazero）与 Node 运行时探针通过（" + filepath.Base(build.Wasm) + "）：" + WASMABIDetail(abi),
+	}
+}
+
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -115,6 +288,35 @@ func lastLine(s string) string {
 		}
 	}
 	return ""
+}
+
+func scopedFiles(portDir string, m model.Manifest, all []string) ([]string, error) {
+	if len(m.PortFiles) == 0 {
+		return all, nil
+	}
+	allowed := map[string]bool{}
+	for _, rel := range m.PortFiles {
+		path := rel
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(portDir, filepath.FromSlash(rel))
+		}
+		path, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		allowed[path] = true
+	}
+	var out []string
+	for _, path := range all {
+		abs, _ := filepath.Abs(path)
+		if allowed[abs] {
+			out = append(out, path)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("portFiles 没有匹配的 Go 文件")
+	}
+	return out, nil
 }
 
 func goFiles(dir string, includeTests bool) ([]string, error) {
@@ -143,10 +345,9 @@ func goFiles(dir string, includeTests bool) ([]string, error) {
 	return out, err
 }
 
-func apiCheck(portDir string, m model.Manifest) Check {
-	files, err := goFiles(portDir, false)
-	if err != nil {
-		return Check{Name: "api", Passed: false, Detail: err.Error(), Fix: "保留端口的 Go 文件"}
+func apiCheck(portDir string, m model.Manifest, files []string) Check {
+	if len(files) == 0 {
+		return Check{Name: "api", Passed: false, Detail: "portFiles 没有 Go 文件", Fix: "检查 golang-anything.json 的 portFiles"}
 	}
 	fset := token.NewFileSet()
 	decls := map[string]*ast.FuncDecl{}
@@ -230,6 +431,16 @@ func exprString(fset *token.FileSet, e ast.Expr) string {
 }
 
 func unsafeCheck(files []string) Check {
+	hits := unsafeHits(files)
+	if len(hits) > 0 {
+		return Check{Name: "unsafe", Passed: false, Detail: strings.Join(hits, ", "), Fix: "端口内不要使用 unsafe"}
+	}
+	return Check{Name: "unsafe", Passed: true, Detail: "没有 unsafe、cgo 或 linkname"}
+}
+
+// unsafeHits 找出端口文件里的 unsafe、cgo 或 linkname。c-shared 回桥的
+// cgo 位于独立的 cabi 子包，不在 portFiles 里，因此不会被这里命中。
+func unsafeHits(files []string) []string {
 	var hits []string
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -244,40 +455,63 @@ func unsafeCheck(files []string) Check {
 			}
 		}
 	}
-	if len(hits) > 0 {
-		return Check{Name: "unsafe", Passed: false, Detail: strings.Join(hits, ", "), Fix: "端口内不要使用 unsafe"}
-	}
-	return Check{Name: "unsafe", Passed: true, Detail: "没有 unsafe、cgo 或 linkname"}
+	return hits
 }
 
-var panicRe = regexp.MustCompile(`\b(panic\s*\(|log\.Fatal|os\.Exit\s*\()`)
-
-func panicCheck(files []string) Check {
-	var hits []string
+// purePortCheck 是 SUB8 的独立证据：c-shared/WASM 允许回桥子包里的
+// cgo/syscall/js，但纯 Go 端口文件仍必须没有 cgo/unsafe，且回桥的导出符号
+// 确实存在。
+func purePortCheck(portDir string, m model.Manifest, files []string) Check {
+	if hits := unsafeHits(files); len(hits) > 0 {
+		return Check{
+			Name:   "pure",
+			Passed: false,
+			Detail: "端口文件被回桥污染：" + strings.Join(hits, ", "),
+			Fix:    "把 cgo/unsafe 留在回桥子包，port.go 保持纯 Go",
+		}
+	}
+	portFiles := make([]string, 0, len(files))
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		portFiles = append(portFiles, rel(f))
+	}
+	sort.Strings(portFiles)
+	switch m.Kind {
+	case "c-shared":
+		bridge := filepath.Join(portDir, BridgeDir, "cabi.go")
+		b, err := os.ReadFile(bridge)
 		if err != nil {
-			continue
+			return Check{Name: "pure", Passed: false, Detail: "缺少 c-shared 回桥 " + BridgeDir + "/cabi.go", Fix: "重新运行 bridge --kind c-shared"}
 		}
-		lines := strings.Split(string(b), "\n")
-		for i, line := range lines {
-			if !panicRe.MatchString(stripLineComment(line)) {
-				continue
+		source := string(b)
+		for _, symbol := range []string{`import "C"`, "//export GoCall", "//export GoFree"} {
+			if !strings.Contains(source, symbol) {
+				return Check{Name: "pure", Passed: false, Detail: BridgeDir + "/cabi.go 缺少 " + symbol, Fix: "恢复生成的 C ABI 回桥"}
 			}
-			prev := ""
-			if i > 0 {
-				prev = lines[i-1]
+		}
+		return Check{
+			Name:   "pure",
+			Passed: true,
+			Detail: "端口文件（" + strings.Join(portFiles, ", ") + "）无 cgo/unsafe；cabi/ 的 cgo 回桥由 abi 检查单独验收",
+		}
+	case "wasm":
+		bridge := filepath.Join(portDir, WasmDir, "main.go")
+		b, err := os.ReadFile(bridge)
+		if err != nil {
+			return Check{Name: "pure", Passed: false, Detail: "缺少 WASM 回桥 " + WasmDir + "/main.go", Fix: "重新运行 bridge --kind wasm"}
+		}
+		source := string(b)
+		for _, symbol := range []string{"//go:build js && wasm", `"syscall/js"`, `js.Global().Set("GoCall"`, `js.Global().Set("GoFree"`} {
+			if !strings.Contains(source, symbol) {
+				return Check{Name: "pure", Passed: false, Detail: WasmDir + "/main.go 缺少 " + symbol, Fix: "恢复生成的 WASM 回桥"}
 			}
-			if strings.Contains(line, "INFALLIBLE:") || strings.Contains(prev, "INFALLIBLE:") {
-				continue
-			}
-			hits = append(hits, fmt.Sprintf("%s:%d", rel(f), i+1))
+		}
+		return Check{
+			Name:   "pure",
+			Passed: true,
+			Detail: "端口文件（" + strings.Join(portFiles, ", ") + "）无 cgo/unsafe；wasm/ 的 syscall/js 回桥由 wasm 检查单独验收",
 		}
 	}
-	if len(hits) > 0 {
-		return Check{Name: "panic", Passed: false, Detail: strings.Join(hits, ", "), Fix: "返回错误，或标记 // INFALLIBLE: <原因>"}
-	}
-	return Check{Name: "panic", Passed: true, Detail: "原始程序返回错误处没有 panic"}
+	return Check{Name: "pure", Passed: true, Detail: "纯 Go 端口"}
 }
 
 func literalsCheck(portDir string, m model.Manifest, files []string) Check {
@@ -361,27 +595,22 @@ func originalSources(m model.Manifest) string {
 		"__pycache__": true, ".idea": true, WorkDir: true,
 	}
 	var b strings.Builder
-	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if path != root && skip[d.Name()] {
-				return filepath.SkipDir
+	_ = walkpkg.Walk(root, func(name string) bool { return skip[name] },
+		func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
 			}
+			if b.Len() > 32<<20 || !sourceExt(m.Lang, strings.ToLower(filepath.Ext(path))) {
+				return nil
+			}
+			text, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			b.Write(text)
+			b.WriteByte('\n')
 			return nil
-		}
-		if b.Len() > 32<<20 || !sourceExt(m.Lang, strings.ToLower(filepath.Ext(path))) {
-			return nil
-		}
-		text, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		b.Write(text)
-		b.WriteByte('\n')
-		return nil
-	})
+		})
 	return b.String()
 }
 
@@ -518,8 +747,7 @@ type testState struct {
 
 var testFuncRe = regexp.MustCompile(`(?m)^func\s+Test\w*\s*\(`)
 
-func testsCheck(portDir string) Check {
-	files, _ := goFiles(portDir, true)
+func testsCheck(portDir string, files []string) Check {
 	var state testState
 	for _, f := range files {
 		if !strings.HasSuffix(f, "_test.go") {
@@ -543,7 +771,7 @@ func testsCheck(portDir string) Check {
 	if b, err := os.ReadFile(statePath); err == nil {
 		_ = json.Unmarshal(b, &prev)
 	}
-	if state.Tests < prev.Tests || state.Assertions < prev.Assertions || state.Ignored > prev.Ignored {
+	if state.Tests < prev.Tests || state.Assertions < prev.Assertions {
 		return Check{
 			Name:   "tests",
 			Passed: false,
@@ -574,12 +802,8 @@ func recordingCheck(portDir string, m model.Manifest) Check {
 	if hash != rf.CasesHash {
 		return Check{Name: "recording", Passed: false, Detail: "录制用例被编辑或删除", Fix: "重新运行 record；不要编辑 cases.jsonl"}
 	}
-	srcHash, err := SourceHash(m)
-	if err != nil {
-		return Check{Name: "recording", Passed: false, Detail: err.Error()}
-	}
-	if srcHash != rf.SourceHash {
-		return Check{Name: "recording", Passed: false, Detail: "原始程序在录制后发生变化", Fix: "重新运行 record，然后运行 diff"}
+	if msg := Stale(portDir, m); msg != "" {
+		return Check{Name: "recording", Passed: false, Detail: msg, Fix: "重新运行 record，然后运行 diff"}
 	}
 	return Check{Name: "recording", Passed: true, Detail: fmt.Sprintf("%d 条用例，录制于 %s", rf.Cases, rf.RecordedAt)}
 }

@@ -5,6 +5,7 @@ package proc
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
 	"time"
 )
@@ -31,6 +32,32 @@ func Run(cmd *exec.Cmd, timeout time.Duration) (string, error) {
 		<-done
 		return buf.String(), fmt.Errorf("超时（%s）", timeout)
 	}
+}
+
+// FindPython 返回可用的 Python 解释器。Windows 的官方 Python 安装通常只
+// 提供 python.exe，没有 python3.exe，所以两个名字都找；GOLANG_ANYTHING_PYTHON
+// 可以显式指定。Windows 的 App Execution Alias 会让 shutil 找到 python3.exe
+// 却一运行就失败，所以像 FindJava 一样只接受能启动的解释器。
+func FindPython() (string, bool) {
+	var candidates []string
+	if override := os.Getenv("GOLANG_ANYTHING_PYTHON"); override != "" {
+		candidates = append(candidates, override)
+	}
+	candidates = append(candidates, "python3", "python")
+	for _, name := range candidates {
+		path, err := exec.LookPath(name)
+		if err != nil || !runsPython(path) {
+			continue
+		}
+		return path, true
+	}
+	return "", false
+}
+
+func runsPython(path string) bool {
+	cmd := exec.Command(path, "--version")
+	_, err := Run(cmd, 10*time.Second)
+	return err == nil
 }
 
 // FindJava 返回可运行的 java/javac 组合。macOS 自带的是会失败的桩，因此只有

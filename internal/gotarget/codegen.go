@@ -35,12 +35,32 @@ func WritePort(m model.Manifest, outDir string, force bool) error {
 			return err
 		}
 	}
+	switch m.Kind {
+	case "c-shared":
+		// c-shared 回桥是独立 crate：gate 的 unsafe/cgo 检查只看 portFiles，
+		// 因此把纯 Go 的 port.go 列为端口范围，cabi 由 ABI 检查单独验收。
+		if len(m.PortFiles) == 0 {
+			m.PortFiles = []string{PortFile}
+		}
+		if err := WriteBridge(m, outDir); err != nil {
+			return err
+		}
+	case "wasm":
+		// WASM 回桥同样在独立子包里；port.go 保持纯 Go，wasm/ 由 wasm 检查验收。
+		if len(m.PortFiles) == 0 {
+			m.PortFiles = []string{PortFile}
+		}
+		if err := WriteWasmBridge(m, outDir); err != nil {
+			return err
+		}
+	}
 	return WriteManifest(outDir, m)
 }
 
 // WriteManifest 把 manifest 写在 port.go 旁边。
 func WriteManifest(dir string, m model.Manifest) error {
 	m.Schema = "golang-anything/manifest@1"
+	m.Target = "go"
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -68,7 +88,7 @@ const PortFile = "port.go"
 func portSource(m model.Manifest) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// 由 golang-anything 生成。保留签名，实现函数体。\n")
-	fmt.Fprintf(&b, "package %s\n\n", m.Package)
+	fmt.Fprintf(&b, "package %s\n\n", m.LibName())
 	fmt.Fprintf(&b, "import \"errors\"\n\n")
 	fmt.Fprintf(&b, "var _ = errors.New\n")
 	for _, fn := range m.Functions {

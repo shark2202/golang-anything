@@ -15,8 +15,10 @@ const sourceRoot = benchMode ? argv[1] : argv[0];
 const unit = benchMode ? argv[2] : argv[1];
 const casesIn = benchMode ? argv[3] : argv[2];
 const out = benchMode ? null : argv[3];
+const modulePath = benchMode ? '' : (argv[4] || '');
+const defaultsPath = benchMode ? '' : (argv[5] || '');
 const minMs = benchMode ? Number(argv[4]) : 0;
-const file = path.resolve(sourceRoot, unit);
+const file = modulePath ? path.resolve(modulePath) : path.resolve(sourceRoot, unit);
 
 function dec(v) {
   if (Array.isArray(v)) return v.map(dec);
@@ -82,6 +84,29 @@ function get(name) {
   return undefined;
 }
 
+const defaults = (() => {
+  if (!defaultsPath) return {};
+  try {
+    return JSON.parse(fs.readFileSync(defaultsPath, 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+
+// Go has no default arguments: fill in omitted trailing parameters with the
+// source default so cases.jsonl records the call that actually ran.
+function withDefaults(fn, args) {
+  const spec = defaults[fn];
+  if (!spec) return args;
+  const out = args.slice();
+  for (const key of Object.keys(spec)) {
+    const i = Number(key);
+    if (i < out.length) continue;
+    out[i] = new Function('return (' + spec[key] + ')')();
+  }
+  return out;
+}
+
 if (benchMode) {
   const groups = new Map();
   const order = [];
@@ -124,13 +149,14 @@ for (const line of lines) {
   const text = line.trim();
   if (!text) continue;
   const call = JSON.parse(text);
-  const caseObj = { fn: call.fn, args: call.args || [] };
+  const args = withDefaults(call.fn, call.args || []);
+  const caseObj = { fn: call.fn, args: args };
   const fn = get(call.fn);
   if (!fn) {
     caseObj.err = 'ReferenceError: ' + call.fn + ' is not defined';
   } else {
     try {
-      const result = fn(...dec(call.args || []));
+      const result = fn(...dec(args));
       caseObj.ok = enc(result);
     } catch (e) {
       const name = e && e.constructor && e.constructor.name ? e.constructor.name : 'Error';

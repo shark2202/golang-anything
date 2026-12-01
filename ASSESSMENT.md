@@ -108,7 +108,8 @@
 - `README.md:160` 说 `--inputs` 待实现，实际已实现（本次实测可用）。
 - `README.md:97` 说“叶子函数通常比原语言慢”，实测 Go 在 Python/TS fixture 上快
   1.5x–4.4x；这句话至少应注明适用条件。
-- 没有 CI，没有 LICENSE。
+- 没有 CI，没有 LICENSE（实测基线；当前工作树已补上 `.github/workflows/test.yml`
+  的 Linux/macOS/Windows 矩阵和 LICENSE）。
 - 写作期间工作树已修正前两项并补充 app/whole-app 文档；此条保留为基线证据，说明这类
   文档漂移在没有 CI 的仓库里很容易发生。
 

@@ -49,8 +49,8 @@ func TestOfficialVercelMS(t *testing.T) {
 }
 
 func TestOfficialColorsys(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("no python3")
+	if _, ok := proc.FindPython(); !ok {
+		t.Skip("no python3 or python")
 	}
 	repo := filepath.Join(t.TempDir(), "repo")
 	copyTree(t, "../../testdata/real/python-colorsys", repo)

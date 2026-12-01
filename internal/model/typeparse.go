@@ -178,9 +178,30 @@ func ParseJavaType(expr string) Type {
 	return Type{Kind: Any, Opaque: s}
 }
 
+// compactTSArrayBrackets 把 token 拼接产生的 `number [ ]` 归一化为 `number[]`。
+func compactTSArrayBrackets(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '[' {
+			j := i + 1
+			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+				j++
+			}
+			if j < len(s) && s[j] == ']' {
+				b.WriteString("[]")
+				i = j + 1
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
 // ParseTSType 把 TypeScript 类型映射到方言。别名由调用方先展开。
 func ParseTSType(expr string) Type {
-	s := strings.TrimSpace(expr)
+	s := compactTSArrayBrackets(strings.TrimSpace(expr))
 	s = strings.TrimSpace(strings.TrimPrefix(s, "readonly "))
 	if s == "" {
 		return Type{Kind: Any}

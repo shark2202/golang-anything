@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"golang-anything/internal/model"
+	riskpkg "golang-anything/internal/risks"
+	"golang-anything/internal/tsparse"
 )
 
 type tokKind int
@@ -26,15 +28,86 @@ type token struct {
 }
 
 // Parse 读取一个 Java 源文件。relPath 相对仓库根目录。
+//
+// 公共类与方法、参数/返回类型来自 tree-sitter AST。旧 token 扫描器只作为
+// 解析失败时的隔离回退（parseLegacy），风险扫描保持原样。
 func Parse(relPath string, src []byte) model.Unit {
-	toks := tokenize(string(src))
-	unit := model.Unit{
+	unit := javaUnit(relPath, src)
+	file, err := tsparse.Parse(tsparse.Java, src)
+	if err != nil {
+		return parseLegacy(relPath, src)
+	}
+	defer file.Close()
+	if file.HasError() {
+		return parseLegacy(relPath, src)
+	}
+	parsed := file.Java()
+	if !parsed.Public || parsed.Class == "" {
+		unit.Risks = risks(strings.Split(string(src), "\n"))
+		return unit
+	}
+	if parsed.Package != "" {
+		unit.Module = parsed.Package + "." + parsed.Class
+	} else {
+		unit.Module = parsed.Class
+	}
+	for _, decl := range parsed.Funcs {
+		if !decl.Public {
+			continue
+		}
+		fn := model.Func{
+			Name:     decl.Name,
+			GoName:   model.GoName(decl.Name),
+			Fallible: true,
+			Static:   decl.Static,
+			Receiver: parsed.Class,
+			Line:     decl.Line,
+		}
+		variadic := false
+		for _, p := range decl.Params {
+			if p.Name == "" {
+				continue
+			}
+			variadic = variadic || p.Variadic
+			t := model.Type{Kind: model.Any}
+			if p.HasType {
+				t = model.ParseJavaType(p.Type)
+			}
+			fn.Params = append(fn.Params, model.Param{Name: p.Name, Type: t, Variadic: p.Variadic})
+		}
+		if decl.HasReturn {
+			if ret := model.ParseJavaType(decl.Return); ret.Kind != model.Void {
+				fn.Results = []model.Type{ret}
+			}
+		}
+		if !decl.Static {
+			fn.Kept = "非静态方法"
+		}
+		if variadic {
+			fn.Kept = "可变参数"
+		}
+		unit.Funcs = append(unit.Funcs, fn)
+	}
+	overloads(&unit)
+	unit.Risks = risks(strings.Split(string(src), "\n"))
+	return unit
+}
+
+func javaUnit(relPath string, src []byte) model.Unit {
+	return model.Unit{
 		Lang:    model.Java,
 		Path:    relPath,
 		Package: model.PackageName(relPath),
 		Lines:   strings.Count(string(src), "\n") + 1,
 		Text:    string(src),
 	}
+}
+
+// parseLegacy is the pre-tree-sitter token scanner. It runs only when the
+// grammar reports an error.
+func parseLegacy(relPath string, src []byte) model.Unit {
+	toks := tokenize(string(src))
+	unit := javaUnit(relPath, src)
 	pkg := packageName(toks)
 	class, public, bodyOpen := findPublicClass(toks)
 	if class == "" {
@@ -541,43 +614,335 @@ type riskPattern struct {
 }
 
 var riskPatterns = []riskPattern{
-	{"并发", "medium", regexp.MustCompile(`\b(synchronized|Thread|Executor|CompletableFuture|ConcurrentHashMap)\b`)},
-	{"反射与原型", "medium", regexp.MustCompile(`\b(getClass|Class\.forName|java\.lang\.reflect|getMethod|getDeclaredField)\s*\(`)},
-	{"动态类型", "medium", regexp.MustCompile(`\binstanceof\b|\(\s*Object\s*\)`)},
+	{"并发", "medium", regexp.MustCompile(`\b(synchronized|volatile|Thread|Executor|CompletableFuture|ConcurrentHashMap|java\.util\.concurrent)\b`)},
+	{"反射与原型", "medium", regexp.MustCompile(`\b(getClass|Class\.forName|java\.lang\.reflect|getMethod|getDeclaredMethod|getDeclaredField|newInstance|invoke)\s*\(`)},
+	{"动态类型", "medium", regexp.MustCompile(`\binstanceof\b|\(\s*[A-Z]\w*\s*\)\s*\w`)},
+	{"空引用", "medium", regexp.MustCompile(`\bnull\b`)},
+	{"回调", "medium", regexp.MustCompile(`->|::`)},
 	{"哈希迭代顺序", "high", regexp.MustCompile(`\b(HashMap|HashSet)\b`)},
-	{"整数宽度与溢出", "medium", regexp.MustCompile(`<<|>>>?|\*\*`)},
+	{"整数宽度与溢出", "medium", regexp.MustCompile(`<<|>>>?|[^/*.]\*[^/]|\bhashCode\s*\(`)},
 	{"除法与取模", "medium", regexp.MustCompile(`[^/]/[^/]|%`)},
-	{"Go regexp 缺少的正则特性", "high", regexp.MustCompile(`Pattern\.compile|\.matches\s*\(|\.replaceAll\s*\(|\.split\s*\(`)},
-	{"异常", "low", regexp.MustCompile(`^\s*(throw|try)\b`)},
+	{"异常", "low", regexp.MustCompile(`\b(throw|try|catch)\b`)},
 	{"JSON 往返", "low", regexp.MustCompile(`\b(ObjectMapper|JSONObject|Gson|Json)\b`)},
 	{"时钟与随机数", "low", regexp.MustCompile(`\b(System\.currentTimeMillis|Math\.random|Instant\.now|LocalDate|LocalDateTime)\b`)},
-	{"大小写不敏感比较", "medium", regexp.MustCompile(`equalsIgnoreCase|toLowerCase|toUpperCase`)},
-	{"Intl 与区域感知字符串", "high", regexp.MustCompile(`String\.format|DecimalFormat|NumberFormat|Locale\.`)},
 	{"类继承", "medium", regexp.MustCompile(`\b(extends|implements)\b`)},
-	{"泛型", "medium", regexp.MustCompile(`<[A-Z]\w*(\s+extends\s+[^>]+)?>`)},
-	{"字符串偏移与切片", "high", regexp.MustCompile(`\.(substring|charAt|indexOf|lastIndexOf)\s*\(`)},
+	{"字符串偏移与切片", "high", regexp.MustCompile(`\.(substring|charAt|indexOf|lastIndexOf|codePointAt|length)\s*\(`)},
+}
+
+var (
+	javaRegexImport = regexp.MustCompile(`^\s*import\s+(?:static\s+)?java\.util\.regex\b`)
+	// rust-anything 的 method_invocation 也包含没有接收者的调用（同类方法或
+	// static import），所以这里不要求方法名前有 `.`；声明由下面的检查排除。
+	javaRegexCall = regexp.MustCompile(`\b(matches|replaceAll|replaceFirst|split|compile)\s*\(`)
+)
+
+func isJavaIdentByte(c byte) bool {
+	return c == '_' || c == '$' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// javaRegexDeclaration tells a method declaration (`Pattern compile(...)`)
+// from a call. The previous token is a return type (or a modifier before one),
+// while a call follows an operator, `.`, `return` and similar expression
+// keywords. `>` after `->` is a lambda, not a generic return type.
+func javaRegexDeclaration(code string, at int) bool {
+	j := at - 1
+	for j >= 0 && isASCIISpace(code[j]) {
+		j--
+	}
+	if j < 0 {
+		return false
+	}
+	c := code[j]
+	if c == '>' {
+		return !(j > 0 && code[j-1] == '-')
+	}
+	if c == ']' {
+		return true
+	}
+	if !isJavaIdentByte(c) {
+		return false
+	}
+	k := j
+	for k >= 0 && isJavaIdentByte(code[k]) {
+		k--
+	}
+	switch code[k+1 : j+1] {
+	case "return", "throw", "case", "else", "new", "assert", "yield", "instanceof",
+		"do", "try", "catch", "switch", "if", "while", "for", "super", "this":
+		return false
+	}
+	return true
+}
+
+// javaPatternLiteral reads a Java string literal and unescapes `\\` (Java's way
+// of writing one backslash in a regex); other escapes are left for the feature
+// check to see.
+func javaPatternLiteral(s string) (string, bool) {
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			b.WriteByte(s[i+1])
+			i++
+			continue
+		}
+		if c == '"' {
+			return b.String(), true
+		}
+		b.WriteByte(c)
+	}
+	return "", false
+}
+
+func javaRegexRisks(masked, raw string) []struct {
+	title string
+	line  int
+} {
+	var out []struct {
+		title string
+		line  int
+	}
+	for _, loc := range javaRegexCall.FindAllStringIndex(masked, -1) {
+		if javaRegexDeclaration(masked, loc[0]) || loc[1] > len(raw) {
+			continue
+		}
+		rest := raw[loc[1]:]
+		i := 0
+		for i < len(rest) && isASCIISpace(rest[i]) {
+			i++
+		}
+		title := "动态正则"
+		if i < len(rest) && rest[i] == '"' {
+			pattern, ok := javaPatternLiteral(rest[i:])
+			if !ok {
+				title = "动态正则"
+			} else if riskpkg.NeedsFancy(pattern, "") {
+				title = "Go regexp 缺少的正则特性"
+			} else {
+				title = ""
+			}
+		}
+		if title != "" {
+			out = append(out, struct {
+				title string
+				line  int
+			}{title, 1 + strings.Count(masked[:loc[0]], "\n")})
+		}
+	}
+	return out
+}
+
+func isASCIISpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+// javaLexLines blanks comments and literal contents (strings, chars, text
+// blocks) while keeping line count and byte offsets; rust-anything's AST never
+// treats their text as code. Raw lines keep literal contents with comments
+// blanked, so a Pattern argument can still be read.
+func javaLexLines(lines []string) (masked, raw []string) {
+	masked = make([]string, len(lines))
+	raw = make([]string, len(lines))
+	const (
+		javaNormal = iota
+		javaString
+		javaChar
+		javaTextBlock
+		javaLineComment
+		javaBlockComment
+	)
+	state := javaNormal
+	for i, line := range lines {
+		var m, r strings.Builder
+		m.Grow(len(line))
+		r.Grow(len(line))
+		for j := 0; j < len(line); {
+			c := line[j]
+			switch state {
+			case javaLineComment:
+				m.WriteByte(' ')
+				r.WriteByte(' ')
+				j++
+			case javaBlockComment:
+				m.WriteByte(' ')
+				r.WriteByte(' ')
+				if c == '*' && j+1 < len(line) && line[j+1] == '/' {
+					m.WriteByte(' ')
+					r.WriteByte(' ')
+					j += 2
+					state = javaNormal
+					continue
+				}
+				j++
+			case javaTextBlock:
+				if c == '"' && j+2 < len(line) && line[j+1] == '"' && line[j+2] == '"' {
+					m.WriteString("   ")
+					r.WriteString(line[j : j+3])
+					j += 3
+					state = javaNormal
+					continue
+				}
+				m.WriteByte(' ')
+				r.WriteByte(c)
+				j++
+			case javaString, javaChar:
+				quote := byte('"')
+				if state == javaChar {
+					quote = '\''
+				}
+				if c == '\\' && j+1 < len(line) {
+					m.WriteString("  ")
+					r.WriteString(line[j : j+2])
+					j += 2
+					continue
+				}
+				m.WriteByte(' ')
+				r.WriteByte(c)
+				j++
+				if c == quote {
+					state = javaNormal
+				}
+			default:
+				switch {
+				case c == '/':
+					if j+1 < len(line) && line[j+1] == '/' {
+						m.WriteString("  ")
+						r.WriteString("  ")
+						j += 2
+						state = javaLineComment
+						continue
+					}
+					if j+1 < len(line) && line[j+1] == '*' {
+						m.WriteString("  ")
+						r.WriteString("  ")
+						j += 2
+						state = javaBlockComment
+						continue
+					}
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+				case c == '"':
+					if j+2 < len(line) && line[j+1] == '"' && line[j+2] == '"' {
+						m.WriteString("   ")
+						r.WriteString(line[j : j+3])
+						j += 3
+						state = javaTextBlock
+						continue
+					}
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					state = javaString
+				case c == '\'':
+					m.WriteByte(' ')
+					r.WriteByte(c)
+					j++
+					state = javaChar
+				default:
+					m.WriteByte(c)
+					r.WriteByte(c)
+					j++
+				}
+			}
+		}
+		masked[i] = m.String()
+		raw[i] = r.String()
+		if state == javaLineComment {
+			state = javaNormal
+		}
+	}
+	return masked, raw
 }
 
 func risks(lines []string) []model.Risk {
+	masked, raw := javaLexLines(lines)
 	byTitle := map[string]*model.Risk{}
 	var order []string
-	for i, line := range lines {
-		code := stripComment(line)
-		for _, p := range riskPatterns {
-			if !p.re.MatchString(code) {
-				continue
-			}
-			if r, ok := byTitle[p.title]; ok {
-				r.Count++
-				continue
-			}
-			byTitle[p.title] = &model.Risk{Title: p.title, Severity: p.severity, Line: i + 1, Count: 1}
-			order = append(order, p.title)
+	add := func(title, severity string, line, count int) {
+		if count <= 0 {
+			return
 		}
+		if r, ok := byTitle[title]; ok {
+			r.Count += count
+			for i := 0; i < count; i++ {
+				r.Lines = append(r.Lines, line)
+			}
+			return
+		}
+		r := &model.Risk{Title: title, Severity: severity, Line: line, Count: count}
+		for i := 0; i < count; i++ {
+			r.Lines = append(r.Lines, line)
+		}
+		byTitle[title] = r
+		order = append(order, title)
+	}
+	for i, code := range masked {
+		if javaRegexImport.MatchString(code) {
+			add("Go regexp 缺少的正则特性", "high", i+1, 1)
+		}
+		for _, p := range riskPatterns {
+			add(p.title, p.severity, i+1, len(p.re.FindAllStringIndex(code, -1)))
+		}
+	}
+	// regex calls may put the pattern on a later line, and one line may call
+	// several of them; rust-anything counts AST call nodes.
+	for _, hit := range javaRegexRisks(strings.Join(masked, "\n"), strings.Join(raw, "\n")) {
+		add(hit.title, "high", hit.line, 1)
 	}
 	out := make([]model.Risk, 0, len(order))
 	for _, title := range order {
 		out = append(out, *byTitle[title])
+	}
+	return out
+}
+
+// stripBlockComments 清空 /* ... */ 注释（可能跨行），避免 JSDoc 里的
+// 符号（/** 的 **）被风险正则当成代码。
+func stripBlockComments(lines []string) []string {
+	out := make([]string, len(lines))
+	inBlock := false
+	for i, line := range lines {
+		var b strings.Builder
+		var quote byte
+		esc := false
+		for j := 0; j < len(line); {
+			if inBlock {
+				if k := strings.Index(line[j:], "*/"); k >= 0 {
+					j += k + 2
+					inBlock = false
+					continue
+				}
+				break
+			}
+			c := line[j]
+			if quote != 0 {
+				b.WriteByte(c)
+				if esc {
+					esc = false
+				} else if c == '\\' {
+					esc = true
+				} else if c == quote {
+					quote = 0
+				}
+				j++
+				continue
+			}
+			if c == '"' || c == '\'' {
+				quote = c
+				b.WriteByte(c)
+				j++
+				continue
+			}
+			if c == '/' && j+1 < len(line) && line[j+1] == '*' {
+				inBlock = true
+				j += 2
+				continue
+			}
+			b.WriteByte(c)
+			j++
+		}
+		out[i] = b.String()
 	}
 	return out
 }

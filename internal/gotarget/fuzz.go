@@ -12,6 +12,16 @@ import (
 	"time"
 
 	"golang-anything/internal/cases"
+	"golang-anything/internal/pin"
+)
+
+// KeepMode 控制哪些新用例追加到 cases.jsonl。
+type KeepMode string
+
+const (
+	KeepNone       KeepMode = ""
+	KeepMismatches KeepMode = "mismatches"
+	KeepAll        KeepMode = "all"
 )
 
 // FuzzOptions 调整一轮或多轮新输入。
@@ -19,7 +29,7 @@ type FuzzOptions struct {
 	Cases  int
 	Seed   int64
 	Time   time.Duration
-	Keep   bool
+	Keep   KeepMode
 	Record RecordOptions
 }
 
@@ -31,26 +41,68 @@ type FuzzRound struct {
 	Failed int   `json:"failed"`
 }
 
-// FuzzResult 是 fuzz 的汇总。
+// FuzzResult 是 fuzz 的汇总。字段与 rust-anything 的 FuzzOutcome 对齐：
+// seed、rounds（轮数）、cases/passed/failed 是各轮合计，missing 是端口没有
+// 的导出，mismatches 是前 20 条新差异，recording 是写回的 cases.jsonl。
+//
+// schema 和 round_details 是 Go 目标的扩展：前者标明目标，后者保留每轮
+// 的 seed/计数（rust-anything 的 rounds 只是整数）。
 type FuzzResult struct {
-	Schema string      `json:"schema"`
-	Rounds []FuzzRound `json:"rounds"`
-	Kept   int         `json:"kept"`
+	Schema     string     `json:"schema"`
+	Seed       int64      `json:"seed"`
+	Rounds     int        `json:"rounds"`
+	Cases      int        `json:"cases"`
+	Passed     int        `json:"passed"`
+	Failed     int        `json:"failed"`
+	Missing    []string   `json:"missing"`
+	Mismatches []Mismatch `json:"mismatches"`
+	Kept       int        `json:"kept"`
+	Recording  string     `json:"recording"`
+
+	RoundDetails []FuzzRound `json:"round_details,omitempty"`
 }
 
 var fuzzCaseRe = regexp.MustCompile(`用例 (\d+)`)
 
 // Fuzz 生成新种子输入，跑原始程序得到期望，再用 Go 端口回放比较。
-// --keep 把失败的用例（带原始结果）追加到 cases.jsonl。
+// --keep 把失败的用例（带原始结果）追加到 cases.jsonl；--keep=all 追加全部。
 func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 	var res FuzzResult
 	res.Schema = "golang-anything/fuzz@1"
 	if opts.Cases <= 0 {
 		opts.Cases = 200
 	}
+	switch opts.Keep {
+	case KeepNone, KeepMismatches, KeepAll:
+	default:
+		return res, fmt.Errorf("--keep 只接受 mismatches 或 all（%q）", opts.Keep)
+	}
+	// 驱动以 portDir/.golang-anything 为工作目录运行，相对路径会被再解析
+	// 一次；先把端口目录变成绝对路径。
+	portDir, err := filepath.Abs(portDir)
+	if err != nil {
+		return res, err
+	}
 	m, err := ReadManifest(portDir)
 	if err != nil {
 		return res, err
+	}
+	if err := validateRecordLanguageOptions(m, opts.Record); err != nil {
+		return res, err
+	}
+	// fuzz 重新运行原程序来得到期望；沿用录制时保存的固定时钟，否则
+	// 时间相关的结果会和 cases.jsonl 不同。
+	if rf, err := readRecordedFrom(portDir); err == nil && rf.Pin != nil {
+		if !pinLangSupported(m.Lang) {
+			return res, fmt.Errorf("recorded-from.json 保存了 --pin-clock，但 %s 单元不是 Python 或 Node/JS/TS；请先 record --no-pin-clock", m.Lang)
+		}
+		opts.Record.pin = pin.Clone(rf.Pin)
+		dir, cleanup, err := pin.Prepare(opts.Record.pin)
+		if err != nil {
+			return res, err
+		}
+		defer cleanup()
+		opts.Record.pinDir = dir
 	}
 	work := filepath.Join(portDir, WorkDir)
 	if err := os.MkdirAll(work, 0o755); err != nil {
@@ -60,6 +112,12 @@ func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 	if base == 0 {
 		base = time.Now().UnixNano()
 	}
+	res.Seed = base
+	if abs, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl")); err == nil {
+		res.Recording = abs
+	}
+	res.Missing = []string{}
+	res.Mismatches = []Mismatch{}
 	deadline := time.Now().Add(opts.Time)
 	round := int64(0)
 	for {
@@ -81,13 +139,39 @@ func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 		if err := runDriver(m, work, in, out, opts.Record); err != nil {
 			return res, err
 		}
-		dres, derr := diffWithCases(portDir, out, 0, false)
+		dres, derr := diffWithCases(portDir, out, 0, false, false)
 		if derr != nil && !strings.Contains(dres.Output, "条用例匹配") {
 			return res, fmt.Errorf("回放新输入失败：%w\n%s", derr, tail(dres.Output, 20))
 		}
 		roundRes := FuzzRound{Seed: seed, Cases: dres.Cases, Passed: dres.Passed, Failed: dres.Failed}
-		res.Rounds = append(res.Rounds, roundRes)
-		if opts.Keep && dres.Failed > 0 {
+		res.Rounds++
+		res.Cases += dres.Cases
+		res.Passed += dres.Passed
+		res.Failed += dres.Failed
+		res.RoundDetails = append(res.RoundDetails, roundRes)
+		known := map[string]bool{}
+		for _, name := range res.Missing {
+			known[name] = true
+		}
+		for _, name := range dres.Missing {
+			if !known[name] {
+				known[name] = true
+				res.Missing = append(res.Missing, name)
+			}
+		}
+		for _, mismatch := range dres.Mismatches {
+			if len(res.Mismatches) >= 20 {
+				break
+			}
+			res.Mismatches = append(res.Mismatches, mismatch)
+		}
+		if opts.Keep == KeepAll {
+			n, err := keepAll(portDir, out)
+			if err != nil {
+				return res, err
+			}
+			res.Kept += n
+		} else if opts.Keep == KeepMismatches && dres.Failed > 0 {
 			n, err := keepFailing(portDir, out, dres.Output)
 			if err != nil {
 				return res, err
@@ -132,17 +216,48 @@ func keepFailing(portDir, fuzzCases, output string) (int, error) {
 	if len(appendLines) == 0 {
 		return 0, nil
 	}
+	return appendCaseLines(portDir, appendLines)
+}
+
+// keepAll 追加这一轮的全部新用例，去重后写入。
+func keepAll(portDir, fuzzCases string) (int, error) {
+	lines, err := readLines(fuzzCases)
+	if err != nil {
+		return 0, err
+	}
+	seen := map[string]bool{}
+	existing, err := readLines(filepath.Join(portDir, "cases.jsonl"))
+	if err == nil {
+		for _, line := range existing {
+			seen[line] = true
+		}
+	}
+	var appendLines []string
+	for _, line := range lines {
+		if line == "" || seen[line] {
+			continue
+		}
+		seen[line] = true
+		appendLines = append(appendLines, line)
+	}
+	if len(appendLines) == 0 {
+		return 0, nil
+	}
+	return appendCaseLines(portDir, appendLines)
+}
+
+func appendCaseLines(portDir string, lines []string) (int, error) {
 	f, err := os.OpenFile(filepath.Join(portDir, "cases.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	for _, line := range appendLines {
+	for _, line := range lines {
 		if _, err := fmt.Fprintln(f, line); err != nil {
 			return 0, err
 		}
 	}
-	return len(appendLines), nil
+	return len(lines), nil
 }
 
 func readLines(path string) ([]string, error) {

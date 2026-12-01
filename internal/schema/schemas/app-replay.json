@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://golang-anything.local/schemas/app-replay.json",
+  "title": "golang-anything app replay --json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "command", "cases", "passed", "failed", "rows", "report"],
+  "properties": {
+    "schema": { "const": "golang-anything/app-replay@1" },
+    "repo": { "type": "string" },
+    "command": {
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    },
+    "cases": { "type": "integer", "minimum": 0 },
+    "passed": { "type": "integer", "minimum": 0 },
+    "failed": { "type": "integer", "minimum": 0 },
+    "rows": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "passed", "exit_want", "exit_got"],
+        "properties": {
+          "name": { "type": "string" },
+          "passed": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "exit_want": { "type": "integer" },
+          "exit_got": { "type": "integer" },
+          "diff": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "report": { "type": "string" }
+  }
+}
