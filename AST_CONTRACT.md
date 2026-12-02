@@ -15,62 +15,65 @@
 
 | 指标 | 数值 |
 | --- | ---: |
-| Rust 模块（可见） | 87 |
-| Rust 公共函数（可见） | 477 |
-| Rust 公共类型/项（可见） | 298 |
-| 名字匹配（name） | 64 |
-| 语义匹配（semantic） | 141 |
-| 设计适配（adapted） | 59 |
-| 目标不适用（not_applicable） | 162 |
+| Rust 模块（可见） | 98 |
+| Rust 公共函数（可见） | 620 |
+| Rust 公共类型/项（可见） | 372 |
+| 名字匹配（name） | 96 |
+| 语义匹配（semantic） | 155 |
+| 设计适配（adapted） | 109 |
+| 目标不适用（not_applicable） | 209 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
 | 其中：未实现模块 | 0 个模块 / 0 个公共函数 |
 | 测试项（忽略） | 2 |
-| Rust 字符串中的代码片段（忽略） | 133 |
-| Go 字符串中的代码片段（忽略） | 3 |
+| Rust 字符串中的代码片段（忽略） | 151 |
+| Go 字符串中的代码片段（忽略） | 11 |
 | stale 语义别名（必须为 0） | 0 |
-| Go 导出函数/方法（按包，含重名） | 255 |
-| Go 函数/方法（含未导出） | 1169 |
+| Go 导出函数/方法（按包，含重名） | 312 |
+| Go 函数/方法（含未导出） | 1396 |
 
 ## 模块映射
 
 | Rust 模块 | 状态 | 公共函数 | 公共项 | Go 包 | name | semantic | adapted | N/A | internal | gap | 说明 |
 | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `analyze` | mapped | 6 | 9 | `internal/analyze`, `internal/wholeapp` | 2 | 2 | 1 | 0 | 1 | 0 | 单元/风险/起点/整应用 |
+| `analyze` | mapped | 7 | 9 | `internal/analyze`, `internal/wholeapp` | 2 | 2 | 2 | 0 | 1 | 0 | 单元/风险/起点/整应用 |
 | `android` | not_applicable | 7 | 7 | — | 0 | 0 | 0 | 7 | 0 | 0 | Android 目标专属 |
-| `android_device` | not_applicable | 2 | 0 | — | 0 | 0 | 0 | 2 | 0 | 0 | Android 设备专属 |
-| `app` | mapped | 9 | 16 | `internal/app` | 2 | 5 | 0 | 0 | 2 | 0 | 整应用录制/回放/漂移/文档示例/固定时钟（Python/Node） |
+| `android_device` | not_applicable | 3 | 0 | — | 0 | 0 | 0 | 3 | 0 | 0 | Android 设备专属 |
+| `app` | mapped | 10 | 16 | `internal/app` | 2 | 5 | 1 | 0 | 2 | 0 | 整应用录制/回放/漂移/文档示例/固定时钟（Python/Node） |
 | `app_shadow` | mapped | 1 | 6 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 整应用 shadow |
-| `bridge` | mapped | 20 | 10 | `internal/gotarget`, `internal/model` | 0 | 9 | 3 | 1 | 7 | 0 | 桥接/签名/保留 |
+| `audit` | mapped | 9 | 5 | `internal/audit` | 9 | 0 | 0 | 0 | 0 | 0 | 审计账本 go/audit.jsonl（字段与 rust audit::Entry 相同） |
+| `batch_check` | not_applicable | 11 | 2 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 的 batch 类在 Go 包内生成并由 go test 编译，没有 Rust batch_check 的生成代码检查/清理 |
+| `bridge` | mapped | 32 | 13 | `internal/gotarget`, `internal/model` | 5 | 11 | 8 | 1 | 7 | 0 | 桥接/签名/保留 |
 | `cache` | adapted | 6 | 2 | — | 0 | 0 | 6 | 0 | 0 | 0 | Go 使用自身构建缓存 |
-| `card` | mapped | 5 | 3 | `internal/gotarget` | 0 | 5 | 0 | 0 | 0 | 0 | 报告卡片 |
-| `codegen` | mapped | 12 | 6 | `internal/gotarget` | 0 | 2 | 10 | 0 | 0 | 0 | port.go 桩/驱动 |
+| `card` | mapped | 5 | 4 | `internal/gotarget` | 0 | 5 | 0 | 0 | 0 | 0 | 报告卡片 |
+| `codegen` | mapped | 15 | 7 | `internal/gotarget` | 0 | 2 | 13 | 0 | 0 | 0 | port.go 桩/驱动 |
 | `codegen_batch` | not_applicable | 6 | 1 | — | 0 | 0 | 0 | 6 | 0 | 0 | Go 目标不生成 batch 绑定类 |
 | `codegen_batch_native` | not_applicable | 7 | 0 | — | 0 | 0 | 0 | 7 | 0 | 0 | Go 目标不生成 batch 绑定类 |
 | `codegen_c` | not_applicable | 16 | 2 | — | 0 | 0 | 0 | 16 | 0 | 0 | Go 目标不生成 C 绑定 |
 | `codegen_csharp` | not_applicable | 9 | 0 | — | 0 | 0 | 0 | 9 | 0 | 0 | Go 目标不生成 C# 绑定 |
 | `codegen_ffi` | not_applicable | 3 | 0 | — | 0 | 0 | 0 | 3 | 0 | 0 | Go 目标不生成 FFI 绑定 |
-| `codegen_go` | not_applicable | 10 | 0 | — | 0 | 0 | 0 | 10 | 0 | 0 | Go 目标自身就是 Go，不需要再生成 Go 绑定 |
+| `codegen_go` | not_applicable | 11 | 0 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 目标自身就是 Go，不需要再生成 Go 绑定 |
 | `codegen_java` | not_applicable | 6 | 4 | — | 0 | 0 | 0 | 6 | 0 | 0 | Go 目标不生成 Java 绑定 |
 | `codegen_kotlin` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 目标不生成 Kotlin 绑定 |
 | `codegen_php` | not_applicable | 6 | 0 | — | 0 | 0 | 0 | 6 | 0 | 0 | Go 目标不生成 PHP 绑定 |
 | `codegen_powershell` | not_applicable | 4 | 0 | — | 0 | 0 | 0 | 4 | 0 | 0 | Go 目标不生成 PowerShell 绑定 |
 | `codegen_py` | not_applicable | 4 | 2 | — | 0 | 0 | 0 | 4 | 0 | 0 | Go 目标不生成 Python 绑定 |
 | `codegen_ruby` | not_applicable | 7 | 1 | — | 0 | 0 | 0 | 7 | 0 | 0 | Go 目标不生成 Ruby 绑定 |
+| `codegen_swift` | not_applicable | 8 | 1 | — | 0 | 0 | 0 | 8 | 0 | 0 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `codegen_tswire` | not_applicable | 4 | 0 | — | 0 | 0 | 0 | 4 | 0 | 0 | Go 目标不生成 TS wire 绑定 |
 | `crates` | mapped | 2 | 0 | `internal/crates` | 2 | 0 | 0 | 0 | 0 | 0 | 库 → Go module 对照表 |
 | `doctor` | mapped | 9 | 6 | `internal/cli` | 0 | 1 | 0 | 0 | 8 | 0 | 工具链检查 |
 | `drift` | mapped | 1 | 4 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 漂移检查 |
-| `effects` | mapped | 10 | 4 | `internal/app` | 5 | 5 | 0 | 0 | 0 | 0 | HTTP/SMTP/DB effects |
-| `enable` | not_applicable | 7 | 1 | — | 0 | 0 | 0 | 7 | 0 | 0 | Go 无原位替换 |
+| `effects` | mapped | 11 | 4 | `internal/app` | 5 | 5 | 1 | 0 | 0 | 0 | HTTP/SMTP/DB effects |
+| `enable` | not_applicable | 10 | 1 | — | 0 | 0 | 0 | 10 | 0 | 0 | Go 无原位替换 |
 | `error_paths` | mapped | 4 | 3 | `internal/gotarget` | 0 | 4 | 0 | 0 | 0 | 0 | 错误路径/panic 检查 |
-| `from_tests` | mapped | 2 | 2 | `internal/pyparse`, `internal/gotarget` | 2 | 0 | 0 | 0 | 0 | 0 | 执行测试命令捕获调用；无命令时静态解析字面量 |
+| `from_tests` | mapped | 2 | 3 | `internal/pyparse`, `internal/gotarget` | 2 | 0 | 0 | 0 | 0 | 0 | 执行测试命令捕获调用；无命令时静态解析字面量 |
 | `front_door` | mapped | 4 | 11 | `internal/app` | 2 | 1 | 1 | 0 | 0 | 0 | CLI/库前门 |
 | `front_door_http` | mapped | 2 | 0 | `internal/app` | 0 | 1 | 0 | 0 | 1 | 0 | HTTP 前门 |
-| `fuzz` | mapped | 1 | 3 | `internal/gotarget`, `internal/cases` | 1 | 0 | 0 | 0 | 0 | 0 | 新种子输入 |
-| `gate` | mapped | 8 | 4 | `internal/gotarget` | 1 | 5 | 0 | 0 | 2 | 0 | 12 项检查 |
-| `go` | mapped | 6 | 5 | `internal/goflow` | 0 | 2 | 1 | 0 | 3 | 0 | 引导式热路径闭环 |
-| `harness` | mapped | 18 | 10 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 4 | 4 | 3 | 3 | 4 | 0 | 用例生成/录制/回放 |
+| `fuzz` | mapped | 8 | 6 | `internal/gotarget`, `internal/cases` | 1 | 4 | 3 | 0 | 0 | 0 | 新种子输入 |
+| `gate` | mapped | 15 | 8 | `internal/gotarget` | 1 | 6 | 6 | 0 | 2 | 0 | 12 项检查 |
+| `go` | mapped | 6 | 7 | `internal/goflow` | 0 | 2 | 1 | 0 | 3 | 0 | 引导式热路径闭环 |
+| `harness` | mapped | 20 | 11 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 4 | 5 | 4 | 3 | 4 | 0 | 用例生成/录制/回放 |
 | `harness_c` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | C 用例 |
 | `harness_csharp` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | C# 用例 |
 | `harness_go` | mapped | 6 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 3 | 0 | 0 | 0 | Go 用例 |
@@ -80,47 +83,55 @@
 | `harness_powershell` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | PowerShell 用例 |
 | `harness_py` | mapped | 5 | 1 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | Python 用例 |
 | `harness_ruby` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | Ruby 用例 |
+| `harness_swift` | not_applicable | 5 | 1 | — | 0 | 0 | 0 | 5 | 0 | 0 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `http` | mapped | 1 | 3 | `internal/app` | 0 | 1 | 0 | 0 | 0 | 0 | HTTP 录制/回放 |
-| `lang` | mapped | 11 | 13 | `internal/lang`, `internal/model` | 3 | 7 | 0 | 0 | 1 | 0 | 语言枚举/类型方言 |
+| `lang` | mapped | 20 | 16 | `internal/lang`, `internal/model` | 3 | 7 | 9 | 0 | 1 | 0 | 语言枚举/类型方言 |
 | `lang/c` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/csharp` | not_applicable | 10 | 0 | — | 0 | 0 | 0 | 10 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
+| `lang/effects` | mapped | 9 | 2 | `internal/lang`, `internal/model` | 0 | 0 | 0 | 9 | 0 | 0 | 语言枚举/类型方言 |
 | `lang/go` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 源语言插件对 Go 目标不适用 |
 | `lang/java` | mapped | 9 | 0 | `internal/javaparse`, `internal/model` | 1 | 8 | 0 | 0 | 0 | 0 | Java 导出/类型 |
 | `lang/kotlin` | not_applicable | 8 | 0 | — | 0 | 0 | 0 | 8 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/php` | not_applicable | 6 | 0 | — | 0 | 0 | 0 | 6 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/powershell` | not_applicable | 8 | 0 | — | 0 | 0 | 0 | 8 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
-| `lang/python` | mapped | 8 | 1 | `internal/pyparse`, `internal/model` | 1 | 7 | 0 | 0 | 0 | 0 | Python 导出/类型 |
+| `lang/python` | mapped | 10 | 2 | `internal/pyparse`, `internal/model` | 1 | 7 | 2 | 0 | 0 | 0 | Python 导出/类型 |
 | `lang/ruby` | mapped | 8 | 0 | `internal/lang`, `internal/model` | 0 | 8 | 0 | 0 | 0 | 0 | Ruby 导出 |
+| `lang/swift` | not_applicable | 8 | 2 | — | 0 | 0 | 0 | 8 | 0 | 0 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `lang/syntax` | adapted | 9 | 0 | `internal/tsparse` | 0 | 0 | 9 | 0 | 0 | 0 | 共享的纯 Go tree-sitter AST 适配层 |
-| `lib` | mapped | 0 | 67 | `internal/cli` | 0 | 0 | 0 | 0 | 0 | 0 | crate 根/入口 |
+| `lib` | mapped | 0 | 75 | `internal/cli` | 0 | 0 | 0 | 0 | 0 | 0 | crate 根/入口 |
 | `library` | mapped | 0 | 1 | `internal/app` | 0 | 0 | 0 | 0 | 0 | 0 | 库前门 |
 | `lift` | mapped | 2 | 4 | `internal/app` | 1 | 0 | 0 | 1 | 0 | 0 | 纯 Go 检查 |
-| `mcp` | mapped | 2 | 0 | `internal/mcp` | 1 | 1 | 0 | 0 | 0 | 0 | MCP stdio |
+| `mcp` | mapped | 4 | 1 | `internal/mcp` | 1 | 1 | 2 | 0 | 0 | 0 | MCP stdio |
 | `mcp_prompts` | mapped | 2 | 0 | `internal/mcp` | 0 | 2 | 0 | 0 | 0 | 0 | MCP prompts |
-| `mime` | mapped | 0 | 0 | `internal/app` | 0 | 0 | 0 | 0 | 0 | 0 | SMTP MIME 解析 |
+| `mime` | mapped | 1 | 0 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | SMTP MIME 解析 |
 | `mismatch` | mapped | 13 | 4 | `internal/cases` | 0 | 8 | 0 | 0 | 5 | 0 | 值比较/聚类/redact |
+| `nested` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
 | `package` | adapted | 4 | 6 | `internal/gotarget` | 0 | 0 | 4 | 0 | 0 | 0 | c-shared 库 + 宿主 wrapper 安装到显式项目并回放 |
 | `package/cli` | adapted | 0 | 0 | `internal/gotarget` | 0 | 0 | 0 | 0 | 0 | 0 | c-shared 库 + 宿主 wrapper 安装到显式项目并回放 |
+| `path_params` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
 | `pin` | mapped | 4 | 8 | `internal/pin`, `internal/gotarget` | 0 | 3 | 1 | 0 | 0 | 0 | Python/Node 单元固定时钟/种子 |
-| `port_map` | mapped | 4 | 5 | `internal/analyze` | 0 | 4 | 0 | 0 | 0 | 0 | 端口映射 |
-| `process` | mapped | 8 | 4 | `internal/proc` | 0 | 4 | 0 | 0 | 4 | 0 | 超时/捕获 |
-| `profile` | mapped | 6 | 8 | `internal/profile` | 3 | 1 | 0 | 1 | 1 | 0 | Python/Node/Java profiler，子进程等待归属（Python/Node） |
-| `recording` | mapped | 11 | 4 | `internal/gotarget`, `internal/model` | 0 | 11 | 0 | 0 | 0 | 0 | 源码/用例指纹 |
+| `port_map` | mapped | 6 | 7 | `internal/analyze` | 0 | 4 | 2 | 0 | 0 | 0 | 端口映射 |
+| `process` | mapped | 10 | 5 | `internal/proc` | 0 | 6 | 0 | 0 | 4 | 0 | 超时/捕获 |
+| `profile` | mapped | 7 | 11 | `internal/profile` | 3 | 1 | 1 | 1 | 1 | 0 | Python/Node/Java profiler，子进程等待归属（Python/Node） |
+| `recording` | mapped | 20 | 8 | `internal/gotarget`, `internal/model` | 0 | 11 | 9 | 0 | 0 | 0 | 源码/用例指纹 |
 | `report` | mapped | 1 | 0 | `internal/gotarget` | 0 | 1 | 0 | 0 | 0 | 0 | Markdown/SVG 报告 |
-| `risks` | mapped | 9 | 3 | `internal/pyparse`, `internal/javaparse`, `internal/risks` | 2 | 0 | 0 | 0 | 7 | 0 | 风险表 |
-| `rules` | mapped | 4 | 2 | `internal/gotarget` | 0 | 2 | 0 | 0 | 2 | 0 | RULES.md |
-| `setup` | mapped | 4 | 7 | `internal/setup` | 0 | 1 | 0 | 0 | 3 | 0 | 项目本地 agent 配置 |
+| `risks` | mapped | 10 | 3 | `internal/pyparse`, `internal/javaparse`, `internal/risks` | 2 | 1 | 0 | 0 | 7 | 0 | 风险表 |
+| `rules` | mapped | 5 | 2 | `internal/gotarget` | 0 | 3 | 0 | 0 | 2 | 0 | RULES.md |
+| `selftest` | mapped | 3 | 5 | `internal/selftest` | 3 | 0 | 0 | 0 | 0 | 0 | 工具自检 |
+| `setup` | mapped | 6 | 8 | `internal/setup` | 0 | 1 | 2 | 0 | 3 | 0 | 项目本地 agent 配置 |
 | `shadow` | mapped | 1 | 1 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 影子代理 |
-| `tolerance` | mapped | 4 | 0 | `internal/cases` | 0 | 4 | 0 | 0 | 0 | 0 | 浮点容差 |
+| `spec` | mapped | 7 | 11 | `internal/spec` | 6 | 1 | 0 | 0 | 0 | 0 | new/spec 工作流 |
+| `state` | mapped | 8 | 4 | `internal/state` | 8 | 0 | 0 | 0 | 0 | 0 | 端口版本/戳记/保存读取 |
+| `tolerance` | mapped | 5 | 1 | `internal/cases` | 0 | 5 | 0 | 0 | 0 | 0 | 浮点容差 |
 | `ts` | mapped | 1 | 7 | `internal/lang` | 1 | 0 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/deps` | mapped | 2 | 2 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/discover` | mapped | 2 | 4 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
-| `ts/exports` | mapped | 4 | 4 | `internal/lang` | 0 | 4 | 0 | 0 | 0 | 0 | TS 读取/导出 |
+| `ts/exports` | mapped | 5 | 4 | `internal/lang` | 0 | 4 | 0 | 1 | 0 | 0 | TS 读取/导出 |
 | `ts/jsdoc` | mapped | 6 | 2 | `internal/lang` | 0 | 6 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/scan` | mapped | 2 | 3 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/shape` | mapped | 2 | 1 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/tsconfig` | mapped | 2 | 1 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
-| `walk` | adapted | 5 | 1 | `internal/walk` | 0 | 0 | 5 | 0 | 0 | 0 | `internal/walk` 读取 .gitignore/.ignore（对应 ignore crate 的 parents(false) 与仓库根检查）；file_url_path 等进程辅助不适用 |
+| `walk` | adapted | 7 | 1 | `internal/walk` | 0 | 0 | 7 | 0 | 0 | 0 | `internal/walk` 读取 .gitignore/.ignore（对应 ignore crate 的 parents(false) 与仓库根检查）；file_url_path 等进程辅助不适用 |
 | `whole_app` | mapped | 2 | 5 | `internal/wholeapp` | 0 | 2 | 0 | 0 | 0 | 0 | 入口/依赖/分批 |
 | `wire` | mapped | 4 | 2 | `internal/app` | 0 | 0 | 0 | 4 | 0 | 0 | 接线桩/二进制 wire |
 
@@ -135,12 +146,14 @@
 | `app::redacted` | `internal/app.Replay` | 回放结果按形状重写 |
 | `app::replay_redacted` | `internal/app.Replay` | redact 回放 |
 | `app::shell_split` | `internal/app.SplitCommand` | 拆分命令行 |
+| `bridge::after_cut_over` | `internal/model.EndStateAfterCutOver` | 端口匹配后还要做什么 |
 | `bridge::bridge` | `internal/gotarget.WritePort` | 生成端口桩与 manifest |
 | `bridge::class_reason` | `internal/model.Bridgeable` | 保留原因 |
 | `bridge::from_ts` | `internal/model.ParseTSType` | TS 类型注解 → 目标类型 |
 | `bridge::js_only_reason` | `internal/model.Bridgeable` | 保留原因 |
 | `bridge::lib_name` | `internal/model.LibName` | 端口库/包名 |
 | `bridge::load` | `internal/gotarget.ReadManifest` | 读取 manifest |
+| `bridge::name` | `internal/model.EndStateName` | end-state 序列化名 |
 | `bridge::resolve_aliases` | `internal/lang.expandAlias` | 展开类型别名 |
 | `bridge::save` | `internal/gotarget.WriteManifest` | 写入 manifest |
 | `bridge::ts_functions` | `internal/lang.Parse` | 按语言解析导出函数 |
@@ -163,6 +176,11 @@
 | `error_paths::recorded_errors` | `internal/gotarget.RecordedErrors` | 有失败用例的函数 |
 | `front_door::load` | `internal/app.loadWiring` | 读取前门 wiring 配置 |
 | `front_door_http::parse` | `internal/app.parseRoute` | 解析 `METHOD /path` 路由 |
+| `fuzz::held_out` | `internal/gotarget.Fuzz` | held-out 用 Fuzz 生成新输入并比较 |
+| `fuzz::recover_interrupted` | `internal/gotarget.RecoverInterrupted` | 读录制前恢复被中断的 fuzz |
+| `fuzz::take` | `internal/gotarget.TakeRecordingLock` | 录制的独占文件锁 |
+| `fuzz::take_recovered` | `internal/gotarget.TakeRecordingLock` | 取锁后由 RecoverInterrupted 恢复 |
+| `gate::gate_with` | `internal/gotarget.GateStreamWithContext` | 带选项与上下文的 gate |
 | `gate::literals_check` | `internal/gotarget.literalsCheck` | 硬编码字面量检查 |
 | `gate::ported_check` | `internal/gotarget.apiCheck` | 端口函数/签名检查 |
 | `gate::rust_checks` | `internal/gotarget.commandCheck` | gofmt/vet/build/test |
@@ -173,6 +191,7 @@
 | `harness::diff_full` | `internal/gotarget.Diff` | 完整回放比较 |
 | `harness::diff_full_with_counts` | `internal/gotarget.Diff` | 完整回放比较（含计数） |
 | `harness::generate_salted` | `internal/cases.GenerateFresh` | 按种子生成新输入 |
+| `harness::record_allowing_dropped` | `internal/gotarget.Record` | record --allow-dropped |
 | `harness::trap_args` | `internal/cases.Generate` | 语义陷阱语料 |
 | `http::free_port` | `internal/app.freePort` | 选择空闲端口 |
 | `lang::detect_optional` | `internal/lang.Detect` | 检测可选语言（Go 用 bool 返回） |
@@ -225,8 +244,10 @@
 | `port_map::ported_units` | `internal/analyze.Ports` | 已移植单元 |
 | `process::limit` | `internal/proc.Run` | 超时限制 |
 | `process::output` | `internal/proc.Run` | 捕获输出 |
+| `process::sandbox_ready` | `internal/sandbox.Tool` | 沙箱工具探测 |
 | `process::status` | `internal/proc.Run` | 运行并取退出码 |
 | `process::status_with_input` | `internal/proc.Run` | 带输入运行 |
+| `process::wrap` | `internal/sandbox.Wrap` | 把命令放进沙箱 |
 | `profile::profile` | `internal/profile.Run` | 运行 profiler |
 | `recording::apply_known` | `internal/gotarget.ApplyKnown` | 按 known-diffs 接受差异 |
 | `recording::cases_tampered` | `internal/gotarget.recordingCheck` | 用例被编辑检查 |
@@ -240,11 +261,15 @@
 | `recording::stale` | `internal/gotarget.Stale` | 录制是否过期 |
 | `recording::track` | `internal/gotarget.Track` | 回放趋势 |
 | `report::markdown` | `internal/gotarget.BuildReport` | 生成 Markdown/SVG 报告 |
+| `risks::regex_classes_differ` | `internal/risks.FoldsDifferently` | 正则大小写折叠差异 |
 | `rules::add` | `internal/gotarget.UpdateRules` | 追加规则 |
+| `rules::file` | `internal/gotarget.UpdateRules` | RULES.md 的读写 |
 | `rules::load` | `internal/gotarget.UpdateRules` | 读取并去重规则 |
 | `setup::setup` | `internal/setup.Apply` | 写项目本地 agent 配置 |
+| `spec::new_app` | `internal/spec.New` | new 写出 spec 应用骨架 |
 | `tolerance::apply` | `internal/cases.Equal` | 按容差比较值 |
 | `tolerance::check` | `internal/cases.Equal` | 按容差比较值 |
+| `tolerance::check_bounded` | `internal/gotarget.CheckBoundedTolerance` | 浮点容差定界 |
 | `tolerance::line_close` | `internal/app.lineMatches` | 按容差比较行 |
 | `tolerance::values_close` | `internal/cases.Equal` | 按容差比较值 |
 | `ts/deps::lookup` | `internal/crates.Find` | npm 包 → Go module |
@@ -275,22 +300,43 @@
 | Rust | 说明 |
 | --- | --- |
 | `analyze::for_lang` | Go 目标是 Go 本身，没有 napi/PyO3/JNI 等绑定种类 |
+| `analyze::read_source` | Go Analyze 直接读源文件并在 parseUnit 里剥离 BOM |
+| `app::cli_root_arg` | Go 前门按命令/路由分发，没有 clap root arg |
+| `bridge::is_empty` | Go 的别名解析用 map，不需要 AliasIndex 的 is_empty |
+| `bridge::len` | Go 的别名解析用 map，不需要 AliasIndex 容量接口 |
 | `bridge::match_export_names` | Go 解析导出列表时直接记录别名，不需要回填端口函数名 |
+| `bridge::new` | Go 的别名解析用 map，不需要 AliasIndex 容量接口 |
 | `bridge::param_type` | Go 在源解析阶段处理 rest/可选参数（Param.Variadic/HasDefault/Optional） |
+| `bridge::resolve_aliases_with` | Go 在 model.ParseTSType 与各语言解析器里解析别名 |
 | `bridge::rust` | Go 目标直接生成 Go 类型（Type.GoType），不生成 Rust 类型 |
+| `bridge::types_in_scope_cached` | Go 解析器每次直接读取导入文件，不做进程内缓存 |
 | `codegen::all` | Go 目标写出 port.go 并直接 import，不生成绑定清单 |
 | `codegen::cargo_toml` | Go 目标用 go.mod |
 | `codegen::ensure_deps` | Go 依赖由 go.mod 管理 |
 | `codegen::guard_cjs` | Go 目标没有 CJS 绑定入口 |
+| `codegen::has_effects` | Go codegen 不生成读取 effects 的桩；effects 由端口实现决定 |
 | `codegen::index_cjs` | Go 目标没有 CJS 绑定入口 |
 | `codegen::is_async` | TS 解析阶段把 async 函数留在源语言 |
 | `codegen::lib_rs` | Go 端口直接 import，无 Rust 绑定层 |
 | `codegen::needs_json` | Go 驱动统一用 encoding/json |
+| `codegen::prints` | Go 前门自己决定输出，生成的桩不打印 |
 | `codegen::required_deps` | Go 依赖由 go.mod 管理 |
+| `codegen::visible` | Go 端口导出的符号就是全部可调用 API，没有可见性分层 |
 | `codegen::wire` | Go 驱动统一用 encoding/json，不需要二进制 wire |
+| `effects::dump_failure` | Go EventSink.Take 直接生成 dump 文本与失败后缀 |
 | `front_door::kill_switch` | Go 前门用 GOLANG_ANYTHING_NO_FALLBACK/回退日志控制，不生成每单元 kill switch |
+| `fuzz::failed` | Go 用 FuzzResult.Failed 字段，没有 HeldOutOutcome 类型 |
+| `fuzz::total` | Go 用 FuzzResult.Cases 字段，没有 HeldOutOutcome 类型 |
+| `fuzz::unsupported` | Go 在 gate 的 held-out 检查里按语言说明是否运行 |
+| `gate::enable_preflight` | Go enable 自己回放检查，不需要 gate 预检 |
+| `gate::known_diffs_problem` | Go 用 knownDiffsCheck 生成问题文本 |
+| `gate::panics_check` | Go 的 panic 检查在 errorPaths 与端口检查里完成 |
+| `gate::runtime_check` | Go 用 doctor/fmt/vet/build 检查运行环境 |
+| `gate::set_events` | Go gate --json-events 用 emit 回调，没有事件列表 |
+| `gate::spawns_check` | Go gate 检查端口不启动原程序，没有独立 spawns_check |
 | `go::slower_advice` | Go 的 go 流程用 Next 文本给出下一步，不生成 Rust enable/batch 建议 |
 | `harness::build` | Go 端口由 go build 构建，无原生包装库 |
+| `harness::mostly_threw` | Go 用结果/错误比较，不单独判断 mostly_threw |
 | `harness::scenarios` | Go 的 TS 解析只移植函数，不把类当作可移植单元，因此不生成类场景 |
 | `harness::scenarios_salted` | Go 的 TS 解析只移植函数，不把类当作可移植单元，因此不生成类场景 |
 | `harness_c::build` | Go 端口由 go build 构建，无原生包装库 |
@@ -308,7 +354,34 @@
 | `harness_py::package` | Go 端口由 go build 构建，无 Python 包装包 |
 | `harness_ruby::build` | Go 端口由 go build 构建，无原生包装库 |
 | `harness_ruby::wrapper_path` | Go 端口由 go build 构建，无 Ruby 包装文件 |
+| `lang::holds_state` | Go 的语言解析器不分析函数是否持有状态 |
+| `lang::is_singleton_call` | Go bridge 不解析单例调用 |
+| `lang::is_uses_class` | Go bridge 不解析类使用调用 |
+| `lang::reads_app_state` | Go bridge 不分析应用状态读取 |
+| `lang::reads_singleton` | Go bridge 不分析单例读取 |
+| `lang::resolve_cached` | Go 解析器直接解析，不做跨调用缓存 |
+| `lang::skip_dirs` | Go 在 walk/analyze 内部维护 skipDirs 表 |
+| `lang::uses_class` | Go bridge 不解析类使用调用 |
+| `lang::without_bom` | Go 解析器在读取时统一剥离 BOM |
+| `lang/python::new` | Go 的 Python 插件没有构造函数分析 |
+| `lang/python::resolve_with` | Go 用 model.ParsePyType 直接解析注解 |
+| `mcp::cancelled` | Go MCP 是同步 stdio 循环，没有取消请求 |
+| `mcp::track` | Go MCP 不跟踪进度通知 |
 | `pin::set` | Go 用 pin.Config 与环境变量固定时钟/种子，不写 pinned.json 或 Rust helper |
+| `port_map::markdown_with` | Go map 直接输出 Markdown，没有 untrusted 标记 |
+| `port_map::untrusted` | Go map 不区分未验证端口 |
+| `profile::notes` | Go profile 直接生成 notes 字段，没有独立函数 |
+| `recording::is_exact` | Go 用 diffNotes 生成松紧说明 |
+| `recording::line` | Go 用 diffNotes/notes 字段生成松紧说明 |
+| `recording::ok` | Go 用 Compare/Equal 返回布尔 |
+| `recording::put_back` | Go fuzz 用临时恢复目录 |
+| `recording::put_back_after` | Go fuzz 用临时恢复目录 |
+| `recording::read` | Go 用 ReadRecordedFrom/KnownDiffs 读取 |
+| `recording::refusal` | Go 用 recordingCheck 生成拒绝原因 |
+| `recording::save` | Go 用 WriteRecordedFrom |
+| `recording::verify` | Go 用 recordingCheck 校验指纹 |
+| `setup::launcher` | Go setup 直接写二进制路径，不生成 npx 启动器 |
+| `setup::npx_package` | Go 没有 npx 包名 |
 
 ## 真实缺口
 
@@ -384,7 +457,7 @@
 
 Rust：
 - `bridge`：`byte_offset`, `index_of`, `last_index_of`, `port`, `slice`, `slice_units`, `units`, `utf16_offset`
-- `codegen`：`as_number`, `from_json`, `fuzzy_score`, `is_undefined`, `js`, `new`, `number`, `port`, `rank`, `sort`, `string_units`, `to_json`, `undefined`, `utf16`, `utf16_string`
+- `codegen`：`PathBuf`, `Payload`, `Value`, `as_number`, `from_json`, `from_plain_json`, `fuzzy_score`, `is_undefined`, `js`, `locate`, `merge`, `new`, `number`, `port`, `rank`, `raw`, `sort`, `string_units`, `to_json`, `to_plain_json`, `typed`, `undefined`, `utf16`, `utf16_string`
 - `codegen_batch`：`FuzzyScoreIndex`, `JoinedStrings`, `add`, `from_float64`, `from_joined`, `new`, `rank`, `run`, `run_joined`
 - `codegen_c`：`CChars`, `new`, `peek`, `port`, `to_bytes`
 - `codegen_ffi`：`call_json`, `port`
@@ -396,40 +469,49 @@ Rust：
 - `error_paths`：`parse_port`
 - `front_door`：`ROOT`, `command`, `dispatch`, `report_fallbacks`, `run`, `run_with_stdin`
 - `front_door_http`：`Original`, `handle`, `proxy`, `report_fallbacks`, `router`, `shutdown_signal`, `start`, `stop`
-- `gate`：`a`, `add`, `b`, `c`, `d`, `f`, `g`, `greet`, `h`, `i`, `ok`, `ratio`
+- `gate`：`D`, `a`, `add`, `b`, `c`, `d`, `f`, `g`, `greet`, `h`, `i`, `label`, `ok`, `ratio`, `t`, `table`
+- `harness`：`f`
 - `lift`：`js`
 - `pin`：`getrandbits`, `next_u32`, `now_ms`, `now_secs`, `randbelow`, `random`
+- `selftest`：`grade`, `half`, `shout`
+- `state`：`f`
 - `wire`：`MISMATCH`, `Reader`, `Schema`, `Writer`, `bool`, `count`, `f64`, `fn`, `i64`, `list`, `map`, `map16`, `new`, `opt`, `opt_js`, `opt_string`, `read_dyn`, `read_dyn_opt`, `read_value`, `required`, `required_js`, `string`, `string16`, `tag`, `units`, `write_dyn`, `write_value`
 Go：
 - `internal/app`：`Run`
-- `internal/gotarget`：`GoCall`, `GoFree`
+- `internal/gotarget`：`GoAsyncCancel`, `GoAsyncPoll`, `GoAsyncStart`, `GoCall`, `GoCancel`, `GoFree`, `GoIterClose`, `GoIterNext`, `GoIterStart`, `GoResume`
 
 ## 目标不适用 / 未实现模块
 
 | Rust 模块 | 状态 | 公共函数 | 说明 |
 | --- | --- | ---: | --- |
 | `android` | not_applicable | 7 | Android 目标专属 |
-| `android_device` | not_applicable | 2 | Android 设备专属 |
+| `android_device` | not_applicable | 3 | Android 设备专属 |
+| `batch_check` | not_applicable | 11 | Go 的 batch 类在 Go 包内生成并由 go test 编译，没有 Rust batch_check 的生成代码检查/清理 |
 | `codegen_batch` | not_applicable | 6 | Go 目标不生成 batch 绑定类 |
 | `codegen_batch_native` | not_applicable | 7 | Go 目标不生成 batch 绑定类 |
 | `codegen_c` | not_applicable | 16 | Go 目标不生成 C 绑定 |
 | `codegen_csharp` | not_applicable | 9 | Go 目标不生成 C# 绑定 |
 | `codegen_ffi` | not_applicable | 3 | Go 目标不生成 FFI 绑定 |
-| `codegen_go` | not_applicable | 10 | Go 目标自身就是 Go，不需要再生成 Go 绑定 |
+| `codegen_go` | not_applicable | 11 | Go 目标自身就是 Go，不需要再生成 Go 绑定 |
 | `codegen_java` | not_applicable | 6 | Go 目标不生成 Java 绑定 |
 | `codegen_kotlin` | not_applicable | 0 | Go 目标不生成 Kotlin 绑定 |
 | `codegen_php` | not_applicable | 6 | Go 目标不生成 PHP 绑定 |
 | `codegen_powershell` | not_applicable | 4 | Go 目标不生成 PowerShell 绑定 |
 | `codegen_py` | not_applicable | 4 | Go 目标不生成 Python 绑定 |
 | `codegen_ruby` | not_applicable | 7 | Go 目标不生成 Ruby 绑定 |
+| `codegen_swift` | not_applicable | 8 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `codegen_tswire` | not_applicable | 4 | Go 目标不生成 TS wire 绑定 |
-| `enable` | not_applicable | 7 | Go 无原位替换 |
+| `enable` | not_applicable | 10 | Go 无原位替换 |
+| `harness_swift` | not_applicable | 5 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `lang/c` | not_applicable | 11 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/csharp` | not_applicable | 10 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/go` | not_applicable | 11 | Go 源语言插件对 Go 目标不适用 |
 | `lang/kotlin` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/php` | not_applicable | 6 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/powershell` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
+| `lang/swift` | not_applicable | 8 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
+| `nested` | not_applicable | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
+| `path_params` | not_applicable | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
 
 ## 按函数不适用（目标模型不需要）
 
@@ -439,8 +521,18 @@ Go：
 | `harness::build_android` | Android 目标专属 |
 | `harness::diff_android` | Android 目标专属 |
 | `harness::record_android` | Android 目标专属 |
+| `lang/effects::blank` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::called_param` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::function_reason` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::has_value_return` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::observed` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::observes` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::reason` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::returns_nothing` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
+| `lang/effects::scan_risks` | Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录 |
 | `lift::strip_unit` | Go 端口不生成 Rust 绑定依赖，没有需要剥离的步骤 |
 | `profile::use_project_types` | 只对 C/C# 的 typedef/shape 有作用；当前支持语言中无操作 |
+| `ts/exports::observed_effects` | Go 不静态分析 TS 的 effects 调用形态；effects 由 app record 的运行记录 |
 | `wire::rust_read` | Go 驱动统一用 encoding/json，不需要 Rust 二进制 wire |
 | `wire::rust_read_args` | Go 驱动统一用 encoding/json，不需要 Rust 二进制 wire |
 | `wire::rust_write` | Go 驱动统一用 encoding/json，不需要 Rust 二进制 wire |
@@ -451,8 +543,10 @@ Go：
 未映射模块：无。
 
 未被任何 Rust 模块映射的 Go 包：
+- `internal/sandbox`
 - `internal/schema`
 - `internal/switchunit`
+- `internal/version`
 
 ---
 

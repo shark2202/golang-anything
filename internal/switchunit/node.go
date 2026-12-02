@@ -88,9 +88,11 @@ func insertAfterPreamble(text, block string) string {
 	return text[:at] + block + text[at:]
 }
 
-func enableNode(m model.Manifest, abs, wrapper, libPath string) (Result, error) {
+func enableNode(m model.Manifest, abs, wrapper, libPath string, selected []string, extraSkipped []string) (Result, error) {
 	_ = libPath
 	allNames, skipped := bridgeableNames(m)
+	allNames = filterNames(allNames, selected)
+	skipped = append(skipped, extraSkipped...)
 	path := sourceFile(m)
 	info, err := os.Stat(path)
 	if err != nil {

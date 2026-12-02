@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"golang-anything/internal/gotarget"
 )
@@ -26,12 +27,20 @@ type WireResult struct {
 	Repo     string        `json:"repo"`
 	Unit     string        `json:"unit"`
 	Wired    string        `json:"wired"`
-	Commands []string      `json:"commands,omitempty"`
-	Routes   []string      `json:"routes,omitempty"`
+	Commands []string      `json:"commands"`
+	Routes   []string      `json:"routes"`
 	Handlers []Handler     `json:"handlers,omitempty"`
 	Scaffold bool          `json:"scaffold"`
 	Binary   string        `json:"binary"`
-	Replay   *ReplayResult `json:"replay,omitempty"`
+	Replay   *ReplayResult `json:"replay"`
+
+	// rust-anything WireOutcome 的同名字段。
+	CrateDir    string  `json:"crate_dir"`
+	Switch      string  `json:"switch"`
+	Glue        string  `json:"glue"`
+	GluePending bool    `json:"glue_pending"`
+	Gate        *bool   `json:"gate"`
+	Shadow      *string `json:"shadow"`
 }
 
 // Wire 生成 go/app/wired.go 的分发。单元通过 //golang-anything:handle /
@@ -44,6 +53,9 @@ func Wire(opts WireOptions) (WireResult, error) {
 	}
 	if opts.Unit == "" {
 		return WireResult{}, errors.New("缺少单元目录")
+	}
+	if IsLifted(repo) {
+		return WireResult{}, errors.New("go/app 已 lift 成纯 Go；没有 fallback 可接线")
 	}
 	if len(opts.Commands) == 0 && len(opts.Routes) == 0 {
 		return WireResult{}, errors.New("至少提供 --command 或 --route")
@@ -66,8 +78,10 @@ func Wire(opts WireOptions) (WireResult, error) {
 			return WireResult{}, err
 		}
 	}
+	gateRan := false
 	if !opts.SkipGate {
 		if _, err := os.Stat(filepath.Join(unit, "golang-anything.json")); err == nil {
+			gateRan = true
 			checks, err := gotarget.Gate(unit)
 			if err != nil {
 				return WireResult{}, err
@@ -85,9 +99,24 @@ func Wire(opts WireOptions) (WireResult, error) {
 	}
 	binary := filepath.Join(frontDir, "app")
 	wiring := loadWiring(frontDir)
+	scaffold := wiresNeedFallback(wiring)
+	commands := opts.Commands
+	if commands == nil {
+		commands = []string{}
+	}
+	routes := opts.Routes
+	if routes == nil {
+		routes = []string{}
+	}
 	result := WireResult{
 		Schema: "golang-anything/app-wire@1", Repo: repo, Unit: unit, Wired: wired,
-		Commands: opts.Commands, Routes: opts.Routes, Scaffold: wiresNeedFallback(wiring), Binary: binary,
+		Commands: commands, Routes: routes, Scaffold: scaffold, Binary: binary,
+		CrateDir: unit, Switch: unitSwitchName(unit),
+		Glue: filepath.Join(frontDir, "wired_impl.go"), GluePending: scaffold,
+	}
+	if gateRan {
+		passed := true
+		result.Gate = &passed
 	}
 	for _, handler := range usedWiringHandlers(wiring) {
 		result.Handlers = append(result.Handlers, Handler{
@@ -109,4 +138,21 @@ func Wire(opts WireOptions) (WireResult, error) {
 	}
 	result.Replay = &replay
 	return result, nil
+}
+
+// unitSwitchName 返回与 switchunit.SwitchName 相同的 kill switch 名。
+func unitSwitchName(unit string) string {
+	name := filepath.Base(unit)
+	if m, err := gotarget.ReadManifest(unit); err == nil {
+		name = m.LibName()
+	}
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return "GOLANG_ANYTHING_UNIT_" + b.String()
 }

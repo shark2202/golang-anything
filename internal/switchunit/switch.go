@@ -1,6 +1,7 @@
 package switchunit
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"golang-anything/internal/cases"
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/model"
 )
@@ -192,10 +194,28 @@ del @@FUNCTION@@
 	return replacer.Replace(template)
 }
 
+// EnableOptions 与 rust-anything 的 enable 参数对齐：
+//   - Only 只切换列出的函数；
+//   - Partial 只切换录制用例全部匹配的函数；
+//   - Force 跳过录制检查。
+type EnableOptions struct {
+	Only    []string
+	Partial bool
+	Force   bool
+}
+
 // Enable 在单元源文件中写入一个标记块，把可桥接函数切到 Go 回桥。
 // 原调用点不修改；GOLANG_ANYTHING_MODE=old 或单元 kill switch 为 original 时
 // 保留原实现。重复运行会替换块而不是叠加。
 func Enable(portDir string) (Result, error) {
+	return EnableWith(portDir, EnableOptions{})
+}
+
+// EnableWith 是 Enable 的完整版本，对齐 rust-anything 的 --only/--partial/--force。
+func EnableWith(portDir string, opts EnableOptions) (Result, error) {
+	if opts.Partial && (len(opts.Only) > 0 || opts.Force) {
+		return Result{}, fmt.Errorf("--partial 不能与 --only 或 --force 同时使用")
+	}
 	m, abs, err := load(portDir)
 	if err != nil {
 		return Result{}, err
@@ -219,15 +239,180 @@ func Enable(portDir string) (Result, error) {
 	} else if _, err := os.Stat(lib); err != nil {
 		return Result{}, fmt.Errorf("缺少共享库 %s；先运行 build %s --kind c-shared：%w", lib, abs, err)
 	}
+
+	names, baseSkipped := bridgeableNames(m)
+	if len(names) == 0 {
+		return Result{}, fmt.Errorf("%s 中没有可切换到 Go 的函数（%s）", m.Unit, strings.Join(baseSkipped, "; "))
+	}
+
+	var selected, skipped []string
+	switch {
+	case opts.Partial || (len(opts.Only) > 0 && !opts.Force):
+		diff, counts, err := diffWithCounts(abs)
+		if err != nil {
+			return Result{}, fmt.Errorf("回放失败：%w", err)
+		}
+		selected, skipped, err = selectMatching(m, names, diff, counts, opts.Only)
+		if err != nil {
+			return Result{}, err
+		}
+	case len(opts.Only) > 0:
+		// --force --only：跳过录制检查，只校验名字。
+		var unknown []string
+		for _, name := range opts.Only {
+			if !contains(names, name) {
+				unknown = append(unknown, name)
+			}
+		}
+		if len(unknown) > 0 {
+			return Result{}, fmt.Errorf("unknown export(s) in %s: %s (exports: %s)",
+				m.LibName(), strings.Join(unknown, ", "), strings.Join(names, ", "))
+		}
+		selected = unique(opts.Only)
+	default:
+		if !opts.Force {
+			diff, err := gotarget.Diff(abs, 0, false)
+			if err != nil {
+				return Result{}, fmt.Errorf("回放失败：%w", err)
+			}
+			if diff.Failed > 0 || len(diff.Missing) > 0 {
+				return Result{}, fmt.Errorf(
+					"%d/%d recorded cases match; switch it on once they all do (golang-anything diff shows them), or pass --partial / --only / --force",
+					diff.Passed, diff.Cases)
+			}
+		}
+	}
+
 	switch m.Lang {
 	case model.Python:
-		return enablePython(m, abs, wrapper, lib)
+		return enablePython(m, abs, wrapper, lib, selected, skipped)
 	case model.Java:
-		return enableJava(m, abs, wrapper, lib)
+		return enableJava(m, abs, wrapper, lib, selected, skipped)
 	case model.Ts:
-		return enableNode(m, abs, wrapper, lib)
+		return enableNode(m, abs, wrapper, lib, selected, skipped)
 	}
 	return Result{}, fmt.Errorf("enable 不支持 %s", m.Lang)
+}
+
+// diffWithCounts 回放录制用例，并给出每个函数的总用例数与失败数。
+func diffWithCounts(abs string) (gotarget.DiffResult, map[string][2]int, error) {
+	d, err := gotarget.Diff(abs, 0, false)
+	if err != nil {
+		return d, nil, err
+	}
+	// counts[fn] = {失败数, 总数}。
+	counts := map[string][2]int{}
+	if b, err := os.ReadFile(filepath.Join(abs, "cases.jsonl")); err == nil {
+		if recs, err := cases.ReadRecorded(bytes.NewReader(b)); err == nil {
+			for _, c := range recs {
+				v := counts[c.Fn]
+				v[1]++
+				counts[c.Fn] = v
+			}
+		}
+	}
+	for _, mm := range d.Mismatches {
+		v := counts[mm.Fn]
+		v[0]++
+		counts[mm.Fn] = v
+	}
+	return d, counts, nil
+}
+
+// selectMatching 与 rust-anything 的 select_matching 同义：
+// --only 校验列出的函数；否则（--partial）选出录制用例全部匹配的函数。
+func selectMatching(m model.Manifest, all []string, d gotarget.DiffResult, counts map[string][2]int, only []string) (selected, skipped []string, err error) {
+	status := func(name string) (bool, string) {
+		if contains(d.Missing, name) {
+			return false, name + ": missing from the Go module, kept in the original"
+		}
+		v := counts[name]
+		total, failed := v[1], v[0]
+		if total == 0 {
+			return false, name + ": no recorded cases, kept in the original"
+		}
+		if failed > 0 {
+			return false, fmt.Sprintf("%s: %d/%d match, kept in the original", name, total-failed, total)
+		}
+		return true, ""
+	}
+	if len(only) > 0 {
+		var unknown, failures []string
+		for _, name := range only {
+			if !contains(all, name) {
+				unknown = append(unknown, name)
+				continue
+			}
+			if contains(selected, name) {
+				continue
+			}
+			if ok, reason := status(name); ok {
+				selected = append(selected, name)
+			} else {
+				failures = append(failures, reason)
+			}
+		}
+		if len(unknown) > 0 {
+			return nil, nil, fmt.Errorf("unknown export(s) in %s: %s (exports: %s)",
+				m.LibName(), strings.Join(unknown, ", "), strings.Join(all, ", "))
+		}
+		if len(failures) > 0 {
+			return nil, nil, fmt.Errorf(
+				"requested function(s) do not match all recorded cases (%s); pass --force to switch them on anyway",
+				strings.Join(failures, "; "))
+		}
+		for _, name := range all {
+			if !contains(selected, name) {
+				skipped = append(skipped, name+": not selected (--only), kept in the original")
+			}
+		}
+		return selected, skipped, nil
+	}
+	for _, name := range all {
+		if ok, reason := status(name); ok {
+			selected = append(selected, name)
+		} else {
+			skipped = append(skipped, reason)
+		}
+	}
+	if len(selected) == 0 {
+		return nil, nil, fmt.Errorf("no functions in %s have all recorded cases matching (%s)",
+			m.LibName(), strings.Join(skipped, "; "))
+	}
+	return selected, skipped, nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func unique(list []string) []string {
+	var out []string
+	for _, s := range list {
+		if !contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// filterNames 按 selected 过滤（nil 表示全部），保持原顺序。
+func filterNames(names, selected []string) []string {
+	if selected == nil {
+		return names
+	}
+	var out []string
+	for _, n := range names {
+		if contains(selected, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // Disable 删除 enable 写入的内容。若 enable 留下的状态文件记录了 enable 前的
@@ -267,8 +452,10 @@ func IsEnabled(portDir string) (bool, error) {
 	}
 }
 
-func enablePython(m model.Manifest, abs, wrapper, libPath string) (Result, error) {
+func enablePython(m model.Manifest, abs, wrapper, libPath string, selected []string, extraSkipped []string) (Result, error) {
 	names, skipped := bridgeableNames(m)
+	names = filterNames(names, selected)
+	skipped = append(skipped, extraSkipped...)
 	if len(names) == 0 {
 		return Result{}, fmt.Errorf("%s 中没有可切换到 Go 的函数（%s）", m.Unit, strings.Join(skipped, "; "))
 	}

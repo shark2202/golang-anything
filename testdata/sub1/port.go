@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // Slugify 移植自 textkit/slug.py。
 func Slugify(text string, maxLength int64) (string, error) {
 	var b strings.Builder
 	lastDash := false
-	for _, r := range strings.ToLower(text) {
+	for _, r := range cases.Lower(language.Und).String(text) {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {
 			b.WriteRune(r)
 			lastDash = false

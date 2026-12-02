@@ -74,9 +74,6 @@ func Capture(portDir string, command []string, timeout time.Duration) (CaptureRe
 	if err != nil {
 		return res, err
 	}
-	if m.Lang != model.Python {
-		return res, fmt.Errorf("执行测试命令捕获目前只支持 Python 单元，%s 单元不支持；静态字面量路径仍可用", m.Lang)
-	}
 	root := m.Root
 	if root == "" {
 		root = m.SourceRoot
@@ -84,6 +81,12 @@ func Capture(portDir string, command []string, timeout time.Duration) (CaptureRe
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return res, err
+	}
+	if m.Lang == model.Ts {
+		return captureTS(m, portDir, root, command, timeout)
+	}
+	if m.Lang != model.Python {
+		return res, fmt.Errorf("执行测试命令捕获目前只支持 TS/JS 与 Python 单元，%s 单元不支持；静态字面量路径仍可用", m.Lang)
 	}
 	var exported []string
 	set := map[string]bool{}

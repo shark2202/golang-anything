@@ -4,12 +4,35 @@
   "title": "golang-anything app front-door --json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "repo", "main", "binary"],
+  "required": ["schema", "repo", "main", "binary", "dir", "commands", "routes", "api", "flags", "files", "replay"],
   "properties": {
     "schema": { "const": "golang-anything/app-front-door@1" },
     "repo": { "type": "string" },
     "main": { "type": "string" },
     "binary": { "type": "string" },
-    "replay": { "$ref": "https://golang-anything.local/schemas/app-replay.json" }
+    "replay": {
+      "oneOf": [
+        { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
+        { "type": "null" }
+      ]
+    },
+    "dir": { "type": "string" },
+    "commands": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "routes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "api": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "flags": { "type": "object" },
+    "files": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
   }
 }

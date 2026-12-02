@@ -40,8 +40,13 @@ func TestOfficialVercelMS(t *testing.T) {
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
-	if code := run(t, "gate", port); code != 0 {
+	if code := run(t, "gate", port, "--held-out-seed", "1"); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+	// 新种子的输入不进录制；它抓到了 colorsys 的浮点结合顺序和 JDK 的 ß 大小写，
+	// 所以固定 seed 留在这里防回归。
+	if code := run(t, "fuzz", port, "--cases", "40", "--seed", "1"); code != 0 {
+		t.Fatalf("fuzz 退出码 = %d", code)
 	}
 	if code := run(t, "bench", port, "--min-ms", "10"); code != 0 {
 		t.Fatalf("bench 退出码 = %d", code)
@@ -65,8 +70,13 @@ func TestOfficialColorsys(t *testing.T) {
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
-	if code := run(t, "gate", port); code != 0 {
+	if code := run(t, "gate", port, "--held-out-seed", "1"); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+	// 新种子的输入不进录制；它抓到了 colorsys 的浮点结合顺序和 JDK 的 ß 大小写，
+	// 所以固定 seed 留在这里防回归。
+	if code := run(t, "fuzz", port, "--cases", "40", "--seed", "1"); code != 0 {
+		t.Fatalf("fuzz 退出码 = %d", code)
 	}
 	if code := run(t, "bench", port, "--min-ms", "10"); code != 0 {
 		t.Fatalf("bench 退出码 = %d", code)
@@ -85,14 +95,23 @@ func TestOfficialJDK(t *testing.T) {
 		t.Fatalf("bridge 退出码 = %d", code)
 	}
 	copyFile(t, filepath.Join(repo, "port.go"), filepath.Join(port, "port.go"))
+	// port 依赖 golang.org/x/text 做完整 Unicode 大小写；把固定版本的 go.mod 带过去，
+	// 免得 go run -mod=mod 每次去解析最新版本。
+	copyFile(t, filepath.Join(repo, "port-go.mod"), filepath.Join(port, "go.mod"))
+	copyFile(t, filepath.Join(repo, "port-go.sum"), filepath.Join(port, "go.sum"))
 	if code := run(t, "record", port, "--count", "120"); code != 0 {
 		t.Fatalf("record 退出码 = %d", code)
 	}
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
-	if code := run(t, "gate", port); code != 0 {
+	if code := run(t, "gate", port, "--held-out-seed", "1"); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+	// 新种子的输入不进录制；它抓到了 colorsys 的浮点结合顺序和 JDK 的 ß 大小写，
+	// 所以固定 seed 留在这里防回归。
+	if code := run(t, "fuzz", port, "--cases", "40", "--seed", "1"); code != 0 {
+		t.Fatalf("fuzz 退出码 = %d", code)
 	}
 	if code := run(t, "bench", port, "--min-ms", "10"); code != 0 {
 		t.Fatalf("bench 退出码 = %d", code)
@@ -148,7 +167,7 @@ func TestOfficialFuse(t *testing.T) {
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
-	if code := run(t, "gate", port); code != 0 {
+	if code := run(t, "gate", port, "--held-out-seed", "1"); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
 	}
 }

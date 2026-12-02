@@ -41,6 +41,10 @@ func WriteWasmBridge(m model.Manifest, outDir string) error {
 	}
 	files := map[string]string{
 		filepath.ToSlash(filepath.Join(WasmDir, "main.go")): wasmSource(m),
+		// protocol.go 与 main.go 同包；main.go 只在 js/wasm 下编译，
+		// 同目录的文件也必须带同样的 build tag，否则宿主上的 go build/vet 会
+		// 单独编 protocol.go 并报 helper 未定义。
+		filepath.ToSlash(filepath.Join(WasmDir, "protocol.go")): "//go:build js && wasm\n\n" + protocolSource,
 	}
 	wrapper, err := wasmWrapperFiles(m)
 	if err != nil {
@@ -162,47 +166,124 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"sync"
 
 	"syscall/js"
 
 	port %s
 )
 
-// main 注册 GoCall/GoFree 后阻塞；注册发生在 go.run() 第一次 resume 时，
+// main 注册回桥入口后阻塞；注册发生在 go.run() 第一次 resume 时，
 // 因此 JS wrapper 在 go.run() 返回后可以同步调用。
 func main() {
-	js.Global().Set("GoCall", js.FuncOf(goCall))
-	js.Global().Set("GoFree", js.FuncOf(goFree))
+	for name, fn := range map[string]func(js.Value, []js.Value) any{
+		"GoCall":        goCall,
+		"GoResume":      goResume,
+		"GoCancel":      goCancel,
+		"GoAsyncStart":  goAsyncStart,
+		"GoAsyncPoll":   goAsyncPoll,
+		"GoAsyncCancel": goAsyncCancel,
+		"GoIterStart":   goIterStart,
+		"GoIterNext":    goIterNext,
+		"GoIterClose":   goIterClose,
+		"GoFree":        goFree,
+	} {
+		js.Global().Set(name, js.FuncOf(fn))
+	}
 	select {}
 }
 
-// goCall 用 JSON 数组接收参数，返回 {"ok": ...} 或 {"err": "Type: message"}。
-// panic 也映射成错误 JSON，绝不越过 JS 边界。
-func goCall(this js.Value, args []js.Value) (out any) {
-	defer func() {
-		if r := recover(); r != nil {
-			b, _ := json.Marshal(map[string]any{"err": fmt.Sprintf("%%s: panic: %%v", conversionType, r)})
-			out = string(b)
-		}
-	}()
-	if len(args) < 2 {
-		b, _ := json.Marshal(map[string]any{"err": fmt.Sprintf("%%s: GoCall 期望 2 个字符串参数，实际 %%d", conversionType, len(args))})
-		return string(b)
-	}
-	fn := args[0].String()
-	argsJSON := args[1].String()
-	res, err := call(fn, argsJSON)
-	payload := map[string]any{}
+func jsJSON(v any) any {
+	b, err := json.Marshal(v)
 	if err != nil {
-		payload["err"] = err.Error()
-	} else {
-		payload["ok"] = wireify(encode(res))
-	}
-	b, merr := json.Marshal(payload)
-	if merr != nil {
 		b, _ = json.Marshal(map[string]any{"err": fmt.Sprintf("%%s: result is not JSON encodable", conversionType)})
 	}
 	return string(b)
+}
+
+func jsGuard(out *any) {
+	if r := recover(); r != nil {
+		b, _ := json.Marshal(map[string]any{"err": fmt.Sprintf("%%s: panic: %%v", conversionType, r)})
+		*out = string(b)
+	}
+}
+
+// goCall 用 JSON 数组接收参数，返回 {"ok": ...}、{"err": ...} 或
+// {"call": {...}}（端口要调用宿主回调时）。
+func goCall(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 2 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoCall 期望 2 个字符串参数，实际 %%d", conversionType, len(args))})
+	}
+	return jsJSON(bridgeStart(args[0].String(), args[1].String()))
+}
+
+func goResume(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 2 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoResume 期望 2 个字符串参数", conversionType)})
+	}
+	return jsJSON(bridgeResume(args[0].String(), args[1].String()))
+}
+
+func goCancel(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 1 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoCancel 期望令牌", conversionType)})
+	}
+	return jsJSON(bridgeCancel(args[0].String()))
+}
+
+func goAsyncStart(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 2 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoAsyncStart 期望 2 个参数", conversionType)})
+	}
+	return jsJSON(bridgeAsyncStart(args[0].String(), args[1].String()))
+}
+
+func goAsyncPoll(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 1 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoAsyncPoll 期望任务 id", conversionType)})
+	}
+	wait := 0
+	if len(args) > 1 {
+		wait = args[1].Int()
+	}
+	return jsJSON(bridgeAsyncPoll(args[0].String(), wait))
+}
+
+func goAsyncCancel(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 1 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoAsyncCancel 期望任务 id", conversionType)})
+	}
+	return jsJSON(bridgeAsyncCancel(args[0].String()))
+}
+
+func goIterStart(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 2 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoIterStart 期望 2 个参数", conversionType)})
+	}
+	return jsJSON(bridgeIterStart(args[0].String(), args[1].String()))
+}
+
+func goIterNext(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 1 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoIterNext 期望迭代器 id", conversionType)})
+	}
+	return jsJSON(bridgeIterNext(args[0].String()))
+}
+
+func goIterClose(this js.Value, args []js.Value) (out any) {
+	defer jsGuard(&out)
+	if len(args) < 1 {
+		return jsJSON(map[string]any{"err": fmt.Sprintf("%%s: GoIterClose 期望迭代器 id", conversionType)})
+	}
+	return jsJSON(bridgeIterClose(args[0].String()))
 }
 
 // goFree 是 ABI 形状的一部分。WASM 内存由运行时 GC 管理，因此它是空操作；
@@ -213,6 +294,8 @@ func goFree(this js.Value, args []js.Value) any {
 
 `, fmt.Sprintf("%q", m.GoModule))
 	b.WriteString(cabiDispatch(m))
+	b.WriteString("\n")
+	b.WriteString(handleRuntimeSource(m))
 	b.WriteString("\n")
 	b.WriteString(convRuntime)
 	b.WriteString("\n")
@@ -253,6 +336,13 @@ func wasmWrapperSource(m model.Manifest, esm bool) (string, error) {
 		b.WriteString(nodeCJSPrelude)
 	}
 	b.WriteString(strings.ReplaceAll(wasmRuntime, "@WASM@", jsQuote(WasmName(m))))
+	for _, class := range m.Classes {
+		if ok, _ := class.Bridgeable(); ok {
+			b.WriteString(nodeClassSource(class, esm))
+			continue
+		}
+		b.WriteString(nodeKeptClassSource(class, esm))
+	}
 	for _, fn := range m.Functions {
 		if fn.Kept != "" || !bridgeable(fn) {
 			continue
@@ -260,6 +350,9 @@ func wasmWrapperSource(m model.Manifest, esm bool) (string, error) {
 		b.WriteString(nodeFunction(fn, esm))
 	}
 	var names []string
+	for _, class := range m.Classes {
+		names = append(names, class.Name)
+	}
 	for _, fn := range m.Functions {
 		if fn.Kept == "" && bridgeable(fn) {
 			names = append(names, fn.Name)
@@ -323,7 +416,131 @@ function __gaLoadWasm() {
 
 __gaLoadWasm();
 
+let __gaCallbackSeq = 0;
+const __gaCallbacks = new Map();
+
+function __gaRegister(fn) {
+  if (fn.__gaHandle) {
+    __gaCallbacks.set(fn.__gaHandle, fn);
+    return fn.__gaHandle;
+  }
+  for (const [key, value] of __gaCallbacks) {
+    if (value === fn) return key;
+  }
+  const handle = 'cb' + (++__gaCallbackSeq);
+  __gaCallbacks.set(handle, fn);
+  try { fn.__gaHandle = handle; } catch (e) {}
+  return handle;
+}
+
+function __gaGo(name, ...args) {
+  const out = globalThis[name](...args);
+  if (typeof out !== 'string') throw new Error(name + ' 返回了非字符串：' + typeof out);
+  return JSON.parse(out);
+}
+
+function __gaRunCallback(call) {
+  const fn = __gaCallbacks.get(call.handle);
+  if (typeof fn !== 'function') {
+    return JSON.stringify({err: 'ReferenceError: 回调句柄 ' + String(call.handle) + ' 不存在'});
+  }
+  try {
+    const args = (call.args || []).map(__gaDec);
+    return JSON.stringify({ok: __gaEnc(fn(...args))});
+  } catch (e) {
+    const name = e && e.constructor && e.constructor.name ? e.constructor.name : 'Error';
+    const message = e && e.message !== undefined ? e.message : String(e);
+    return JSON.stringify({err: name + ': ' + message});
+  }
+}
+
+function __gaDrive(obj) {
+  while (obj && typeof obj === 'object' && obj.call) {
+    const call = obj.call;
+    obj = __gaGo('GoResume', call.token, __gaRunCallback(call));
+  }
+  if (obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, 'err')) {
+    throw __gaError(obj.err);
+  }
+  return obj;
+}
+
+const __gaHandleSym = Symbol('gaHandle');
+const __gaClassSym = Symbol('gaClass');
+const __gaFinalSym = Symbol('gaFinal');
+const __gaClassCtors = Object.create(null);
+const __gaProxyCache = typeof WeakRef !== 'undefined' ? new Map() : null;
+const __gaFinalizer = typeof FinalizationRegistry !== 'undefined'
+  ? new FinalizationRegistry((handle) => { try { __gaReleaseHandle(handle); } catch (e) {} })
+  : null;
+
+function __gaCallRaw(fn, args) {
+  const raw = globalThis.GoCall(fn, JSON.stringify(__gaEnc(args)));
+  if (typeof raw !== 'string') throw new Error('GoCall 返回了非字符串：' + typeof raw);
+  const obj = JSON.parse(raw);
+  if (obj && Object.prototype.hasOwnProperty.call(obj, 'err')) throw __gaError(obj.err);
+  return obj.ok;
+}
+
+function __gaNew(cls, args) {
+  const marker = __gaCallRaw('__ga_new', [cls, ...args]);
+  if (!marker || typeof marker !== 'object' || marker.$handle === undefined) {
+    throw new Error('__ga_new 没有返回 $handle');
+  }
+  return marker.$handle;
+}
+
+function __gaMethod(handle, name, args) { return __gaCall('__ga_method', [handle, name, ...args]); }
+function __gaGet(handle, name) { return __gaCall('__ga_get', [handle, name]); }
+function __gaSet(handle, name, value) { return __gaCall('__ga_set', [handle, name, value]); }
+
+function __gaReleaseHandle(handle) {
+  try { __gaCall('__ga_release', [handle]); } catch (e) {}
+}
+
+function __gaStats() { return __gaCall('__ga_stats', []); }
+
+function __gaTrack(obj) {
+  if (!__gaFinalizer) return;
+  const token = {};
+  obj[__gaFinalSym] = token;
+  __gaFinalizer.register(obj, obj[__gaHandleSym], token);
+}
+
+function __gaDispose(obj) {
+  const handle = obj[__gaHandleSym];
+  if (!handle) return;
+  if (__gaFinalizer && obj[__gaFinalSym]) {
+    __gaFinalizer.unregister(obj[__gaFinalSym]);
+    obj[__gaFinalSym] = undefined;
+  }
+  obj[__gaHandleSym] = 0;
+  __gaReleaseHandle(handle);
+}
+
+function __gaWrap(marker) {
+  const handle = marker.$handle;
+  const cls = marker.$class;
+  if (__gaProxyCache) {
+    const ref = __gaProxyCache.get(handle);
+    if (ref) {
+      const existing = ref.deref();
+      if (existing) return existing;
+    }
+  }
+  const ctor = __gaClassCtors[cls];
+  if (!ctor) throw new Error('未知回桥类 ' + cls);
+  const obj = ctor.__gaFrom(handle);
+  if (__gaProxyCache) __gaProxyCache.set(handle, new WeakRef(obj));
+  __gaTrack(obj);
+  return obj;
+}
+
 function __gaEnc(v) {
+  if (typeof v === 'function') return {'$callback': __gaRegister(v)};
+  if (v && typeof v === 'object' && v[__gaHandleSym]) {
+    return {'$handle': v[__gaHandleSym], '$class': v[__gaClassSym]};
+  }
   if (v === undefined || v === null) return null;
   if (typeof v === 'number') {
     if (Number.isNaN(v)) return {'$num': 'NaN'};
@@ -356,6 +573,11 @@ function __gaEnc(v) {
 function __gaDec(v) {
   if (Array.isArray(v)) return v.map(__gaDec);
   if (v && typeof v === 'object') {
+    if ('$handle' in v) return __gaWrap(v);
+    if ('$enum' in v) {
+      const e = v.$enum;
+      return e && typeof e === 'object' ? e.value : e;
+    }
     const keys = Object.keys(v);
     if (keys.length === 1) {
       if ('$num' in v) {
@@ -386,11 +608,67 @@ function __gaError(message) {
 
 function __gaCall(fn, args) {
   if (globalThis.__gaWasmRunError) throw globalThis.__gaWasmRunError;
-  const raw = globalThis.GoCall(fn, JSON.stringify(__gaEnc(args)));
-  if (typeof raw !== 'string') throw new Error('GoCall 返回了非字符串：' + typeof raw);
-  const obj = JSON.parse(raw);
-  if (obj && Object.prototype.hasOwnProperty.call(obj, 'err')) throw __gaError(obj.err);
+  const obj = __gaDrive(__gaGo('GoCall', fn, JSON.stringify(__gaEnc(args))));
   return __gaDec(obj.ok);
+}
+
+function __gaCallAsync(fn, args) {
+  if (globalThis.__gaWasmRunError) throw globalThis.__gaWasmRunError;
+  const started = __gaGo('GoAsyncStart', fn, JSON.stringify(__gaEnc(args)));
+  if (started && started.err) throw __gaError(started.err);
+  const id = started.task;
+  let cancelled = false;
+  const timeoutMs = Number(process.env.GOLANG_ANYTHING_TIMEOUT_MS || 0);
+  const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
+  const promise = (async () => {
+    while (true) {
+      if (cancelled) throw Object.assign(new Error('golang-anything: 调用已取消'), {name: 'AbortError'});
+      if (deadline && Date.now() > deadline) {
+        __gaGo('GoAsyncCancel', id);
+        throw new Error('golang-anything: 调用超时（' + timeoutMs + ' ms）');
+      }
+      const obj = __gaGo('GoAsyncPoll', id, 25);
+      if (obj.pending) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        continue;
+      }
+      const final = __gaDrive(obj);
+      if (final.done) throw new Error('GoAsyncPoll 返回了生成器结束标记');
+      return __gaDec(final.ok);
+    }
+  })();
+  promise.cancel = () => { cancelled = true; __gaGo('GoAsyncCancel', id); };
+  return promise;
+}
+
+function __gaGenerator(fn, args) {
+  if (globalThis.__gaWasmRunError) throw globalThis.__gaWasmRunError;
+  const started = __gaDrive(__gaGo('GoIterStart', fn, JSON.stringify(__gaEnc(args))));
+  const value = __gaDec(started.ok);
+  if (!value || typeof value !== 'object' || !('$iter' in value)) {
+    throw new Error('GoIterStart 没有返回迭代器句柄');
+  }
+  const id = value.$iter;
+  let closed = false;
+  const close = () => {
+    if (!closed) {
+      closed = true;
+      try { __gaGo('GoIterClose', id); } catch (e) {}
+    }
+  };
+  const iterator = {
+    next() {
+      if (closed) return {done: true, value: undefined};
+      const obj = __gaDrive(__gaGo('GoIterNext', id));
+      if (obj.done) { close(); return {done: true, value: undefined}; }
+      return {done: false, value: __gaDec(obj.ok)};
+    },
+    return(value) { close(); return {done: true, value}; },
+    throw(error) { close(); throw error; },
+    close,
+    [Symbol.iterator]() { return this; },
+  };
+  return iterator;
 }
 `
 

@@ -11,7 +11,11 @@ import (
 type PortRules struct {
 	Path  string   `json:"path"`
 	Rules []string `json:"rules"`
-	Added []string `json:"added,omitempty"`
+	Added []string `json:"added"`
+
+	// rust-anything RulesOutcome 的同名字段。
+	File    string   `json:"file"`
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // UpdateRules 读取/创建 RULES.md，追加去重后的规则。
@@ -21,7 +25,7 @@ func UpdateRules(root string, add []string) (PortRules, error) {
 		return PortRules{}, err
 	}
 	path := filepath.Join(root, "RULES.md")
-	var rules []string
+	rules := []string{}
 	if b, err := os.ReadFile(path); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimSpace(line)
@@ -36,10 +40,15 @@ func UpdateRules(root string, add []string) (PortRules, error) {
 	for _, r := range rules {
 		seen[r] = true
 	}
-	var added []string
+	added := []string{}
+	var skipped []string
 	for _, r := range add {
 		r = strings.TrimSpace(r)
-		if r == "" || seen[r] {
+		if r == "" {
+			continue
+		}
+		if seen[r] {
+			skipped = append(skipped, r)
 			continue
 		}
 		seen[r] = true
@@ -55,5 +64,5 @@ func UpdateRules(root string, add []string) (PortRules, error) {
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return PortRules{}, err
 	}
-	return PortRules{Path: path, Rules: rules, Added: added}, nil
+	return PortRules{Path: path, File: path, Rules: rules, Added: added, Skipped: skipped}, nil
 }

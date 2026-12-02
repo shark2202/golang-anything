@@ -11,6 +11,7 @@ import (
 
 	"golang-anything/internal/model"
 	"golang-anything/internal/pin"
+	"golang-anything/internal/sandbox"
 )
 
 // Options 是各语言驱动可用的运行时路径；空字符串表示使用 PATH。
@@ -34,6 +35,8 @@ type Options struct {
 	NodeArgs    []string
 	// CoverageDir 让 Node 把 V8 覆盖写到该目录（NODE_V8_COVERAGE）。
 	CoverageDir string
+	// Sandbox 非空时把原程序放进受限进程；目前 TS/JS 驱动使用。
+	Sandbox *sandbox.Options
 }
 
 // Adapter 是一种源语言的适配器。

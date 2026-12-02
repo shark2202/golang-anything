@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"golang-anything/internal/analyze"
+	"golang-anything/internal/audit"
 	"golang-anything/internal/gotarget"
+	"golang-anything/internal/model"
 	"golang-anything/internal/proc"
 )
 
@@ -18,13 +20,16 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // Slugify 移植自 textkit/slug.py。
 func Slugify(text string, maxLength int64) (string, error) {
 	var b strings.Builder
 	lastDash := false
-	for _, r := range strings.ToLower(text) {
+	for _, r := range cases.Lower(language.Und).String(text) {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {
 			b.WriteRune(r)
 			lastDash = false
@@ -77,6 +82,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf16"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
@@ -92,7 +100,7 @@ func utf16Prefix(s string, n int) string {
 func Slugify(text string, maxLength int32) (string, error) {
 	var b strings.Builder
 	lastDash := false
-	for _, r := range strings.ToLower(text) {
+	for _, r := range cases.Lower(language.Und).String(text) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 			lastDash = false
@@ -146,9 +154,18 @@ func Words(text string) ([]string, error) {
 	fields := strings.Fields(trimmed)
 	out := make([]string, len(fields))
 	for i, w := range fields {
-		out[i] = strings.ToLower(w)
+		out[i] = cases.Lower(language.Und).String(w)
 	}
 	return out, nil
+}
+
+// TextKit 的实例以不透明句柄跨桥；S6 生成类 API 后 port 也要提供。
+type TextKit struct{}
+
+func NewTextKit() (*TextKit, error) { return &TextKit{}, nil }
+
+func (o *TextKit) InstanceOnly(text string) (string, error) {
+	return strings.ToLower(text), nil
 }
 `
 
@@ -182,6 +199,28 @@ func run(t *testing.T, args ...string) int {
 	return Run(args)
 }
 
+// addXText 给测试端口补上 x/text（完整 Unicode 大小写，含 final sigma 与 İ）；
+// bridge 生成的 go.mod 只有 module/go 两行，这里追加固定版本并写 go.sum，
+// gate 的 go vet/build/test 才不需要解析网络上的最新版本。
+func addXText(t *testing.T, port string) {
+	t.Helper()
+	modPath := filepath.Join(port, "go.mod")
+	b, err := os.ReadFile(modPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "golang.org/x/text") {
+		b = append(b, []byte("\nrequire golang.org/x/text v0.22.0\n")...)
+		if err := os.WriteFile(modPath, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum := "golang.org/x/text v0.22.0 h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=\ngolang.org/x/text v0.22.0/go.mod h1:YRoo4H8PVmsu+E3Ou7cqLVH8oXWIHVoX0jqUWALQhfY=\n"
+	if err := os.WriteFile(filepath.Join(port, "go.sum"), []byte(sum), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func setupPython(t *testing.T) (repo, port string) {
 	t.Helper()
 	repo = filepath.Join(t.TempDir(), "repo")
@@ -190,6 +229,7 @@ func setupPython(t *testing.T) (repo, port string) {
 	if code := run(t, "bridge", repo, "textkit/slug.py", "--out", port); code != 0 {
 		t.Fatalf("bridge 退出码 = %d", code)
 	}
+	addXText(t, port)
 	if err := os.WriteFile(filepath.Join(port, "port.go"), []byte(pythonPort), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +240,7 @@ func setupPython(t *testing.T) (repo, port string) {
 }
 
 func TestPythonLoop(t *testing.T) {
-	_, port := setupPython(t)
+	repo, port := setupPython(t)
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
@@ -213,6 +253,20 @@ func TestPythonLoop(t *testing.T) {
 	}
 	if len(ports) != 1 || ports[0].Cases == 0 {
 		t.Fatalf("端口 = %+v", ports)
+	}
+	// gate 必须写审计账本；这是 log 命令的数据来源。
+	log, err := audit.Read(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range log.Entries {
+		if e.Command == "gate" && e.Change == "gate" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("gate 没有写审计账本：%+v", log.Entries)
 	}
 }
 
@@ -232,6 +286,7 @@ func TestRelativePortDir(t *testing.T) {
 	if code := run(t, "bridge", "repo", "textkit/slug.py", "--out", "slug"); code != 0 {
 		t.Fatalf("bridge 退出码 = %d", code)
 	}
+	addXText(t, "slug")
 	if err := os.WriteFile(filepath.Join("slug", "port.go"), []byte(pythonPort), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +304,7 @@ func TestRelativePortDir(t *testing.T) {
 	if code := run(t, "bench", "slug", "--min-ms", "1"); code != 0 {
 		t.Fatalf("bench 退出码 = %d", code)
 	}
-	if code := run(t, "fuzz", "slug", "--cases", "5", "--time", "0"); code != 0 {
+	if code := run(t, "fuzz", "slug", "--cases", "5", "--seed", "1", "--time", "0"); code != 0 {
 		t.Fatalf("fuzz 退出码 = %d", code)
 	}
 }
@@ -523,6 +578,7 @@ func TestJavaLoop(t *testing.T) {
 	if code := run(t, "bridge", repo, "demo/src/main/java/com/example/TextKit.java", "--out", port); code != 0 {
 		t.Fatalf("bridge 退出码 = %d", code)
 	}
+	addXText(t, port)
 	if err := os.WriteFile(filepath.Join(port, "port.go"), []byte(javaPort), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -586,5 +642,166 @@ func TestExitCodeContract(t *testing.T) {
 		if code := Run(args); code != 2 {
 			t.Fatalf("%v 退出码 = %d，期望 2", args, code)
 		}
+	}
+}
+
+// log 按时间顺序列审计账本；没有账本时是空数组而不是错误。
+func TestLogCommand(t *testing.T) {
+	dir := t.TempDir()
+	if code := run(t, "log", dir, "--json"); code != 0 {
+		t.Fatalf("空账本 log 退出码 = %d", code)
+	}
+	if ok := audit.Record(dir, audit.Entry{Command: "gate", Change: "gate",
+		Gate: &audit.GateResult{Passed: true, ChecksPassed: 1, Checks: 1}}); !ok {
+		t.Fatal("audit.Record failed")
+	}
+	if code := run(t, "log", dir); code != 0 {
+		t.Fatalf("log 退出码 = %d", code)
+	}
+	log, err := audit.Read(dir)
+	if err != nil || len(log.Entries) != 1 {
+		t.Fatalf("log = %+v, %v", log, err)
+	}
+}
+
+// --batch 与 rust-anything 一样写成 function:param：生成 Go 包内的批处理类；
+// 另一个批量桥接多个单元的旧行为改名为 --units。
+func TestBridgeBatchSpec(t *testing.T) {
+	root := t.TempDir()
+	src := `def slugify(text: str, max_length: int) -> str:
+    return text[:max_length].lower()
+`
+	if err := os.WriteFile(filepath.Join(root, "mod.py"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port := filepath.Join(t.TempDir(), "port")
+	if code := run(t, "bridge", root, "mod.py", "--out", port, "--batch", "slugify:text"); code != 0 {
+		t.Fatalf("bridge --batch 退出码 = %d", code)
+	}
+	body, err := os.ReadFile(filepath.Join(port, "batch.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "type SlugifyBatch struct") {
+		t.Fatalf("batch.go = %s", body)
+	}
+	m, err := gotarget.ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Batches) != 1 || m.Batches[0].Function != "slugify" || m.Batches[0].Param != "text" {
+		t.Fatalf("manifest batches = %+v", m.Batches)
+	}
+	if code := run(t, "bridge", root, "mod.py", "--out", filepath.Join(t.TempDir(), "p2"), "--batch", "nope:text"); code != 2 {
+		t.Fatalf("未知函数的 --batch 退出码 = %d，期望 2", code)
+	}
+	if code := run(t, "bridge", root, "mod.py", "--out", filepath.Join(t.TempDir(), "p3"), "--batch", "slugify:nope"); code != 2 {
+		t.Fatalf("未知参数的 --batch 退出码 = %d，期望 2", code)
+	}
+}
+
+// 未标注的 .js 在 bridge 之前必须先用 JSDoc/兄弟 .d.ts 补类型；否则参数是 any，
+// 端口签名和 analyze 的 bridgeable 判断都会错。
+func TestBridgeJSDocTypes(t *testing.T) {
+	root := t.TempDir()
+	src := `/**
+ * @param {string} text
+ * @returns {string}
+ */
+export function shout(text) {
+  return text + "!";
+}
+`
+	if err := os.WriteFile(filepath.Join(root, "m.js"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port := filepath.Join(t.TempDir(), "port")
+	if code := run(t, "bridge", root, "m.js", "--out", port); code != 0 {
+		t.Fatalf("bridge 退出码 = %d", code)
+	}
+	m, err := gotarget.ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Functions) != 1 {
+		t.Fatalf("functions = %+v", m.Functions)
+	}
+	fn := m.Functions[0]
+	if fn.Params[0].Type.Kind != model.String || len(fn.Results) != 1 || fn.Results[0].Kind != model.String {
+		t.Fatalf("JSDoc 类型没有写进 manifest：%+v", fn)
+	}
+}
+
+// bridge 的状态外泄分析（rust 的 state_through_calls_with）：直接读时钟/单例的
+// 函数留在 Java；调用别的单元里这样做过的函数也要沿调用链留下。
+func TestBridgeKeepsStateReadersAndCallers(t *testing.T) {
+	root := t.TempDir()
+	writeJava := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJava("demo/Helper.java", `package demo;
+
+public final class Helper {
+    private Helper() {}
+
+    public static long now() {
+        return System.currentTimeMillis();
+    }
+}
+`)
+	writeJava("demo/App.java", `package demo;
+
+public final class App {
+    private static int hits = 0;
+
+    private App() {}
+
+    public static int bump() {
+        hits = hits + 1;
+        return hits;
+    }
+
+    public static String stamp() {
+        return Long.toString(Helper.now());
+    }
+
+    public static String echo(String s) {
+        return s;
+    }
+
+    public static String service() {
+        return Service.getInstance().name();
+    }
+}
+`)
+	port := filepath.Join(t.TempDir(), "port")
+	if code := run(t, "bridge", root, "demo/App.java", "--out", port); code != 0 {
+		t.Fatalf("bridge 退出码 = %d", code)
+	}
+	m, err := gotarget.ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]string{}
+	for _, f := range m.Functions {
+		kept[f.Name] = f.Kept
+	}
+	if !strings.Contains(kept["stamp"], "calls `Helper.now`, which reads the clock") {
+		t.Fatalf("stamp kept = %q", kept["stamp"])
+	}
+	if !strings.HasPrefix(kept["service"], "reads app state (") {
+		t.Fatalf("service kept = %q", kept["service"])
+	}
+	if kept["echo"] != "" {
+		t.Fatalf("echo kept = %q", kept["echo"])
+	}
+	if !strings.HasPrefix(kept["bump"], "reads app state (the static field `hits`)") {
+		t.Fatalf("bump kept = %q", kept["bump"])
 	}
 }

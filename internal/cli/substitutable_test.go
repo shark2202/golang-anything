@@ -27,6 +27,7 @@ func TestSubstitutabilityS1(t *testing.T) {
 	if code := run(t, "bridge", repo, "textkit/slug.py", "--kind", "c-shared", "--out", port); code != 0 {
 		t.Fatalf("bridge --kind c-shared 退出码 = %d", code)
 	}
+	addXText(t, port)
 	manifest, err := gotarget.ReadManifest(port)
 	if err != nil {
 		t.Fatal(err)

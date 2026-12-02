@@ -6,6 +6,7 @@ package drivers
 // 参数为源根目录、点分模块名、输入用例、输出用例。它按调用方的方式导入模块，并记录每次
 // 记录每次调用返回或抛出的内容。
 const PythonRecord = `# 由 golang-anything 生成。为 record 运行原始模块。
+import asyncio
 import base64
 import importlib
 import inspect
@@ -35,6 +36,9 @@ def dec(v):
 
 
 def enc(v):
+    handle = getattr(v, "__ga_handle__", None) if callable(v) else None
+    if handle is not None:
+        return {"$callback": handle}
     if v is None or isinstance(v, bool):
         return v
     if isinstance(v, str):
@@ -84,8 +88,37 @@ def main():
             case = {"fn": fn, "args": call.get("args", [])}
             if kwargs:
                 case["kwargs"] = call["kwargs"]
+            traces = {}
             try:
                 func = getattr(mod, fn)
+
+                def resolve(v):
+                    if isinstance(v, dict) and len(v) == 1 and "$callback" in v:
+                        handle = v["$callback"]
+                        target = getattr(mod, handle)
+
+                        def wrapper(*a, **kw):
+                            entry = {"args": enc(list(a))}
+                            try:
+                                r = target(*a, **kw)
+                            except BaseException as e:
+                                entry["err"] = type(e).__name__ + ": " + str(e)
+                                traces.setdefault(handle, []).append(entry)
+                                raise
+                            entry["ok"] = enc(r)
+                            traces.setdefault(handle, []).append(entry)
+                            return r
+
+                        wrapper.__ga_handle__ = handle
+                        return wrapper
+                    if isinstance(v, list):
+                        return [resolve(x) for x in v]
+                    if isinstance(v, dict):
+                        return {k: resolve(x) for k, x in v.items()}
+                    return v
+
+                args = [resolve(a) for a in args]
+                kwargs = {k: resolve(v) for k, v in kwargs.items()}
                 # Go has no default arguments: record the effective call, defaults included.
                 try:
                     bound = inspect.signature(func).bind(*args, **kwargs)
@@ -101,10 +134,23 @@ def main():
                     case["args"] = enc(full)
                 except (TypeError, ValueError):
                     pass
-                result = func(*args, **kwargs)
+                if inspect.isasyncgenfunction(func):
+                    async def drain():
+                        return [enc(x) async for x in func(*args, **kwargs)]
+                    result = {"$iter": asyncio.run(drain())}
+                elif inspect.isgeneratorfunction(func):
+                    result = {"$iter": [enc(x) for x in func(*args, **kwargs)]}
+                elif inspect.iscoroutinefunction(func):
+                    result = asyncio.run(func(*args, **kwargs))
+                else:
+                    result = func(*args, **kwargs)
                 case["ok"] = enc(result)
+                if traces:
+                    case["callbacks"] = traces
             except BaseException as e:
                 case["err"] = type(e).__name__ + ": " + str(e)
+                if traces:
+                    case["callbacks"] = traces
             out.write(json.dumps(case, ensure_ascii=False, allow_nan=False) + "\n")
 
 

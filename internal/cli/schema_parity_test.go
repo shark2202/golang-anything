@@ -157,10 +157,19 @@ func TestGateJSONShape(t *testing.T) {
 		{Name: "behavior", Passed: false, Detail: "", Fix: "运行 diff"},
 	})
 	obj := marshalObject(t, outcome)
-	requireKeys(t, "gate", obj, "passed", "checks")
+	requireKeys(t, "gate", obj, "passed", "failed", "checks", "comparison", "notes")
 	if obj["passed"] != false {
 		t.Fatalf("passed = %v", obj["passed"])
 	}
+	failed, ok := obj["failed"].([]any)
+	if !ok || len(failed) != 1 || failed[0] != "behavior" {
+		t.Fatalf("failed = %#v", obj["failed"])
+	}
+	comparison, ok := obj["comparison"].(map[string]any)
+	if !ok {
+		t.Fatalf("comparison = %#v", obj["comparison"])
+	}
+	requireKeys(t, "gate comparison", comparison, "float_tolerance", "ignore_key_order", "known_diffs", "dropped")
 	checks, ok := obj["checks"].([]any)
 	if !ok || len(checks) != 2 {
 		t.Fatalf("checks = %v", obj["checks"])
@@ -173,6 +182,30 @@ func TestGateJSONShape(t *testing.T) {
 	empty := marshalObject(t, gotarget.Outcome(nil))
 	if _, ok := empty["checks"].([]any); !ok {
 		t.Fatalf("空 checks 应为数组：%v", empty["checks"])
+	}
+	if _, ok := empty["failed"].([]any); !ok {
+		t.Fatalf("空 failed 应为数组：%v", empty["failed"])
+	}
+	if _, ok := empty["notes"].([]any); !ok {
+		t.Fatalf("空 notes 应为数组：%v", empty["notes"])
+	}
+
+	ctx := gotarget.GateContext{
+		Behavior: &gotarget.Count{Matched: 2, Total: 3},
+		Comparison: gotarget.Loosening{FloatTolerance: func() *float64 { f := 1e-9; return &f }(),
+			KnownDiffs: 1, Dropped: 2},
+		Notes: []string{"accepted 1 known-diffs entry"},
+	}
+	full := marshalObject(t, gotarget.OutcomeFrom([]gotarget.Check{{Name: "fmt", Passed: true, Detail: "ok"}}, ctx))
+	behavior, ok := full["behavior"].(map[string]any)
+	if !ok || behavior["matched"] != float64(2) || behavior["total"] != float64(3) {
+		t.Fatalf("behavior = %#v", full["behavior"])
+	}
+	if comparison, ok := full["comparison"].(map[string]any); !ok || comparison["dropped"] != float64(2) {
+		t.Fatalf("comparison = %#v", full["comparison"])
+	}
+	if notes, ok := full["notes"].([]any); !ok || len(notes) != 1 {
+		t.Fatalf("notes = %#v", full["notes"])
 	}
 }
 
@@ -195,6 +228,18 @@ func TestDiffJSONShape(t *testing.T) {
 		"skipped", "sourceChanged", "mismatches", "output")
 	if obj["schema"] != "golang-anything/diff@1" || obj["total"] != float64(2) {
 		t.Fatalf("diff = %v", obj)
+	}
+	// 戳记与放宽说明：有值才出现（rust 的 at/port/notes）。
+	stamped := marshalObject(t, gotarget.DiffResult{Cases: 1, At: "2026-12-01T00:00:00Z",
+		Port: "0123456789abcdef", Notes: []string{"浮点容差 1e-9：数字按相对误差比较，不是逐位相同"}}.JSON())
+	if stamped["at"] != "2026-12-01T00:00:00Z" || stamped["port"] != "0123456789abcdef" {
+		t.Fatalf("diff 戳记 = %v", stamped)
+	}
+	if notes, ok := stamped["notes"].([]any); !ok || len(notes) != 1 {
+		t.Fatalf("diff.notes = %v", stamped["notes"])
+	}
+	if _, ok := obj["at"]; ok {
+		t.Fatal("没有戳记时不应输出 at")
 	}
 	// rust-anything 用 total 而不是 cases；旧的 cases 字段不再出现。
 	requireNoKey(t, "diff", obj, "cases")
@@ -248,22 +293,47 @@ func TestAppJSONShapes(t *testing.T) {
 	record := apppkg.RecordResult{
 		Schema: "golang-anything/app-record@1", Repo: "/r", Name: "app",
 		Run: []string{"python3", "cli.py"}, Cases: 1, Config: "{}", CasesFile: "/r/cases.jsonl",
+		Unstable: []string{}, Dir: "/r", Noise: []any{}, Noisy: []string{},
+		TimedOut: []string{}, Recorded: []string{}, Stale: []string{}, Kept: []string{},
 	}
 	obj := marshalObject(t, record)
-	requireKeys(t, "app record", obj, "schema", "repo", "name", "run", "cases", "config", "cases_file")
+	requireKeys(t, "app record", obj, "schema", "repo", "name", "run", "cases", "config", "cases_file",
+		"dir", "examples", "inputs", "traps", "noisy", "noise", "unstable",
+		"timed_out", "recorded", "stale", "kept")
 
 	replay := apppkg.ReplayResult{
 		Schema: "golang-anything/app-replay@1", Repo: "/r", Command: []string{"./app"},
 		Cases: 1, Passed: 1, Rows: []apppkg.ReplayRow{}, Report: "/r/report.md",
+		Build: []string{"./app"}, Total: 1, Failures: []apppkg.ReplayFailure{},
 	}
 	obj = marshalObject(t, replay)
-	requireKeys(t, "app replay", obj, "schema", "repo", "command", "cases", "passed", "failed", "rows", "report")
+	requireKeys(t, "app replay", obj, "schema", "repo", "command", "cases", "passed", "failed", "rows", "report",
+		"build", "total", "skipped", "failures", "fallback")
 
 	drift := apppkg.DriftResult{
-		Schema: "golang-anything/app-drift@1", Original: replay, Build: replay, Report: "/r/drift.md",
+		Schema: "golang-anything/app-drift@1", Original: replay, BuildResult: replay, Report: "/r/drift.md",
+		Build: []string{"./app"}, Cases: 1, Changed: []apppkg.ReplayRow{},
+		Failing: []apppkg.ReplayRow{}, New: []string{}, Drifted: false,
 	}
 	obj = marshalObject(t, drift)
-	requireKeys(t, "app drift", obj, "schema", "original_changed", "build_failed", "original", "build", "report")
+	requireKeys(t, "app drift", obj, "schema", "original_changed", "build_failed", "original", "build_result", "report",
+		"build", "cases", "changed", "failing", "new", "drifted")
+}
+
+func TestDoctorJSONShape(t *testing.T) {
+	obj := marshalObject(t, doctorReport{Checks: []doctorCheck{{
+		Name: "go", Status: "ok", Required: true, Detail: "go1.26", Version: "go1.26", OK: true,
+	}}})
+	requireKeys(t, "doctor", obj, "checks")
+	checks, ok := obj["checks"].([]any)
+	if !ok || len(checks) != 1 {
+		t.Fatalf("doctor checks = %#v", obj["checks"])
+	}
+	check := checks[0].(map[string]any)
+	requireKeys(t, "doctor check", check, "name", "status", "required", "detail", "ok")
+	if check["status"] != "ok" || check["required"] != true {
+		t.Fatalf("doctor check = %#v", check)
+	}
 }
 
 func TestSetupReportShape(t *testing.T) {
@@ -274,7 +344,14 @@ func TestSetupReportShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	obj := marshalObject(t, report)
-	requireKeys(t, "setup", obj, "schema", "repo", "agents", "results", "changed")
+	requireKeys(t, "setup", obj, "schema", "repo", "agents", "results", "changed",
+		"command", "changes", "dry_run")
+	if obj["command"] != "/tmp/golang-anything" || obj["dry_run"] != true {
+		t.Fatalf("setup rust 同形字段 = %#v", obj)
+	}
+	if changes, ok := obj["changes"].([]any); !ok || len(changes) != 2 {
+		t.Fatalf("setup changes = %#v", obj["changes"])
+	}
 	if len(report.Results) != 2 || len(report.Agents) != 2 {
 		t.Fatalf("setup 多 agent = %#v", report)
 	}

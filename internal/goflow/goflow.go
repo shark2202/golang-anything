@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"golang-anything/internal/analyze"
+	"golang-anything/internal/cases"
 	"golang-anything/internal/model"
 	"golang-anything/internal/profile"
 )
@@ -27,7 +28,13 @@ type Options struct {
 	Agent    string
 	Command  []string
 	Timeout  time.Duration
+	// MinCases 是在 `go` 把端口交给 agent 或打开之前，录制用例里不抛错的最少条数：
+	// 只用十来条（其中一半还是异常）验证的端口说明不了原程序的行为。
+	MinCases int
 }
+
+// DefaultMinCases 是 min-cases 的默认值，与 rust-anything 的 go::DEFAULT_MIN_CASES 相同。
+const DefaultMinCases = 20
 
 // Result 是 go 的一次执行摘要。
 type Result struct {
@@ -108,6 +115,15 @@ func Run(opts Options) (Result, error) {
 	if err != nil {
 		return res, fmt.Errorf("record：%v\n%s", err, recordOut)
 	}
+	total, threw, err := countCases(res.Port)
+	if err != nil {
+		return res, fmt.Errorf("record：%w", err)
+	}
+	if thin := thinRecording(total, threw, opts.MinCases, res.Port, chosen.Name); thin != "" {
+		res.Gated = false
+		res.Next = thin
+		return res, nil
+	}
 	gateOut, err := run(self, root, "gate", res.Port)
 	res.Gate = gateOut
 	res.Gated = err == nil
@@ -160,6 +176,40 @@ func unitForFile(report analyze.Report, file, root string) string {
 		}
 	}
 	return ""
+}
+
+// countCases 返回录制用例总数与其中在原程序里抛错的条数。
+func countCases(port string) (total, threw int, err error) {
+	f, err := os.Open(filepath.Join(port, "cases.jsonl"))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	recs, err := cases.ReadRecorded(f)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, r := range recs {
+		if r.Err != nil {
+			threw++
+		}
+	}
+	return len(recs), threw, nil
+}
+
+// thinRecording 在“不抛错的用例太少”时给出停下来的说明，够多时返回空串：
+// 十来条用例、一半还是异常的录制证明不了端口的行为（rust-anything 的 Stage::Thin）。
+func thinRecording(total, threw, min int, port, fn string) string {
+	ok := total - threw
+	if ok >= min {
+		return ""
+	}
+	return fmt.Sprintf(
+		"%d 条录制用例（其中 %d 条在原程序里抛错），不抛错的有 %d 条，至少需要 %d 条：这么少的用例说明不了端口的行为。\n"+
+			"为该函数录制更多输入：`golang-anything record %s --inputs <file>`（JSONL：{\"fn\": \"%s\", \"args\": [...]}，"+
+			"参数取自真实调用和边界情况且不抛错），或提高 --count，然后重跑同一个 go。"+
+			"函数本身可选输入很少时用 --min-cases 降低门槛。",
+		total, threw, ok, min, port, fn)
 }
 
 func run(bin, dir string, args ...string) (string, error) {

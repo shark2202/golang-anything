@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"golang-anything/internal/model"
@@ -29,6 +30,11 @@ func WritePort(m model.Manifest, outDir string, force bool) error {
 	files := map[string]string{
 		"go.mod":  portGoMod(m),
 		"port.go": portSource(m),
+	}
+	if batch, err := BatchSource(m); err != nil {
+		return err
+	} else if batch != "" {
+		files["batch.go"] = batch
 	}
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(outDir, name), []byte(text), 0o644); err != nil {
@@ -138,7 +144,106 @@ func portSource(m model.Manifest) string {
 		}
 		b.WriteString("}\n")
 	}
+	b.WriteString(portClassSource(m))
 	return b.String()
+}
+
+// portClassSource emits the Go shapes the handle bridge dispatches to:
+// string-valued enums, pointer classes with exported fields, a New<Class>
+// constructor and pointer-receiver methods. Function bodies are TODO stubs,
+// just like package-level functions.
+func portClassSource(m model.Manifest) string {
+	var b strings.Builder
+	for _, class := range m.Classes {
+		if ok, _ := class.Bridgeable(); !ok {
+			continue
+		}
+		if class.Kind == "enum" {
+			fmt.Fprintf(&b, "\n// %s 是自定义枚举（字符串底层）。\ntype %s string\n\nconst (\n", class.GoName, class.GoName)
+			for _, member := range class.EnumMembers {
+				fmt.Fprintf(&b, "\t%s%s %s = %s\n", class.GoName, model.GoName(member.Name), class.GoName, strconv.Quote(member.Value))
+			}
+			b.WriteString(")\n")
+			continue
+		}
+		fmt.Fprintf(&b, "\n// %s 移植自 %s（第 %d 行）。实例以不透明句柄跨桥。\ntype %s struct {\n", class.GoName, m.Unit, class.Line, class.GoName)
+		for _, field := range class.Fields {
+			fmt.Fprintf(&b, "\t%s %s\n", field.GoName, field.Type.GoType())
+		}
+		b.WriteString("}\n")
+		params := classParams(class.Constructor, "ctor")
+		fmt.Fprintf(&b, "\n// New%s 是 %s 的构造函数。\nfunc New%s(%s) (*%s, error) {\n", class.GoName, class.Name, class.GoName, strings.Join(params, ", "), class.GoName)
+		fmt.Fprintf(&b, "\treturn nil, errors.New(%q)\n}\n", "尚未移植构造函数: "+class.Name)
+		for _, method := range class.Methods {
+			names := methodParamNames(method)
+			var decl []string
+			for i, p := range method.Params {
+				decl = append(decl, names[i]+" "+p.Type.GoType())
+			}
+			results := make([]string, len(method.Results))
+			for i, r := range method.Results {
+				results[i] = r.GoType()
+			}
+			if method.Fallible {
+				results = append(results, "error")
+			}
+			ret := ""
+			switch len(results) {
+			case 0:
+			case 1:
+				ret = " " + results[0]
+			default:
+				ret = " (" + strings.Join(results, ", ") + ")"
+			}
+			fmt.Fprintf(&b, "\n// %s 移植自 %s（第 %d 行）。\n", method.GoName, m.Unit, method.Line)
+			fmt.Fprintf(&b, "func (o *%s) %s(%s)%s {\n", class.GoName, method.GoName, strings.Join(decl, ", "), ret)
+			var zeros []string
+			for _, r := range method.Results {
+				zeros = append(zeros, r.Zero())
+			}
+			errValue := fmt.Sprintf("errors.New(%q)", "尚未移植: "+class.Name+"."+method.Name)
+			if method.Fallible {
+				if len(zeros) == 0 {
+					fmt.Fprintf(&b, "\treturn %s\n", errValue)
+				} else {
+					fmt.Fprintf(&b, "\treturn %s, %s\n", strings.Join(zeros, ", "), errValue)
+				}
+			} else if len(zeros) > 0 {
+				fmt.Fprintf(&b, "\treturn %s\n", strings.Join(zeros, ", "))
+			} else {
+				b.WriteString("\t// TODO：移植方法体。\n")
+			}
+			b.WriteString("}\n")
+		}
+	}
+	return b.String()
+}
+
+func classParams(params []model.Param, prefix string) []string {
+	var out []string
+	for i, p := range params {
+		name := model.GoParam(p.Name)
+		if name == "" {
+			name = fmt.Sprintf("%s%d", prefix, i)
+		}
+		out = append(out, name+" "+p.Type.GoType())
+	}
+	return out
+}
+
+func methodParamNames(fn model.Func) []string {
+	used := map[string]bool{"err": true, "o": true}
+	out := make([]string, len(fn.Params))
+	for i, p := range fn.Params {
+		name := model.GoParam(p.Name)
+		base := name
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s%d", base, n)
+		}
+		used[name] = true
+		out[i] = name
+	}
+	return out
 }
 
 func paramNames(fn model.Func) []string {
@@ -157,4 +262,17 @@ func paramNames(fn model.Func) []string {
 		out[i] = name
 	}
 	return out
+}
+
+// SetEndState 把端口走完后原代码的去向写进 manifest（rust bridge::set_end_state）。
+func SetEndState(portDir, state string) error {
+	if err := model.CheckEndState(state); err != nil {
+		return err
+	}
+	m, err := ReadManifest(portDir)
+	if err != nil {
+		return err
+	}
+	m.EndState = state
+	return WriteManifest(portDir, m)
 }

@@ -17,6 +17,7 @@ import (
 	"golang-anything/internal/pin"
 	"golang-anything/internal/proc"
 	"golang-anything/internal/risks"
+	"golang-anything/internal/sandbox"
 	"golang-anything/internal/tsparse"
 )
 
@@ -92,6 +93,13 @@ func (a tsAdapter) Record(work string, m model.Manifest, casesIn, out string, op
 	cmd.Env = pin.ApplyNodeEnv(cmd.Env, opts.Pin, opts.PinDir)
 	if opts.CoverageDir != "" {
 		cmd.Env = append(cmd.Env, "NODE_V8_COVERAGE="+opts.CoverageDir)
+	}
+	if opts.Sandbox != nil {
+		wrapped, err := sandbox.Wrap(cmd, *opts.Sandbox)
+		if err != nil {
+			return err
+		}
+		cmd = wrapped
 	}
 	output, err := proc.Run(cmd, opts.Timeout)
 	if err != nil {
@@ -384,6 +392,8 @@ func parseTS(relPath string, src []byte) model.Unit {
 		}
 		unit.Funcs = append(unit.Funcs, tsFunc(decl, ref.Name, unit.Module, resolver))
 	}
+	unit.Classes = tsClasses(file, resolver)
+	model.LinkClasses(unit.Classes, unit.Funcs)
 	unit.Risks = tsRisks(strings.Split(string(src), "\n"))
 	return unit
 }
@@ -422,6 +432,7 @@ func tsFunc(decl tsparse.Func, name, module string, resolver *tsParser) model.Fu
 		Static:   true,
 		Receiver: module,
 		Line:     decl.Line,
+		Calls:    decl.Calls,
 	}
 	variadic, destructured := false, false
 	for _, p := range decl.Params {
@@ -459,10 +470,6 @@ func tsFunc(decl tsparse.Func, name, module string, resolver *tsParser) model.Fu
 		fn.Params = append(fn.Params, param)
 	}
 	switch {
-	case decl.Async:
-		fn.Kept = "async function"
-	case decl.Generator:
-		fn.Kept = "generator"
 	case decl.Generic:
 		fn.Kept = "generic function"
 	case variadic:
@@ -470,13 +477,32 @@ func tsFunc(decl tsparse.Func, name, module string, resolver *tsParser) model.Fu
 	case destructured:
 		fn.Kept = "destructured parameter"
 	}
-	if decl.HasReturn {
-		if strings.HasPrefix(strings.TrimSpace(decl.Return), "Promise") || decl.Async {
-			fn.Kept = "async function"
-		} else if ret := resolver.resolveType(decl.Return); ret.Kind != model.Void {
+	fn.Async = decl.Async
+	fn.Generator = decl.Generator || isGeneratorReturn(decl.Return)
+	if decl.Async && fn.Generator {
+		fn.Kept = "async generator"
+	}
+	switch {
+	case fn.Generator:
+		yield, unsupported := generatorYield(decl.Return, resolver)
+		if unsupported != "" {
+			fn.Kept = unsupported
+			break
+		}
+		fn.Results = []model.Type{{Kind: model.Stream, Elem: &yield}}
+	case fn.Async:
+		if decl.HasReturn {
+			if ret := asyncResult(decl.Return, resolver); ret.Kind != model.Void {
+				fn.Results = []model.Type{ret}
+			}
+		} else {
+			fn.Results = []model.Type{{Kind: model.Any}}
+		}
+	case decl.HasReturn:
+		if ret := resolver.resolveType(decl.Return); ret.Kind != model.Void {
 			fn.Results = []model.Type{ret}
 		}
-	} else {
+	default:
 		fn.Results = []model.Type{{Kind: model.Any}}
 	}
 	return fn
@@ -1026,10 +1052,6 @@ func (p *tsParser) function(name string, r tsRaw, module string) model.Func {
 		Line:     r.line,
 	}
 	switch {
-	case r.async:
-		fn.Kept = "async function"
-	case r.gen:
-		fn.Kept = "generator"
 	case r.generic:
 		fn.Kept = "generic function"
 	case variadic:
@@ -1037,17 +1059,86 @@ func (p *tsParser) function(name string, r tsRaw, module string) model.Func {
 	case destructured:
 		fn.Kept = "destructured parameter"
 	}
-	if strings.TrimSpace(r.ret) != "" {
+	fn.Async = r.async
+	fn.Generator = r.gen || isGeneratorReturn(r.ret)
+	if r.async && fn.Generator {
+		fn.Kept = "async generator"
+	}
+	switch {
+	case fn.Generator:
+		yield, unsupported := generatorYield(r.ret, p)
+		if unsupported != "" {
+			fn.Kept = unsupported
+			break
+		}
+		fn.Results = []model.Type{{Kind: model.Stream, Elem: &yield}}
+	case fn.Async:
+		if strings.TrimSpace(r.ret) != "" {
+			ret := asyncResult(r.ret, p)
+			if ret.Kind != model.Void {
+				fn.Results = []model.Type{ret}
+			}
+		} else {
+			fn.Results = []model.Type{{Kind: model.Any}}
+		}
+	case strings.TrimSpace(r.ret) != "":
 		ret := p.resolveType(r.ret)
-		if strings.HasPrefix(strings.TrimSpace(r.ret), "Promise") || r.async {
-			fn.Kept = "async function"
-		} else if ret.Kind != model.Void {
+		if ret.Kind != model.Void {
 			fn.Results = []model.Type{ret}
 		}
-	} else {
+	default:
 		fn.Results = []model.Type{{Kind: model.Any}}
 	}
 	return fn
+}
+
+// isGeneratorReturn 报告返回注解是否是生成器/迭代器容器。没有 `*` 的
+// 函数也可能声明返回 Generator<T> 并返回一个已有序列。
+func isGeneratorReturn(ret string) bool {
+	name, _ := model.SplitGeneric(strings.TrimSpace(ret))
+	switch name {
+	case "Generator", "Iterator", "Iterable", "IterableIterator", "AsyncGenerator", "AsyncIterator", "AsyncIterable":
+		return true
+	}
+	return false
+}
+
+// asyncResult 取 Promise<T> 的 T；不是 Promise 时按声明类型本身处理。
+func asyncResult(text string, p *tsParser) model.Type {
+	text = strings.TrimSpace(text)
+	name, args := model.SplitGeneric(text)
+	switch name {
+	case "Promise", "PromiseLike":
+		if len(args) == 1 {
+			return p.resolveType(args[0])
+		}
+		return model.Type{Kind: model.Any}
+	}
+	return p.resolveType(text)
+}
+
+// generatorYield 取 Generator<T, ...> / Iterator<T> / Iterable<T> /
+// IterableIterator<T> 的 T。异步生成器与无法识别的返回类型留在源语言。
+func generatorYield(text string, p *tsParser) (model.Type, string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return model.Type{Kind: model.Any}, ""
+	}
+	name, args := model.SplitGeneric(text)
+	switch name {
+	case "AsyncGenerator", "AsyncIterable", "AsyncIterator", "AsyncIterableIterator":
+		return model.Type{}, "async generator"
+	case "Generator", "IterableIterator", "Iterator", "Iterable", "ReadonlyArray", "Array":
+		if len(args) == 0 {
+			return model.Type{Kind: model.Any}, ""
+		}
+		return p.resolveType(args[0]), ""
+	case "Promise":
+		// Promise<Iterator<T>> is not a generator; the declared function is
+		// async without yield state we can reproduce.
+		return model.Type{}, "async generator"
+	}
+	return p.resolveType(text), ""
 }
 
 func (p *tsParser) params(text string) ([]model.Param, bool, bool) {

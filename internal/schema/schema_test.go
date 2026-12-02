@@ -93,6 +93,17 @@ func TestGateSchema(t *testing.T) {
 	})
 	require.NoError(t, schema.Validate("gate", outcome))
 	require.NoError(t, schema.Validate("gate", gotarget.Outcome(nil)))
+
+	withContext := gotarget.OutcomeFrom([]gotarget.Check{{Name: "fmt", Passed: true, Detail: "ok"}},
+		gotarget.GateContext{
+			Behavior: &gotarget.Count{Matched: 3, Total: 3},
+			Comparison: gotarget.Loosening{
+				FloatTolerance: func() *float64 { f := 1e-9; return &f }(),
+				IgnoreKeyOrder: true, KnownDiffs: 1, Dropped: 2,
+			},
+			Notes: []string{"note"},
+		})
+	require.NoError(t, schema.Validate("gate", withContext))
 }
 
 func TestAppSchemas(t *testing.T) {
@@ -100,6 +111,9 @@ func TestAppSchemas(t *testing.T) {
 		Schema: "golang-anything/app-record@1", Repo: "/r", Name: "app",
 		Run: []string{"python3", "cli.py"}, Cases: 1, Unstable: []string{"logs"},
 		Config: "/r/go/app-cases/golang-anything.json", CasesFile: "/r/go/app-cases/cases.jsonl",
+		Dir: "/r", Examples: 1, Inputs: 2, Traps: 3, TrapsDropped: 0,
+		Noisy: []string{}, Noise: []any{}, TimedOut: []string{},
+		Recorded: []string{"add"}, Stale: []string{}, Kept: []string{},
 	}
 	require.NoError(t, schema.Validate("app-record", record))
 
@@ -111,26 +125,37 @@ func TestAppSchemas(t *testing.T) {
 			Diff: []string{"- 3", "+ 3"},
 		}},
 		Report: "/r/go/app-cases/replay-report.md",
+		Build:  []string{"./app"}, Total: 1, Skipped: 0,
+		Failures: []apppkg.ReplayFailure{},
 	}
 	require.NoError(t, schema.Validate("app-replay", replay))
 
 	drift := apppkg.DriftResult{
 		Schema: "golang-anything/app-drift@1", OriginalChanged: false, BuildFailed: true,
-		Original: replay, Build: replay, Report: "/r/go/app-cases/drift-report.md",
+		Original: replay, BuildResult: replay, Report: "/r/go/app-cases/drift-report.md",
+		Build: []string{"./app"}, Cases: 1, Changed: []apppkg.ReplayRow{},
+		Failing: []apppkg.ReplayRow{}, New: []string{}, Drifted: true,
 	}
 	require.NoError(t, schema.Validate("app-drift", drift))
 
 	// 没有 Go 构建命令时 Drift 留下空回放；它仍必须符合 app-replay 契约。
 	emptyBuild := apppkg.DriftResult{
 		Schema: "golang-anything/app-drift@1", Original: replay,
-		Build:  apppkg.ReplayResult{Schema: "golang-anything/app-replay@1", Repo: "/r"},
+		BuildResult: apppkg.ReplayResult{
+			Schema: "golang-anything/app-replay@1", Repo: "/r",
+			Build: []string{}, Total: 0, Failures: []apppkg.ReplayFailure{},
+		},
 		Report: "/r/go/app-cases/drift-report.md",
+		Build:  nil, Cases: 0, Changed: []apppkg.ReplayRow{},
+		Failing: []apppkg.ReplayRow{}, New: []string{}, Drifted: false,
 	}
 	require.NoError(t, schema.Validate("app-drift", emptyBuild))
 
 	front := apppkg.FrontDoorResult{
 		Schema: "golang-anything/app-front-door@1", Repo: "/r",
 		Main: "/r/go/app/main.go", Binary: "/r/go/app/app", Replay: &replay,
+		Dir: "/r/go/app", Commands: []string{"add"}, Routes: []string{},
+		Api: []any{}, Flags: map[string]any{}, Files: []string{"/r/go/app/main.go"},
 	}
 	require.NoError(t, schema.Validate("app-front-door", front))
 
@@ -141,6 +166,8 @@ func TestAppSchemas(t *testing.T) {
 			Kind: "cli", Command: "add", Func: "Add", File: "wired.go", Line: 3,
 		}},
 		Scaffold: false, Binary: "/r/go/app/app", Replay: &replay,
+		CrateDir: "/r/unit", Switch: "GOLANG_ANYTHING_UNIT_UNIT",
+		Glue: "/r/go/app/wired_impl.go", GluePending: false,
 	}
 	require.NoError(t, schema.Validate("app-wire", wire))
 
@@ -149,6 +176,8 @@ func TestAppSchemas(t *testing.T) {
 		Cases: 1, Passed: 1, Fallback: 0, Handlers: 1,
 		Scaffold: false, StrictPassed: true, Pure: true,
 		Report: "/r/go/app-cases/lift-report.md",
+		Lifted: true, Blockers: []string{}, Checklist: []any{},
+		Units: []string{}, Removed: []string{}, Replay: &replay,
 	}
 	require.NoError(t, schema.Validate("app-lift", lift))
 

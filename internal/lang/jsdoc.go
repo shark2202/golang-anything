@@ -382,3 +382,58 @@ func ApplyDeclarations(root, file string, fns []model.Func) {
 		}
 	}
 }
+
+// ApplyJSDoc 用函数前面的 JSDoc 注释补全仍是 any 的参数和返回值。兄弟
+// .d.ts 优先：ApplyAnnotations 先跑 ApplyDeclarations，这里只填空。
+func ApplyJSDoc(source string, fns []model.Func) {
+	for i := range fns {
+		f := &fns[i]
+		if f.Line <= 0 {
+			continue
+		}
+		off, ok := lineOffset(source, f.Line)
+		if !ok {
+			continue
+		}
+		doc, ok := JSDocLeading(source, off)
+		if !ok {
+			continue
+		}
+		for pi := range f.Params {
+			if f.Params[pi].Type.Kind != model.Any {
+				continue
+			}
+			tag := doc.Param(f.Params[pi].Name)
+			if tag == nil || !tag.HasType || tag.Type == "" {
+				continue
+			}
+			f.Params[pi].Type = ParseShape(tag.Type)
+		}
+		if len(f.Results) == 1 && f.Results[0].Kind == model.Any && doc.HasRet && doc.Returns != "" {
+			f.Results = []model.Type{ParseShape(doc.Returns)}
+		}
+	}
+}
+
+// ApplyAnnotations 补全未标注的 JS 类型：先找兄弟 .d.ts/.d.mts/.d.cts，
+// 再用 JSDoc；已标注的参数/返回值不动。bridge 与 analyze 都走这一条路径，
+// 免得两个命令对同一个 .js 给出不同的签名。
+func ApplyAnnotations(root, file string, src []byte, fns []model.Func) {
+	ApplyDeclarations(root, file, fns)
+	ApplyJSDoc(string(src), fns)
+}
+
+func lineOffset(source string, line int) (int, bool) {
+	if line < 1 {
+		return 0, false
+	}
+	off := 0
+	for n := 1; n < line; n++ {
+		i := strings.IndexByte(source[off:], '\n')
+		if i < 0 {
+			return 0, false
+		}
+		off += i + 1
+	}
+	return off, true
+}

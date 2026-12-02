@@ -1,0 +1,175 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 对齐门禁（cli_parity/ast_contract/schema_parity/alignment_check）判的是"与哪一版
+      # rust-anything 对齐"，没有参考检出就判不了。版本必须与 ALIGNMENT_BASE.md 一致：
+      # 基准是 5.1.0 的提交 e38671a，不是 v5.1.0 这个 tag（tag 指向 b854acf，AST 函数数
+      # 与文档不一致）。换基准时三处一起改：ALIGNMENT_BASE.md、重新生成的生成文档、这里的 SHA。
+      - name: Check out the rust-anything reference
+        env:
+          RUST_ANYTHING_SHA: "e38671affffbd46b5fa59170aa7c9a0f1ca6b9d0"
+        run: |
+          git init -q ../rust-anything
+          git -C ../rust-anything remote add origin https://github.com/erkamyaman/rust-anything.git
+          git -C ../rust-anything fetch --depth 1 origin "$RUST_ANYTHING_SHA"
+          git -C ../rust-anything checkout -q FETCH_HEAD
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      # --sandbox 的 Linux 分支用 bubblewrap；没有它测试会 skip，skip 审计会红。
+      - name: bubblewrap for --sandbox
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - name: go test with a skip audit
+        run: |
+          if ! go test ./... -json > go-test.json 2>go-test.err; then
+            cat go-test.err >&2
+            python3 scripts/check_skips.py go-test.json --allow-file scripts/skip_allow.txt || true
+            exit 1
+          fi
+          python3 scripts/check_skips.py go-test.json --allow-file scripts/skip_allow.txt
+      - name: JSON output schemas
+        run: go test ./internal/schema -count=1 -v
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: python3 scripts/cli_flows.py --check
+      - run: python3 scripts/consistency_html.py --check
+      - run: python3 scripts/cli_parity.py --check
+      - run: python3 scripts/ast_contract.py --check
+      - run: python3 scripts/ast_contract.py --json > /dev/null
+      - run: python3 scripts/schema_parity.py --check
+      # 汇总对齐证据：生成文档同步、CLI/AST/schema 缺口为 0、STATUS 无过期说法。
+      - run: python3 scripts/alignment_check.py
+      - run: test -f INVARIANTS.md && test -f CLI_FLOWS.md && test -f ARCHITECTURE.md && test -f ALIGNMENT_SPEC.md && test -f AST_CONTRACT.md && test -f SCHEMA_PARITY.md
+
+  # The full acceptance suite on macOS. Python, Node and a JDK are all
+  # available, so the official cases and the Python/Node c-shared/WASM
+  # substitutability checks run instead of skipping. The Java JNA and
+  # ffi-napi hosts still skip: the runner has neither jar nor native module,
+  # and installs that are only test scaffolding do not belong in CI.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # 22.6+ is the first Node that strips TypeScript types with
+      # --experimental-strip-types, which the TS fixtures and drivers use.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.6"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Show available runtimes
+        run: |
+          go version
+          python3 --version || python --version
+          node --version
+          java -version
+          javac -version
+          go env CGO_ENABLED CC
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: go vet
+        run: go vet ./...
+      - name: acceptance (go test ./...)
+        run: go test ./... -count=1
+      - name: official and substitutability smoke
+        run: go test ./internal/cli -run 'TestOfficial|TestSubstitutability' -count=1 -v
+
+  # Windows has Python, Node and a JDK, but c-shared needs a MinGW gcc and
+  # the Java JNA / Node ffi-napi hosts are not installed. The Go tests skip
+  # those hosts; this job proves the portable packages and the Windows-only
+  # environment handling still work, and that every package compiles.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.6"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Ensure a C compiler for c-shared
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Find-Gcc {
+            $roots = @(
+              "C:\mingw64",
+              "C:\msys64\mingw64",
+              "C:\ProgramData\chocolatey\lib\mingw",
+              "C:\ProgramData\chocolatey\bin"
+            )
+            foreach ($root in $roots) {
+              if (-not (Test-Path $root)) { continue }
+              $hit = Get-ChildItem -Path $root -Filter gcc.exe -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+              if ($hit) { return $hit.DirectoryName }
+            }
+            $cmd = Get-Command gcc.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return (Split-Path $cmd.Source) }
+            return $null
+          }
+          $dir = Find-Gcc
+          if (-not $dir) {
+            choco install mingw --no-progress -y
+            $dir = Find-Gcc
+          }
+          if ($dir) {
+            Add-Content -Path $env:GITHUB_PATH -Value $dir
+            $env:PATH = "$dir;$env:PATH"
+            # A short "gcc" name is not enough: Go must find it from every
+            # child process, including tests that call `go build` directly.
+            go env -w CC="$dir\gcc.exe"
+            go env -w CGO_ENABLED=1
+            Write-Host "gcc: $dir\gcc.exe"
+          } else {
+            Write-Host "::warning::no MinGW gcc found; c-shared gates will skip"
+          }
+      - name: Show available runtimes
+        run: |
+          go version
+          python3 --version || python --version
+          node --version
+          java -version
+          javac -version
+          go env CGO_ENABLED CC
+          gcc --version | head -1 || echo "no gcc; c-shared tests will skip"
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: go vet
+        run: go vet ./...
+      - name: compile every package and test
+        run: go test ./... -run '^$' -count=1
+      - name: portable acceptance smoke
+        run: go test ./internal/model ./internal/cases ./internal/lang ./internal/analyze ./internal/risks ./internal/walk ./internal/wholeapp -count=1
+      - name: official and substitutability smoke (unavailable hosts skip)
+        run: go test ./internal/cli -run 'TestOfficial|TestSubstitutability' -count=1 -v
+      - name: c-shared and WASM relative-path builds
+        run: go test ./internal/cli -run 'TestRelativePortDir' -count=1 -v
+      - name: Windows env dedup
+        run: go test ./internal/app -run 'TestEmptyEffectEnvNameSurvivesWindowsEnvDedup' -count=1 -v

@@ -15,7 +15,14 @@
     "scaffold",
     "strictPassed",
     "pure",
-    "report"
+    "report",
+    "lifted",
+    "blockers",
+    "checklist",
+    "units",
+    "removed",
+    "replay",
+    "stage"
   ],
   "properties": {
     "schema": { "const": "golang-anything/app-lift@1" },
@@ -28,6 +35,30 @@
     "scaffold": { "type": "boolean" },
     "strictPassed": { "type": "boolean" },
     "pure": { "type": "boolean" },
-    "report": { "type": "string" }
+    "report": { "type": "string" },
+    "lifted": { "type": "boolean" },
+    "blockers": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "checklist": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "units": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "removed": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "replay": {
+      "oneOf": [
+        { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
+        { "type": "null" }
+      ]
+    },
+    "stage": { "type": ["string", "null"] }
   }
 }

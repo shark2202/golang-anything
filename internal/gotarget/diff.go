@@ -15,6 +15,7 @@ import (
 	"golang-anything/internal/model"
 	"golang-anything/internal/pin"
 	"golang-anything/internal/proc"
+	"golang-anything/internal/state"
 )
 
 // DiffResult 是一次回放的结果。
@@ -35,6 +36,12 @@ type DiffResult struct {
 	// Trend 与 rust-anything 的 DiffOutcome.trend 相同：port.go 最近几次
 	// 修改的通过数，以及是否连续几次没有进展。nil 时不输出。
 	Trend *Trend
+	// At/Port 是这次回放的戳记：什么时候、在哪个端口版本上跑出来的
+	// （rust 的 DiffOutcome.at/port）。
+	At   string
+	Port string
+	// Notes 是这次判定放宽了什么，一句话一条（rust 的 DiffOutcome.notes）。
+	Notes []string
 }
 
 // DiffJSON 是 `diff --json` 的顶层形状。字段名与 rust-anything 的
@@ -44,6 +51,8 @@ type DiffResult struct {
 // missing 与 mismatches 即使为空也输出为数组，与 rust-anything 的 Vec 一致。
 type DiffJSON struct {
 	Schema        string      `json:"schema"`
+	At            string      `json:"at,omitempty"`
+	Port          string      `json:"port,omitempty"`
 	Total         int         `json:"total"`
 	Passed        int         `json:"passed"`
 	Failed        int         `json:"failed"`
@@ -55,6 +64,7 @@ type DiffJSON struct {
 	Groups        []Group     `json:"groups,omitempty"`
 	StaleKnown    []KnownDiff `json:"stale_known,omitempty"`
 	Trend         *Trend      `json:"trend,omitempty"`
+	Notes         []string    `json:"notes,omitempty"`
 	Coverage      string      `json:"coverage,omitempty"`
 	Output        string      `json:"output"`
 }
@@ -71,6 +81,8 @@ func (r DiffResult) JSON() DiffJSON {
 	}
 	return DiffJSON{
 		Schema:        "golang-anything/diff@1",
+		At:            r.At,
+		Port:          r.Port,
 		Total:         r.Cases,
 		Passed:        r.Passed,
 		Failed:        r.Failed,
@@ -82,6 +94,7 @@ func (r DiffResult) JSON() DiffJSON {
 		Groups:        r.Groups,
 		StaleKnown:    r.StaleKnown,
 		Trend:         r.Trend,
+		Notes:         r.Notes,
 		Coverage:      r.CoverageLine,
 		Output:        r.Output,
 	}
@@ -100,6 +113,12 @@ func DiffWith(portDir string, tol float64, redact, errorMessages bool) (DiffResu
 	if err != nil {
 		return DiffResult{}, err
 	}
+	// 被中断的 fuzz 留下的临时用例先换回录制（另一个进程在写时不碰）。
+	if msg, err := RecoverInterrupted(portDir); err != nil {
+		return DiffResult{}, err
+	} else if msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
 	casesPath, err := filepath.Abs(filepath.Join(portDir, "cases.jsonl"))
 	if err != nil {
 		return DiffResult{}, err
@@ -110,6 +129,9 @@ func DiffWith(portDir string, tol float64, redact, errorMessages bool) (DiffResu
 // diffWithCases 回放指定用例文件，供 diff 和 fuzz 共用。
 func diffWithCases(portDir, casesPath string, tol float64, redact, errorMessages bool) (DiffResult, error) {
 	var res DiffResult
+	// 戳记取运行前的端口版本：运行中改端口不算到被检查的代码上。
+	stamp := state.New(portDir, "diff")
+	res.At, res.Port = stamp.At, stamp.Port
 	m, err := ReadManifest(portDir)
 	if err != nil {
 		return res, err
@@ -122,9 +144,10 @@ func diffWithCases(portDir, casesPath string, tol float64, redact, errorMessages
 		return res, err
 	}
 	files := map[string]string{
-		"go.mod":     diffGoMod(m),
-		"main.go":    diffMain(m, redact, errorMessages),
-		"runtime.go": diffRuntime,
+		"go.mod":      diffGoMod(m),
+		"main.go":     diffMain(m, redact, errorMessages),
+		"runtime.go":  diffRuntime,
+		"protocol.go": protocolDiffSource,
 	}
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(work, name), []byte(text), 0o644); err != nil {
@@ -138,7 +161,11 @@ func diffWithCases(portDir, casesPath string, tol float64, redact, errorMessages
 		res.RecordedAt = rf.RecordedAt
 		pinCfg = rf.Pin
 		if tol == 0 {
-			tol = rf.FloatTolerance
+			if m.FloatTolerance != nil {
+				tol = *m.FloatTolerance
+			} else {
+				tol = rf.FloatTolerance
+			}
 		}
 		if h, err := SourceHash(m); err == nil && h != rf.SourceHash {
 			res.SourceChanged = true
@@ -180,7 +207,24 @@ func diffWithCases(portDir, casesPath string, tol float64, redact, errorMessages
 			runErr = nil
 		}
 	}
+	res.Notes = diffNotes(res, tol)
 	return res, runErr
+}
+
+// diffNotes 是这次判定放宽了什么，一句话一条（rust 的 DiffOutcome.notes）：
+// 绿色的 diff 也不该把"实际比较得更松"藏起来。
+func diffNotes(res DiffResult, tol float64) []string {
+	var notes []string
+	if tol > 0 {
+		notes = append(notes, fmt.Sprintf("浮点容差 %v：数字按相对误差比较，不是逐位相同", tol))
+	}
+	if res.Accepted > 0 {
+		notes = append(notes, fmt.Sprintf("%d 条差异按 known-diffs 接受", res.Accepted))
+	}
+	if res.Skipped > 0 {
+		notes = append(notes, fmt.Sprintf("%d 条用例跳过（端口里没有这些函数）", res.Skipped))
+	}
+	return notes
 }
 
 var (

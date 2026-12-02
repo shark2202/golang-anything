@@ -43,6 +43,13 @@ type Report struct {
 	Agents  []string `json:"agents"`
 	Results []Result `json:"results"`
 	Changed bool     `json:"changed"`
+
+	// rust-anything setup::Report 的同名字段。
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	Changes []Result `json:"changes"`
+	Remove  bool     `json:"remove"`
+	DryRun  bool     `json:"dry_run"`
 }
 
 // ApplyMany 按顺序配置每个 agent；空列表等同于 claude（项目本地配置）。
@@ -54,7 +61,13 @@ func ApplyMany(opts Options, agents []string) (Report, error) {
 	if len(agents) == 0 {
 		agents = []string{"claude"}
 	}
-	report := Report{Schema: "golang-anything/setup@1", Repo: repo}
+	report := Report{Schema: "golang-anything/setup@1", Repo: repo,
+		Agents: []string{}, Results: []Result{}, Changes: []Result{},
+		Args: []string{"mcp"}, Remove: opts.Remove, DryRun: opts.DryRun}
+	report.Command = opts.Binary
+	if report.Command == "" {
+		report.Command, _ = os.Executable()
+	}
 	seen := map[string]bool{}
 	for _, agent := range agents {
 		agent = strings.ToLower(strings.TrimSpace(agent))
@@ -75,6 +88,7 @@ func ApplyMany(opts Options, agents []string) (Report, error) {
 			report.Changed = true
 		}
 	}
+	report.Changes = report.Results
 	return report, nil
 }
 

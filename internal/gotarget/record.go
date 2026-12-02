@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"golang-anything/internal/pin"
 	"golang-anything/internal/proc"
 	"golang-anything/internal/pyparse"
+	"golang-anything/internal/sandbox"
 	walkpkg "golang-anything/internal/walk"
 )
 
@@ -32,7 +34,11 @@ type RecordOptions struct {
 	FromTests bool
 	// TestCommand 是 `--from-tests -- <command>` 给出的测试命令；非空时执行测试并
 	// 捕获真实调用，为空时退回保守的 pytest 字面量解析。
-	TestCommand    []string
+	TestCommand []string
+	// AllowDropped 是驱动可以丢掉的用例数上限（record --allow-dropped N）。
+	AllowDropped int
+	// Sandbox 把原程序放进受限进程（record --sandbox）。
+	Sandbox        bool
 	PinClock       bool
 	NoPinClock     bool
 	FloatTolerance float64
@@ -75,6 +81,8 @@ type RecordResult struct {
 	// （没有命令时的保守静态解析）。
 	TestSource string
 	Coverage   *model.Coverage
+	// Dropped 是驱动没有给出结果的用例数。
+	Dropped int
 }
 
 // Record 生成用例，把原始程序跑两遍，保存一致的结果。两次
@@ -88,9 +96,34 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 	if err != nil {
 		return res, err
 	}
+	// record 会替换 cases.jsonl；与 fuzz/held-out 的写者互斥，并先恢复被中断的
+	// fuzz 留下的临时用例（rust 的 RecordingLock::take_recovered）。
+	lock, err := TakeRecordingLock(portDir, time.Minute)
+	if err != nil {
+		return res, err
+	}
+	defer lock.Release()
+	if msg, err := restoreLocked(portDir); err != nil {
+		return res, err
+	} else if msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
 	m, err := ReadManifest(portDir)
 	if err != nil {
 		return res, err
+	}
+	// rust-anything 把比较设置写在 manifest 里，record 会把这次的
+	// --float-tolerance 记下来；gate 再和 recorded-from.json 的快照对账。
+	var wantTol *float64
+	if opts.FloatTolerance > 0 {
+		tol := opts.FloatTolerance
+		wantTol = &tol
+	}
+	if !sameTolerance(m.FloatTolerance, wantTol) {
+		m.FloatTolerance = wantTol
+		if err := WriteManifest(portDir, m); err != nil {
+			return res, err
+		}
 	}
 	if err := validateRecordLanguageOptions(m, opts); err != nil {
 		return res, err
@@ -134,8 +167,8 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		calls = append(calls, extra...)
 	}
 	if opts.FromTests {
-		if m.Lang != model.Python {
-			return res, fmt.Errorf("--from-tests 目前只支持 Python 单元，%s 单元不支持", m.Lang)
+		if m.Lang != model.Python && m.Lang != model.Ts {
+			return res, fmt.Errorf("--from-tests 目前只支持 TS/JS 与 Python 单元，%s 单元不支持", m.Lang)
 		}
 		var extra []cases.Call
 		if len(opts.TestCommand) > 0 {
@@ -152,6 +185,9 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 				return res, fmt.Errorf("--from-tests：测试命令运行了，但没有调用 %s 的导出函数", m.Module)
 			}
 		} else {
+			if m.Lang == model.Ts {
+				return res, fmt.Errorf("--from-tests 对 TS/JS 单元需要测试命令，例如 --from-tests -- npx jest")
+			}
 			var exported []string
 			for _, fn := range m.Functions {
 				if ok, _ := fn.Bridgeable(); ok {
@@ -205,6 +241,7 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		runs = 2
 	}
 	recorded := make([][]cases.Recorded, 0, runs)
+	droppedTotal := 0
 	for i := 0; i < runs; i++ {
 		out := filepath.Join(work, fmt.Sprintf("run%d.jsonl", i+1))
 		if err := runDriver(m, work, casesIn, out, opts); err != nil {
@@ -219,11 +256,31 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		if err != nil {
 			return res, err
 		}
-		if len(recs) != len(calls) {
-			return res, fmt.Errorf("驱动写了 %d 条用例，期望 %d 条", len(recs), len(calls))
+		if len(recs) > len(calls) {
+			return res, fmt.Errorf("驱动写了 %d 条用例，多于请求的 %d 条", len(recs), len(calls))
+		}
+		if dropped := len(calls) - len(recs); dropped > 0 {
+			if dropped > opts.AllowDropped {
+				return res, fmt.Errorf("驱动丢了 %d 条用例（请求 %d，得到 %d）：结果无法编码或原程序结束了运行；确认后可用 --allow-dropped %d",
+					dropped, len(calls), len(recs), dropped)
+			}
+			if dropped > droppedTotal {
+				droppedTotal = dropped
+			}
 		}
 		recorded = append(recorded, recs)
 	}
+	if droppedTotal > 0 {
+		var err error
+		calls, recorded, err = alignDropped(calls, recorded)
+		if err != nil {
+			return res, err
+		}
+		if len(calls) == 0 {
+			return res, fmt.Errorf("所有用例都被驱动丢掉（--allow-dropped %d）", opts.AllowDropped)
+		}
+	}
+	res.Dropped = droppedTotal
 
 	lines := make([][]byte, 0, len(calls))
 	for i, call := range calls {
@@ -254,6 +311,9 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 				entry["err"] = *base.Err
 			} else {
 				entry["ok"] = json.RawMessage(base.OK)
+			}
+			if len(base.Callbacks) > 0 {
+				entry["callbacks"] = base.Callbacks
 			}
 			line, _ = json.Marshal(entry)
 		}
@@ -286,8 +346,10 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		CasesHash:      casesHashValue,
 		Cases:          count,
 		FloatTolerance: opts.FloatTolerance,
+		Loosened:       &model.RecordedLoosening{FloatTolerance: wantTol, IgnoreKeyOrder: m.IgnoreKeyOrder},
 		Pin:            opts.pin,
 		RecordedAt:     time.Now().UTC().Format(time.RFC3339),
+		Dropped:        droppedTotal,
 	}
 	if err := writeRecordedFrom(portDir, rf); err != nil {
 		return res, err
@@ -299,6 +361,55 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		return res, err
 	}
 	return res, nil
+}
+
+// alignDropped 在驱动丢掉部分用例后，按 fn+参数 把每次运行的录制结果对齐；
+// 任一运行都缺的用例视为 dropped，不写进 cases.jsonl。
+func alignDropped(calls []cases.Call, runs [][]cases.Recorded) ([]cases.Call, [][]cases.Recorded, error) {
+	byRun := make([]map[string][]cases.Recorded, len(runs))
+	for i, run := range runs {
+		m := map[string][]cases.Recorded{}
+		for _, rec := range run {
+			b, err := json.Marshal(cases.Normalize(rec.Args))
+			if err != nil {
+				return nil, nil, err
+			}
+			key := rec.Fn + "\x00" + string(b)
+			m[key] = append(m[key], rec)
+		}
+		byRun[i] = m
+	}
+	var kept []cases.Call
+	aligned := make([][]cases.Recorded, len(runs))
+	for i := range aligned {
+		aligned[i] = []cases.Recorded{}
+	}
+	for _, call := range calls {
+		b, err := json.Marshal(cases.Encode(call.Args))
+		if err != nil {
+			return nil, nil, err
+		}
+		key := call.Fn + "\x00" + string(b)
+		chosen := make([]cases.Recorded, len(runs))
+		ok := true
+		for i := range runs {
+			list := byRun[i][key]
+			if len(list) == 0 {
+				ok = false
+				break
+			}
+			chosen[i] = list[0]
+			byRun[i][key] = list[1:]
+		}
+		if !ok {
+			continue
+		}
+		kept = append(kept, call)
+		for i := range runs {
+			aligned[i] = append(aligned[i], chosen[i])
+		}
+	}
+	return kept, aligned, nil
 }
 
 // dropUnknownDefaultCalls 去掉省略了无法还原默认值的参数的调用。TS/JS
@@ -414,6 +525,9 @@ func sameRun(a, b cases.Recorded) bool {
 	if !a.HasOK() || !b.HasOK() {
 		return false
 	}
+	if !reflect.DeepEqual(a.Callbacks, b.Callbacks) {
+		return false
+	}
 	ok, _ := cases.Equal(a.Result(), b.Result(), 0)
 	return ok
 }
@@ -429,6 +543,11 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		cmd.Dir = work
 		cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1", "CI=1")
 		cmd.Env = pin.ApplyEnv(cmd.Env, opts.pin, opts.pinDir)
+		wrapped, err := sandboxCommand(cmd, m, work, opts)
+		if err != nil {
+			return err
+		}
+		cmd = wrapped
 		output, err := proc.Run(cmd, opts.Timeout)
 		if err != nil {
 			return fmt.Errorf("Python 驱动失败：%w\n%s", err, tail(output, 30))
@@ -477,6 +596,9 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		cmd = exec.Command(java, "-Dfile.encoding=UTF-8", "-cp", classes, "RecordDriver", m.Module, casesIn, out)
 		cmd.Dir = work
 		cmd.Env = append(os.Environ(), "CI=1")
+		if cmd, err = sandboxCommand(cmd, m, work, opts); err != nil {
+			return err
+		}
 		output, err = proc.Run(cmd, opts.Timeout)
 		if err != nil {
 			return fmt.Errorf("Java 驱动失败：%w\n%s", err, tail(output, 30))
@@ -498,7 +620,28 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		ResolveFrom: opts.ResolveFrom,
 		NodeArgs:    opts.NodeArgs,
 		CoverageDir: opts.coverageDir,
+		Sandbox:     sandboxOptions(m, work, opts),
 	})
+}
+
+// sandboxOptions 是录制驱动运行原程序时的沙箱配置；没开 --sandbox 时为 nil。
+func sandboxOptions(m model.Manifest, work string, opts RecordOptions) *sandbox.Options {
+	if !opts.Sandbox {
+		return nil
+	}
+	root := m.Root
+	if root == "" {
+		root = m.SourceRoot
+	}
+	return &sandbox.Options{ReadOnly: root, Scratch: filepath.Join(work, "sandbox"), Writable: []string{work}}
+}
+
+func sandboxCommand(cmd *exec.Cmd, m model.Manifest, work string, opts RecordOptions) (*exec.Cmd, error) {
+	spec := sandboxOptions(m, work, opts)
+	if spec == nil {
+		return cmd, nil
+	}
+	return sandbox.Wrap(cmd, *spec)
 }
 
 func pythonBin(preferred string) string {
@@ -614,4 +757,12 @@ func CasesHash(path string, n int) (string, int, error) {
 		return "", 0, err
 	}
 	return fmt.Sprintf("%x", h.Sum64()), count, nil
+}
+
+// sameTolerance 比较两个可选的浮点容差（nil 表示没有设置）。
+func sameTolerance(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }

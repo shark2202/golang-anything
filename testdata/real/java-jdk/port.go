@@ -3,6 +3,8 @@ package jdk
 import (
 	"encoding/base64"
 	"fmt"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 	"math"
 	"math/bits"
 	"strconv"
@@ -90,8 +92,10 @@ func Base64(text string) (string, error) {
 	return base64.StdEncoding.EncodeToString([]byte(text)), nil
 }
 
+// Java 的 toUpperCase(Locale.ROOT) 是完整的 Unicode 大小写映射（ß -> SS、ﬄ -> FFL），
+// Go 的 strings.ToUpper 只做逐字符简单映射；x/text 的 cases.Upper 才是等价实现。
 func Upper(text string) (string, error) {
-	return strings.ToUpper(text), nil
+	return cases.Upper(language.Und).String(text), nil
 }
 
 func javaDoubleString(f float64) string {

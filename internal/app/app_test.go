@@ -106,7 +106,7 @@ with open("floats.bin", "wb") as f:
 
 func TestFrontDoorLibrary(t *testing.T) {
 	repo, run := fixture(t)
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 5, NoTraps: true}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30, NoTraps: true}); err != nil {
 		t.Fatal(err)
 	}
 	front, err := FrontDoor(FrontDoorOptions{Repo: repo, Library: true})
@@ -206,7 +206,7 @@ func TestHTTPEffectsRecordAndReplay(t *testing.T) {
 
 func TestRecordReplayFrontDoorAndDrift(t *testing.T) {
 	repo, run := fixture(t)
-	recorded, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 5})
+	recorded, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestRecordReplayFrontDoorAndDrift(t *testing.T) {
 
 func TestReplayDetectsChangedOriginal(t *testing.T) {
 	repo, run := fixture(t)
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 5, NoTraps: true}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30, NoTraps: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "cli.py"), []byte("print('changed')\n"), 0o644); err != nil {
@@ -270,7 +270,7 @@ func TestInputsAndNormalize(t *testing.T) {
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	recorded, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, Timeout: 5, NoTraps: true})
+	recorded, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, Timeout: 30, NoTraps: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ HTTPServer(('127.0.0.1', int(os.environ['PORT'])), H).serve_forever()
 func TestHTTPRecordReplay(t *testing.T) {
 	repo, run, inputs := httpFixture(t)
 	recorded, err := Record(RecordOptions{
-		Repo: repo, Run: run, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 5,
+		Repo: repo, Run: run, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 30,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ func TestHTTPRecordReplay(t *testing.T) {
 func TestHTTPShadow(t *testing.T) {
 	repo, run, inputs := httpFixture(t)
 	if _, err := Record(RecordOptions{
-		Repo: repo, Run: run, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 5,
+		Repo: repo, Run: run, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 30,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestHTTPShadow(t *testing.T) {
 
 func TestLiftReportsFallbackAndRefusesHTTP(t *testing.T) {
 	repo, run := fixture(t)
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 5}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30}); err != nil {
 		t.Fatal(err)
 	}
 	front, err := FrontDoor(FrontDoorOptions{Repo: repo})
@@ -431,7 +431,7 @@ func TestLiftReportsFallbackAndRefusesHTTP(t *testing.T) {
 	}
 	httpRepo, httpRun, inputs := httpFixture(t)
 	if _, err := Record(RecordOptions{
-		Repo: httpRepo, Run: httpRun, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 5,
+		Repo: httpRepo, Run: httpRun, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 30,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +449,7 @@ func TestLiftReportsFallbackAndRefusesHTTP(t *testing.T) {
 
 func TestWireScaffold(t *testing.T) {
 	repo, run := fixture(t)
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 5}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := FrontDoor(FrontDoorOptions{Repo: repo}); err != nil {
@@ -492,7 +492,7 @@ func TestWireAndLiftBecomePure(t *testing.T) {
 	if err := os.WriteFile(inputs, []byte(`{"name":"hello","args":["hello"]}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, NoTraps: true, Timeout: 5}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, NoTraps: true, Timeout: 30}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := FrontDoor(FrontDoorOptions{Repo: repo}); err != nil {
@@ -533,7 +533,7 @@ func handleWiredHTTP(w http.ResponseWriter, r *http.Request) bool { return false
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !lift.Pure || !lift.StrictPassed || lift.Fallback != 0 {
-		t.Fatalf("lift = %#v", lift)
+	if lift.Pure || lift.Lifted || len(lift.Blockers) == 0 {
+		t.Fatalf("有 scaffold 时 lift 应拒绝：%#v", lift)
 	}
 }

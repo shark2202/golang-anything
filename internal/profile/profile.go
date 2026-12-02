@@ -20,6 +20,8 @@ type Options struct {
 	Repo    string
 	Command []string
 	Timeout time.Duration
+	// Lang 强制选择 profiler（python/node/java）；为空时按命令名推断。
+	Lang string
 }
 
 // Hot 是一个热点函数。
@@ -69,6 +71,18 @@ func Run(opts Options) (Result, error) {
 		opts.Timeout = 10 * time.Minute
 	}
 	base := strings.ToLower(filepath.Base(opts.Command[0]))
+	if opts.Lang != "" {
+		switch strings.ToLower(opts.Lang) {
+		case "python", "py":
+			return runPython(repo, opts)
+		case "node", "nodejs", "js", "javascript", "ts", "typescript":
+			return runNode(repo, opts)
+		case "java":
+			return runJava(repo, opts)
+		default:
+			return Result{}, fmt.Errorf("profile --lang 支持 python/node/java，收到 %q", opts.Lang)
+		}
+	}
 	switch {
 	case strings.HasPrefix(base, "python"):
 		return runPython(repo, opts)

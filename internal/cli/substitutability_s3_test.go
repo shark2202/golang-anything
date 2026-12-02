@@ -29,6 +29,7 @@ func s3Port(t *testing.T) (repo, port string) {
 	if code := run(t, "bridge", repo, "textkit/slug.py", "--kind", "c-shared", "--out", port); code != 0 {
 		t.Fatalf("bridge --kind c-shared 退出码 = %d", code)
 	}
+	addXText(t, port)
 	copyFile(t, filepath.Join(repo, "port.go"), filepath.Join(port, "port.go"))
 	if code := run(t, "record", port); code != 0 {
 		t.Fatalf("record 退出码 = %d", code)

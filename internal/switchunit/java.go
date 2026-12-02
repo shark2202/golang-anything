@@ -136,9 +136,11 @@ func javaGuard(m model.Manifest, fn model.Func, helper string) string {
 
 // enableJava 在每个可桥接 public static 方法体开头写入守卫，并把 JNA 回桥
 // helper 类放到同一个包目录。调用点不改；disable 删除守卫、helper 和复制的库。
-func enableJava(m model.Manifest, abs, wrapper, libPath string) (Result, error) {
+func enableJava(m model.Manifest, abs, wrapper, libPath string, selected []string, extraSkipped []string) (Result, error) {
 	_ = wrapper
 	allNames, skipped := bridgeableNames(m)
+	_ = allNames
+	skipped = append(skipped, extraSkipped...)
 	if len(allNames) == 0 {
 		return Result{}, fmt.Errorf("%s 中没有可切换到 Go 的静态方法（%s）", m.Unit, strings.Join(skipped, "; "))
 	}
@@ -167,6 +169,9 @@ func enableJava(m model.Manifest, abs, wrapper, libPath string) (Result, error) 
 	var names []string
 	for _, fn := range m.Functions {
 		if ok, _ := fn.Bridgeable(); !ok {
+			continue
+		}
+		if selected != nil && !contains(selected, fn.Name) {
 			continue
 		}
 		at, ok := javaparse.BodyOpen([]byte(base), fn.Name, fn.Line)

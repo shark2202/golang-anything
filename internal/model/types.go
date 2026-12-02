@@ -42,14 +42,45 @@ const (
 	Map
 	Optional
 	Any
+	// Callback 是宿主传入、由 Go 端口调用的函数。它跨越 FFI 的是
+	// 一个不透明句柄；参数和结果在调用发生时按 JSON 往返。
+	Callback
+	// Stream 是生成器：Go 端口返回一个“下一项”闭包，宿主每次拉取一项。
+	// 状态机留在 Go 侧，宿主只持有句柄。
+	Stream
+	// Named 是跨桥类的实例引用：Go 里是 *<Named>，宿主里是代理对象。
+	Named
+	// EnumRef 是自定义枚举值：Go 里是底层为字符串的命名类型，宿主里是枚举成员。
+	EnumRef
 )
+
+// CallbackSig 是回调的类型签名。Go 侧总是追加一个 error 结果，让
+// 宿主回调抛出的异常能回到端口，而不是在 C/JS 边界被吞掉。
+type CallbackSig struct {
+	Params  []Type
+	Results []Type
+}
 
 // Type 是方言类型。kind 不使用 Elem 或 Key 时它们为 nil。
 type Type struct {
-	Kind   Kind
-	Elem   *Type
-	Key    *Type
-	Opaque string // 非空：源语言使用了桥接无法承载的类型；保留
+	Kind     Kind
+	Elem     *Type
+	Key      *Type
+	Callback *CallbackSig
+	Opaque   string // 非空：源语言使用了桥接无法承载的类型；保留
+	Named    string // Named/EnumRef 的 Go 类型名
+	// Host 保存源语言侧的接口/容器拼写，只用于生成宿主 wrapper 签名
+	// （例如 Java 的 Function 或 Iterator）；回桥语义仍由 Kind 决定。
+	Host string
+}
+
+// hostSuffix 把宿主接口名编码进规范拼写，让 manifest 往返后仍能生成
+// 完全相同的宿主方法签名。
+func hostSuffix(host string) string {
+	if host == "" {
+		return ""
+	}
+	return "@" + host
 }
 
 // String 是方言的规范拼写，manifest 中也使用它。
@@ -79,6 +110,22 @@ func (t Type) String() string {
 		return "map[" + t.key().String() + "]" + t.elem().String()
 	case Optional:
 		return "opt[" + t.elem().String() + "]"
+	case Callback:
+		sig := t.callback()
+		params := typeList(sig.Params)
+		switch len(sig.Results) {
+		case 0:
+			return "cb(" + params + ")->void" + hostSuffix(t.Host)
+		case 1:
+			return "cb(" + params + ")->" + sig.Results[0].String() + hostSuffix(t.Host)
+		}
+		return "cb(" + params + ")->(" + typeList(sig.Results) + ")" + hostSuffix(t.Host)
+	case Stream:
+		return "stream[" + t.elem().String() + "]" + hostSuffix(t.Host)
+	case Named:
+		return "class:" + t.Named
+	case EnumRef:
+		return "enum:" + t.Named
 	case Any:
 		if t.Opaque != "" {
 			return "opaque:" + t.Opaque
@@ -100,6 +147,26 @@ func (t Type) key() Type {
 		return Type{Kind: String}
 	}
 	return *t.Key
+}
+
+func (t Type) callback() CallbackSig {
+	if t.Callback == nil {
+		return CallbackSig{}
+	}
+	return *t.Callback
+}
+
+func typeList(types []Type) string {
+	parts := make([]string, len(types))
+	for i, t := range types {
+		parts[i] = t.String()
+	}
+	return strings.Join(parts, ",")
+}
+
+// CallbackSignature 返回回调签名；非回调类型返回零值。
+func (t Type) CallbackSignature() CallbackSig {
+	return t.callback()
 }
 
 // GoType 是端口为该方言类型声明的 Go 类型。
@@ -127,6 +194,29 @@ func (t Type) GoType() string {
 		return "map[" + t.key().GoType() + "]" + t.elem().GoType()
 	case Optional:
 		return "*" + t.elem().GoType()
+	case Callback:
+		sig := t.callback()
+		params := make([]string, len(sig.Params))
+		for i, p := range sig.Params {
+			params[i] = p.GoType()
+		}
+		results := make([]string, len(sig.Results))
+		for i, r := range sig.Results {
+			results[i] = r.GoType()
+		}
+		// 宿主回调可能抛异常，因此每个回调都把 error 作为最后一个结果。
+		results = append(results, "error")
+		ret := results[0]
+		if len(results) > 1 {
+			ret = "(" + strings.Join(results, ", ") + ")"
+		}
+		return "func(" + strings.Join(params, ", ") + ") " + ret
+	case Stream:
+		return "func() (" + t.elem().GoType() + ", bool, error)"
+	case Named:
+		return "*" + t.Named
+	case EnumRef:
+		return t.Named
 	}
 	return "any"
 }
@@ -140,6 +230,8 @@ func (t Type) Zero() string {
 		return "0"
 	case Bool:
 		return "false"
+	case EnumRef:
+		return `""`
 	}
 	return "nil"
 }
@@ -153,6 +245,8 @@ func (t Type) Bridgeable() (bool, string) {
 	switch t.Kind {
 	case Void, String, Int, Int32, Int64, Float64, Float32, Bool, Bytes, Any:
 		return true, ""
+	case Named, EnumRef:
+		return t.Named != "", "class 缺少名字"
 	case List:
 		return t.elem().Bridgeable()
 	case Map:
@@ -161,6 +255,21 @@ func (t Type) Bridgeable() (bool, string) {
 		}
 		return t.elem().Bridgeable()
 	case Optional:
+		return t.elem().Bridgeable()
+	case Callback:
+		sig := t.callback()
+		for _, p := range sig.Params {
+			if ok, why := p.Bridgeable(); !ok {
+				return false, why
+			}
+		}
+		for _, r := range sig.Results {
+			if ok, why := r.Bridgeable(); !ok {
+				return false, why
+			}
+		}
+		return true, ""
+	case Stream:
 		return t.elem().Bridgeable()
 	}
 	return false, "类型 " + t.String() + " 未桥接"
@@ -190,9 +299,30 @@ func ParseType(s string) Type {
 	if rest, ok := strings.CutPrefix(s, "opaque:"); ok {
 		return Type{Kind: Any, Opaque: rest}
 	}
+	if rest, ok := strings.CutPrefix(s, "class:"); ok {
+		return Type{Kind: Named, Named: rest}
+	}
+	if rest, ok := strings.CutPrefix(s, "enum:"); ok {
+		return Type{Kind: EnumRef, Named: rest}
+	}
+	host := ""
+	if i := strings.LastIndexByte(s, '@'); i > 0 &&
+		(strings.HasPrefix(s, "cb(") || strings.HasPrefix(s, "stream[")) {
+		host, s = s[i+1:], s[:i]
+	}
 	if inner, ok := bracketBody(s, "opt["); ok {
 		e := ParseType(inner)
-		return Type{Kind: Optional, Elem: &e}
+		return Type{Kind: Optional, Elem: &e, Host: host}
+	}
+	if inner, ok := bracketBody(s, "stream["); ok {
+		e := ParseType(inner)
+		return Type{Kind: Stream, Elem: &e, Host: host}
+	}
+	if strings.HasPrefix(s, "cb(") {
+		if t, ok := parseCallbackType(s); ok {
+			t.Host = host
+			return t
+		}
 	}
 	if strings.HasPrefix(s, "map[") {
 		key, value := splitMap(s[4:])
@@ -227,6 +357,51 @@ func ParseType(s string) Type {
 		return Type{Kind: Any}
 	}
 	return Type{Kind: Any, Opaque: s}
+}
+
+// parseCallbackType 解析 `cb(a,b)->r`、`cb()->void` 和
+// `cb(a)->(r1,r2)`。括号内的逗号按顶层拆分，因此嵌套回调可用。
+func parseCallbackType(s string) (Type, bool) {
+	close := -1
+	depth := 1 // s[2] 已经确认是 '('
+	for i := 3; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				close = i
+			}
+		}
+		if close >= 0 {
+			break
+		}
+	}
+	if close < 0 || !strings.HasPrefix(s[close+1:], "->") {
+		return Type{}, false
+	}
+	params := SplitTop(s[3:close], ',')
+	sig := CallbackSig{}
+	for _, p := range params {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		sig.Params = append(sig.Params, ParseType(p))
+	}
+	rest := strings.TrimSpace(s[close+3:])
+	switch {
+	case rest == "void" || rest == "":
+	case strings.HasPrefix(rest, "(") && strings.HasSuffix(rest, ")"):
+		for _, r := range SplitTop(rest[1:len(rest)-1], ',') {
+			if strings.TrimSpace(r) != "" {
+				sig.Results = append(sig.Results, ParseType(r))
+			}
+		}
+	default:
+		sig.Results = []Type{ParseType(rest)}
+	}
+	return Type{Kind: Callback, Callback: &sig}, true
 }
 
 func bracketBody(s, prefix string) (string, bool) {

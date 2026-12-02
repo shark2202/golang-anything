@@ -4,21 +4,122 @@
   "title": "golang-anything app record --json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "repo", "name", "run", "cases", "config", "cases_file"],
+  "required": [
+    "schema",
+    "repo",
+    "name",
+    "run",
+    "cases",
+    "config",
+    "cases_file",
+    "dir",
+    "examples",
+    "inputs",
+    "traps",
+    "noisy",
+    "noise",
+    "unstable",
+    "timed_out",
+    "recorded",
+    "stale",
+    "kept"
+  ],
   "properties": {
-    "schema": { "const": "golang-anything/app-record@1" },
-    "repo": { "type": "string" },
-    "name": { "type": "string" },
+    "schema": {
+      "const": "golang-anything/app-record@1"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
     "run": {
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
-    "cases": { "type": "integer", "minimum": 0 },
+    "cases": {
+      "type": "integer",
+      "minimum": 0
+    },
     "unstable": {
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
-    "config": { "type": "string" },
-    "cases_file": { "type": "string" }
+    "config": {
+      "type": "string"
+    },
+    "cases_file": {
+      "type": "string"
+    },
+    "dir": {
+      "type": "string"
+    },
+    "examples": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "inputs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "traps": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "traps_dropped": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "noisy": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "noise": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "timed_out": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "recorded": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stale": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "kept": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "no_args": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "skipped_examples": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
   }
 }

@@ -4,13 +4,31 @@
   "title": "golang-anything app drift --json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "original_changed", "build_failed", "original", "build", "report"],
+  "required": ["schema", "original_changed", "build_failed", "original", "build_result", "report", "build", "cases", "changed", "failing", "new", "drifted"],
   "properties": {
     "schema": { "const": "golang-anything/app-drift@1" },
     "original_changed": { "type": "boolean" },
     "build_failed": { "type": "boolean" },
     "original": { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
-    "build": { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
-    "report": { "type": "string" }
+    "build_result": { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
+    "report": { "type": "string" },
+    "build": {
+      "type": ["array", "null"],
+      "items": { "type": "string" }
+    },
+    "cases": { "type": "integer", "minimum": 0 },
+    "changed": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "failing": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "new": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "drifted": { "type": "boolean" }
   }
 }

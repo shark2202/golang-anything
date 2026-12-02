@@ -13,6 +13,7 @@ func ParsePyType(expr string) Type {
 	s = strings.TrimSpace(strings.Trim(s, `"'`))
 	s = strings.TrimPrefix(s, "typing.")
 	s = strings.TrimPrefix(s, "builtins.")
+	s = strings.TrimPrefix(s, "collections.abc.")
 
 	if parts := SplitTop(s, '|'); len(parts) > 1 {
 		var rest []string
@@ -56,6 +57,26 @@ func ParsePyType(expr string) Type {
 			return Type{Kind: Optional, Elem: &e}
 		}
 		return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+	case "Callable":
+		if len(args) != 2 {
+			return Type{Kind: Any, Opaque: s}
+		}
+		params := strings.TrimSpace(args[0])
+		if params == "..." || !strings.HasPrefix(params, "[") || !strings.HasSuffix(params, "]") {
+			return Type{Kind: Any, Opaque: s}
+		}
+		sig := CallbackSig{}
+		for _, p := range SplitTop(params[1:len(params)-1], ',') {
+			if strings.TrimSpace(p) == "" {
+				continue
+			}
+			sig.Params = append(sig.Params, ParsePyType(p))
+		}
+		result := strings.TrimSpace(args[1])
+		if result != "None" && result != "" {
+			sig.Results = []Type{ParsePyType(result)}
+		}
+		return Type{Kind: Callback, Callback: &sig}
 	case "Union":
 		var rest []string
 		for _, a := range args {
@@ -108,6 +129,11 @@ func splitPyGeneric(s string) (string, []string) {
 		return s, nil
 	}
 	return strings.TrimSpace(s[:open]), SplitTop(s[open+1:len(s)-1], ',')
+}
+
+// SplitPyGeneric 是 Python 注解泛型拆分（Callable[[...], ...] 等）的公开形式。
+func SplitPyGeneric(s string) (string, []string) {
+	return splitPyGeneric(s)
 }
 
 // ParseJavaType 把 Java 类型映射到方言。
@@ -174,8 +200,76 @@ func ParseJavaType(expr string) Type {
 		return Type{Kind: Map, Key: &k, Elem: &v}
 	case "Set", "HashSet", "TreeSet", "LinkedHashSet":
 		return Type{Kind: Any, Opaque: s}
+	case "Function":
+		if len(args) == 2 {
+			return javaCallback(name, []Type{ParseJavaType(args[0])}, ParseJavaType(args[1]))
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "BiFunction":
+		if len(args) == 3 {
+			return javaCallback(name, []Type{ParseJavaType(args[0]), ParseJavaType(args[1])}, ParseJavaType(args[2]))
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "Consumer":
+		if len(args) == 1 {
+			return javaCallback(name, []Type{ParseJavaType(args[0])}, Type{Kind: Void})
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "BiConsumer":
+		if len(args) == 2 {
+			return javaCallback(name, []Type{ParseJavaType(args[0]), ParseJavaType(args[1])}, Type{Kind: Void})
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "Supplier":
+		if len(args) == 1 {
+			return javaCallback(name, nil, ParseJavaType(args[0]))
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "Predicate":
+		if len(args) == 1 {
+			return javaCallback(name, []Type{ParseJavaType(args[0])}, Type{Kind: Bool})
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "BiPredicate":
+		if len(args) == 2 {
+			return javaCallback(name, []Type{ParseJavaType(args[0]), ParseJavaType(args[1])}, Type{Kind: Bool})
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "UnaryOperator":
+		if len(args) == 1 {
+			t := ParseJavaType(args[0])
+			return javaCallback(name, []Type{t}, t)
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "BinaryOperator":
+		if len(args) == 1 {
+			t := ParseJavaType(args[0])
+			return javaCallback(name, []Type{t, t}, t)
+		}
+		return Type{Kind: Any, Opaque: s}
+	case "Runnable":
+		return javaCallback(name, nil, Type{Kind: Void})
+	case "Callable":
+		if len(args) == 1 {
+			return javaCallback(name, nil, ParseJavaType(args[0]))
+		}
+		return javaCallback(name, nil, Type{Kind: Any})
+	case "Comparator":
+		if len(args) == 1 {
+			t := ParseJavaType(args[0])
+			return javaCallback(name, []Type{t, t}, Type{Kind: Int32})
+		}
+		return Type{Kind: Any, Opaque: s}
 	}
 	return Type{Kind: Any, Opaque: s}
+}
+
+func javaCallback(host string, params []Type, result Type) Type {
+	sig := CallbackSig{Params: params}
+	if result.Kind != Void {
+		sig.Results = []Type{result}
+	}
+	return Type{Kind: Callback, Callback: &sig, Host: host}
 }
 
 // compactTSArrayBrackets 把 token 拼接产生的 `number [ ]` 归一化为 `number[]`。
@@ -214,6 +308,11 @@ func ParseTSType(expr string) Type {
 		k := Type{Kind: String}
 		v := Type{Kind: Any}
 		return Type{Kind: Map, Key: &k, Elem: &v}
+	}
+	// 函数类型必须先于联合拆分：`(x: number) => string | null` 的
+	// 返回联合属于回调，而不是回调与 null 的联合。
+	if idx := tsArrowIndex(s); idx >= 0 {
+		return parseTSCallbackType(s, idx)
 	}
 	switch s {
 	case "true", "false":
@@ -303,6 +402,83 @@ func ParseTSType(expr string) Type {
 		return Type{Kind: Any, Opaque: s}
 	}
 	return Type{Kind: Any, Opaque: s}
+}
+
+// tsArrowIndex 返回顶层 `=>` 的下标；括号、方括号和花括号内的箭头属于
+// 参数类型，不算这个函数类型的箭头。
+func tsArrowIndex(s string) int {
+	depth := 0
+	for i := 0; i+1 < len(s); i++ {
+		switch s[i] {
+		case '(', '[', '{', '<':
+			depth++
+		case ')', ']', '}', '>':
+			if depth > 0 {
+				depth--
+			}
+		}
+		if depth == 0 && s[i] == '=' && s[i+1] == '>' {
+			return i
+		}
+	}
+	return -1
+}
+
+// parseTSCallbackType 解析 `(a: number, b: string) => boolean`。
+func parseTSCallbackType(s string, arrow int) Type {
+	head := strings.TrimSpace(s[:arrow])
+	if strings.HasPrefix(head, "(") && strings.HasSuffix(head, ")") {
+		head = strings.TrimSpace(head[1 : len(head)-1])
+	}
+	sig := CallbackSig{}
+	if head != "" {
+		for _, part := range SplitTop(head, ',') {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if strings.HasPrefix(part, "...") {
+				return Type{Kind: Any, Opaque: s}
+			}
+			typ := part
+			if colon := tsTopLevelColon(part); colon >= 0 {
+				typ = strings.TrimSpace(part[colon+1:])
+			}
+			p := ParseTSType(typ)
+			if ok, _ := p.Bridgeable(); !ok {
+				return Type{Kind: Any, Opaque: s}
+			}
+			sig.Params = append(sig.Params, p)
+		}
+	}
+	result := strings.TrimSpace(s[arrow+2:])
+	if result != "" && result != "void" && result != "never" {
+		r := ParseTSType(result)
+		if ok, _ := r.Bridgeable(); !ok {
+			return Type{Kind: Any, Opaque: s}
+		}
+		sig.Results = []Type{r}
+	}
+	return Type{Kind: Callback, Callback: &sig}
+}
+
+func tsTopLevelColon(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(', '[', '{', '<':
+			depth++
+		case ')', ']', '}', '>':
+			if depth > 0 {
+				depth--
+			}
+		case ':':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func isTSNumber(s string) bool {

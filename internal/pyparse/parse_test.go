@@ -1,6 +1,10 @@
 package pyparse
 
-import "testing"
+import (
+	"testing"
+
+	"golang-anything/internal/model"
+)
 
 func TestParseExports(t *testing.T) {
 	src := `"""Doc."""
@@ -42,8 +46,8 @@ def gen() -> int:
 	if !kept.Fallible {
 		t.Fatal("Python functions are fallible")
 	}
-	if unit.Funcs[1].Kept != "异步函数" {
-		t.Fatalf("async function kept = %q", unit.Funcs[1].Kept)
+	if fn := unit.Funcs[1]; !fn.Async || fn.Kept != "" {
+		t.Fatalf("async function = %+v", fn)
 	}
 }
 
@@ -87,8 +91,8 @@ def plain(x):
 	if unit.Funcs[byName["keyword_only"]].Kept != "仅关键字参数" {
 		t.Errorf("keyword-only kept = %q", unit.Funcs[byName["keyword_only"]].Kept)
 	}
-	if unit.Funcs[byName["gen"]].Kept != "生成器" {
-		t.Errorf("generator kept = %q", unit.Funcs[byName["gen"]].Kept)
+	if gen := unit.Funcs[byName["gen"]]; !gen.Generator || gen.Kept != "" || len(gen.Results) != 1 || gen.Results[0].Kind != model.Stream {
+		t.Errorf("generator = %+v", gen)
 	}
 	if unit.Funcs[byName["plain"]].Results[0].String() != "any" {
 		t.Errorf("unannotated return = %s", unit.Funcs[byName["plain"]].Results[0])

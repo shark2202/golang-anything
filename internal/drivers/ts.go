@@ -50,7 +50,11 @@ function enc(v) {
   }
   if (typeof v === 'bigint') return {'$repr': v.toString() + 'n'};
   if (typeof v === 'string' || typeof v === 'boolean') return v;
-  if (typeof v === 'function' || typeof v === 'symbol') return {'$repr': String(v)};
+  if (typeof v === 'function') {
+    if (v.__gaHandle) return {'$callback': v.__gaHandle};
+    return {'$repr': String(v)};
+  }
+  if (typeof v === 'symbol') return {'$repr': String(v)};
   if (Buffer.isBuffer(v) || v instanceof Uint8Array) return {'$bytes': Buffer.from(v).toString('base64')};
   if (Array.isArray(v)) return v.map(enc);
   if (v instanceof Map || v instanceof Set) return {'$repr': String(v)};
@@ -149,14 +153,60 @@ for (const line of lines) {
   const text = line.trim();
   if (!text) continue;
   const call = JSON.parse(text);
-  const args = withDefaults(call.fn, call.args || []);
-  const caseObj = { fn: call.fn, args: args };
+  const traces = {};
+  function resolveArg(v) {
+    if (Array.isArray(v)) return v.map(resolveArg);
+    if (v && typeof v === 'object') {
+      const keys = Object.keys(v);
+      if (keys.length === 1 && '$callback' in v) {
+        const handle = String(v.$callback);
+        const target = get(handle);
+        if (typeof target !== 'function') throw new ReferenceError('callback ' + handle + ' is not defined');
+        const wrapper = (...a) => {
+          const entry = {args: enc(a)};
+          try {
+            const r = target(...a);
+            if (r && typeof r.then === 'function') {
+              throw new TypeError('async callbacks are not supported across the bridge');
+            }
+            entry.ok = enc(r);
+            (traces[handle] = traces[handle] || []).push(entry);
+            return r;
+          } catch (e) {
+            entry.err = (e && e.constructor && e.constructor.name ? e.constructor.name : 'Error') + ': ' +
+              (e && e.message !== undefined ? e.message : String(e));
+            (traces[handle] = traces[handle] || []).push(entry);
+            throw e;
+          }
+        };
+        wrapper.__gaHandle = handle;
+        return wrapper;
+      }
+      const o = {};
+      for (const [k, x] of Object.entries(v)) o[k] = resolveArg(x);
+      return o;
+    }
+    return v;
+  }
+  const args = resolveArg(withDefaults(call.fn, call.args || []));
+  const caseObj = { fn: call.fn, args: enc(args) };
   const fn = get(call.fn);
   if (!fn) {
     caseObj.err = 'ReferenceError: ' + call.fn + ' is not defined';
   } else {
     try {
-      const result = fn(...dec(args));
+      const kind = fn.constructor && fn.constructor.name;
+      let result;
+      if (kind === 'AsyncGeneratorFunction') {
+        throw new TypeError('async generators are not supported across the bridge');
+      }
+      if (kind === 'GeneratorFunction') {
+        const items = [];
+        for (const item of fn(...dec(args))) items.push(enc(item));
+        result = {'$iter': items};
+      } else {
+        result = await fn(...dec(args));
+      }
       caseObj.ok = enc(result);
     } catch (e) {
       const name = e && e.constructor && e.constructor.name ? e.constructor.name : 'Error';
@@ -164,6 +214,7 @@ for (const line of lines) {
       caseObj.err = name + ': ' + message;
     }
   }
+  if (Object.keys(traces).length) caseObj.callbacks = traces;
   outLines.push(JSON.stringify(caseObj));
 }
 fs.writeFileSync(out, outLines.join('\n') + (outLines.length ? '\n' : ''));

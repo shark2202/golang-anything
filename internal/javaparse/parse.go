@@ -51,6 +51,12 @@ func Parse(relPath string, src []byte) model.Unit {
 	} else {
 		unit.Module = parsed.Class
 	}
+	var mutableStatic []string
+	for _, field := range parsed.Fields {
+		if field.Static && !field.Final {
+			mutableStatic = append(mutableStatic, field.Name)
+		}
+	}
 	for _, decl := range parsed.Funcs {
 		if !decl.Public {
 			continue
@@ -62,6 +68,23 @@ func Parse(relPath string, src []byte) model.Unit {
 			Static:   decl.Static,
 			Receiver: parsed.Class,
 			Line:     decl.Line,
+			Calls:    decl.Calls,
+		}
+		if fn.Kept == "" {
+			if reason := stateReason(decl.Calls); reason != "" {
+				fn.Kept = reason
+			} else if decl.Static {
+				skip := map[string]bool{}
+				for _, p := range decl.Params {
+					skip[p.Name] = true
+				}
+				for _, local := range decl.Locals {
+					skip[local] = true
+				}
+				if reason := staticFieldReason(decl.Body, parsed.Class, mutableStatic, skip); reason != "" {
+					fn.Kept = reason
+				}
+			}
 		}
 		variadic := false
 		for _, p := range decl.Params {
@@ -76,8 +99,30 @@ func Parse(relPath string, src []byte) model.Unit {
 			fn.Params = append(fn.Params, model.Param{Name: p.Name, Type: t, Variadic: p.Variadic})
 		}
 		if decl.HasReturn {
-			if ret := model.ParseJavaType(decl.Return); ret.Kind != model.Void {
-				fn.Results = []model.Type{ret}
+			ret := strings.TrimSpace(decl.Return)
+			name, args := model.SplitGeneric(ret)
+			if i := strings.LastIndexByte(name, '.'); i >= 0 {
+				name = name[i+1:]
+			}
+			switch name {
+			case "CompletableFuture", "CompletionStage":
+				fn.Async = true
+				if len(args) == 0 {
+					fn.Results = []model.Type{{Kind: model.Any}}
+				} else if elem := model.ParseJavaType(args[0]); elem.Kind != model.Void {
+					fn.Results = []model.Type{elem}
+				}
+			case "Iterator", "Iterable", "Stream":
+				fn.Generator = true
+				elem := model.Type{Kind: model.Any}
+				if len(args) > 0 {
+					elem = model.ParseJavaType(args[0])
+				}
+				fn.Results = []model.Type{{Kind: model.Stream, Elem: &elem, Host: name}}
+			default:
+				if r := model.ParseJavaType(ret); r.Kind != model.Void {
+					fn.Results = []model.Type{r}
+				}
 			}
 		}
 		if !decl.Static {
@@ -88,6 +133,8 @@ func Parse(relPath string, src []byte) model.Unit {
 		}
 		unit.Funcs = append(unit.Funcs, fn)
 	}
+	unit.Classes = javaClasses(parsed)
+	model.LinkClasses(unit.Classes, unit.Funcs)
 	overloads(&unit)
 	unit.Risks = risks(strings.Split(string(src), "\n"))
 	return unit

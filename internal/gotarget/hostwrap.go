@@ -35,10 +35,32 @@ func javaWrapperFiles(m model.Manifest) (map[string]string, error) {
 		rel = filepath.ToSlash(filepath.Join(rel, strings.ReplaceAll(pkg, ".", "/")))
 	}
 	rel = filepath.ToSlash(filepath.Join(rel, class+".java"))
-	return map[string]string{
+	files := map[string]string{
 		rel: javaWrapperSource(m, pkg, class),
 		filepath.ToSlash(filepath.Join(WrapperDir, "java", "GolangAnythingAbiProbe.java")): javaProbeSource,
-	}, nil
+	}
+	mainKept := false
+	if declared, ok := javaClassFor(m, class); ok && declared.Kept != "" {
+		mainKept = true
+	}
+	for _, declared := range m.Classes {
+		if mainKept {
+			break
+		}
+		if declared.Kind != "enum" || declared.Name == class {
+			continue
+		}
+		if ok, _ := declared.Bridgeable(); !ok {
+			continue
+		}
+		path := filepath.ToSlash(filepath.Join(WrapperDir, "java"))
+		if pkg != "" {
+			path = filepath.ToSlash(filepath.Join(path, strings.ReplaceAll(pkg, ".", "/")))
+		}
+		path = filepath.ToSlash(filepath.Join(path, declared.Name+".java"))
+		files[path] = javaEnumSource(pkg, declared)
+	}
+	return files, nil
 }
 
 // SplitJavaModule 把全限定类名拆成包名和类名。
@@ -88,6 +110,18 @@ func javaClassName(name string) bool {
 }
 
 func javaWrapperSource(m model.Manifest, pkg, class string) string {
+	if declared, ok := javaClassFor(m, class); ok && declared.Kind == "enum" {
+		if bridge, _ := declared.Bridgeable(); bridge {
+			return javaEnumSource(pkg, declared)
+		}
+	}
+	if declared, ok := javaClassFor(m, class); ok && declared.Kept != "" {
+		// 类保留在 Java 时不要用一个空壳替换它：把原始源文件原样放进
+		// wrapper，调用点继续运行原实现，manifest 的 kept 说明原因。
+		if src, err := os.ReadFile(filepath.Join(m.Root, filepath.FromSlash(m.Unit))); err == nil {
+			return string(src)
+		}
+	}
 	var b strings.Builder
 	b.WriteString("// 由 golang-anything 生成：JNA c-shared 回桥，保持 ")
 	b.WriteString(m.Module)
@@ -96,13 +130,24 @@ func javaWrapperSource(m model.Manifest, pkg, class string) string {
 		fmt.Fprintf(&b, "package %s;\n\n", pkg)
 	}
 	b.WriteString(javaPrelude)
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(javaRuntime, "@CLASS@", class), "@LIB@", javaQuote(SharedLibName(m))))
+	runtime := strings.ReplaceAll(strings.ReplaceAll(javaRuntime, "@CLASS@", class), "@LIB@", javaQuote(SharedLibName(m)))
+	// 当这个类同时生成实例成员时，javaClassMembers 会写出原类自己的
+	// 构造器；工具类的私有构造器会与它冲突，先去掉。
+	classMembers := ""
+	if declared, ok := javaClassFor(m, class); ok && declared.Kind != "enum" {
+		if bridge, _ := declared.Bridgeable(); bridge {
+			classMembers = javaClassMembers(declared)
+			runtime = strings.Replace(runtime, "\n    private "+class+"() {}", "", 1)
+		}
+	}
+	b.WriteString(runtime)
 	for _, fn := range m.Functions {
 		if fn.Kept != "" || !bridgeable(fn) {
 			continue
 		}
 		b.WriteString(javaMethod(fn))
 	}
+	b.WriteString(classMembers)
 	b.WriteString("}\n")
 	return b.String()
 }
@@ -115,10 +160,41 @@ func javaMethod(fn model.Func) string {
 	for _, p := range fn.Params {
 		params = append(params, javaParamType(p.Type)+" "+javaIdent(p.Name, "arg"))
 	}
-	fmt.Fprintf(&b, "\n    @SuppressWarnings(\"unchecked\")\n    public static %s %s(%s) {\n", javaReturnType(fn), javaIdent(fn.Name, "fn"), strings.Join(params, ", "))
 	var args []string
 	for _, p := range fn.Params {
-		args = append(args, javaIdent(p.Name, "arg"))
+		arg := javaArgExpr(p)
+		if isCallbackType(p.Type) {
+			arg = "callbackRef(" + arg + ")"
+		}
+		args = append(args, arg)
+	}
+	fmt.Fprintf(&b, "\n    @SuppressWarnings(\"unchecked\")\n    public static %s %s(%s) {\n", javaReturnType(fn), javaIdent(fn.Name, "fn"), strings.Join(params, ", "))
+	switch {
+	case fn.Generator:
+		fmt.Fprintf(&b, "        java.util.Iterator<Object> __it = iterator(%s, new Object[]{%s});\n", javaQuote(fn.Name), strings.Join(args, ", "))
+		elem := javaBoxed(typeElem(fn.Results[0]))
+		switch fn.Results[0].Host {
+		case "Iterable":
+			fmt.Fprintf(&b, "        return (java.lang.Iterable<%s>)(java.lang.Iterable<?>) new java.lang.Iterable<Object>() {\n            public java.util.Iterator<Object> iterator() { return __it; }\n        };\n", elem)
+		case "Stream":
+			fmt.Fprintf(&b, "        return (java.util.stream.Stream<%s>)(java.util.stream.Stream<?>) java.util.stream.StreamSupport.stream(\n            java.util.Spliterators.spliteratorUnknownSize(__it, 0), false);\n", elem)
+		default:
+			fmt.Fprintf(&b, "        return (java.util.Iterator<%s>)(java.util.Iterator<?>) __it;\n", elem)
+		}
+		b.WriteString("    }\n")
+		return b.String()
+	case fn.Async:
+		fmt.Fprintf(&b, "        java.util.concurrent.CompletableFuture<Object> __f = callAsync(%s, new Object[]{%s});\n", javaQuote(fn.Name), strings.Join(args, ", "))
+		switch len(fn.Results) {
+		case 0:
+			b.WriteString("        return (java.util.concurrent.CompletableFuture<Void>)(java.util.concurrent.CompletableFuture<?>) __f.thenApply(v -> null);\n")
+		case 1:
+			fmt.Fprintf(&b, "        return (java.util.concurrent.CompletableFuture<%s>)(java.util.concurrent.CompletableFuture<?>) __f.thenApply(v -> %s);\n", javaBoxed(fn.Results[0]), javaConvert("v", fn.Results[0]))
+		default:
+			b.WriteString("        return (java.util.concurrent.CompletableFuture<Object>)(java.util.concurrent.CompletableFuture<?>) __f;\n")
+		}
+		b.WriteString("    }\n")
+		return b.String()
 	}
 	call := fmt.Sprintf("        %scall(%s, new Object[]{%s});\n",
 		pick(len(fn.Results) > 0, "Object r = ", ""), javaQuote(fn.Name), strings.Join(args, ", "))
@@ -152,6 +228,26 @@ func JavaReturnType(fn model.Func) string {
 }
 
 func javaReturnType(fn model.Func) string {
+	if fn.Generator && len(fn.Results) == 1 {
+		elem := javaBoxed(typeElem(fn.Results[0]))
+		switch fn.Results[0].Host {
+		case "Iterable":
+			return "java.lang.Iterable<" + elem + ">"
+		case "Stream":
+			return "java.util.stream.Stream<" + elem + ">"
+		default:
+			return "java.util.Iterator<" + elem + ">"
+		}
+	}
+	if fn.Async {
+		if len(fn.Results) == 0 {
+			return "java.util.concurrent.CompletableFuture<Void>"
+		}
+		if len(fn.Results) == 1 {
+			return "java.util.concurrent.CompletableFuture<" + javaBoxed(fn.Results[0]) + ">"
+		}
+		return "java.util.concurrent.CompletableFuture<Object>"
+	}
 	if len(fn.Results) == 0 {
 		return "void"
 	}
@@ -185,11 +281,86 @@ func javaParamType(t model.Type) string {
 	case model.Map:
 		return "java.util.Map<String, " + javaBoxed(typeElem(t)) + ">"
 	case model.Optional:
-		return javaBoxed(typeElem(t))
+		elem := typeElem(t)
+		if t.Host != "" {
+			elem.Host = t.Host
+		}
+		if elem.Kind == model.Callback {
+			return javaCallbackType(elem)
+		}
+		return javaBoxed(elem)
+	case model.Callback:
+		return javaCallbackType(t)
+	case model.Stream:
+		return "java.util.Iterator<" + javaBoxed(typeElem(t)) + ">"
+	case model.Named, model.EnumRef:
+		return t.Named
 	case model.Any:
 		return "Object"
 	}
 	return "Object"
+}
+
+// javaCallbackType 按源语言的功能接口拼写生成方法参数类型。回桥运行时
+// 用反射找唯一抽象方法，因此这里必须保留原接口，不能退化成 Object。
+func javaCallbackType(t model.Type) string {
+	sig := t.CallbackSignature()
+	box := func(i int) string {
+		if i < len(sig.Params) {
+			return javaBoxed(sig.Params[i])
+		}
+		return "Object"
+	}
+	result := "Object"
+	if len(sig.Results) > 0 {
+		result = javaBoxed(sig.Results[0])
+	}
+	switch t.Host {
+	case "Function":
+		return "java.util.function.Function<" + box(0) + ", " + result + ">"
+	case "BiFunction":
+		return "java.util.function.BiFunction<" + box(0) + ", " + box(1) + ", " + result + ">"
+	case "Consumer":
+		return "java.util.function.Consumer<" + box(0) + ">"
+	case "BiConsumer":
+		return "java.util.function.BiConsumer<" + box(0) + ", " + box(1) + ">"
+	case "Supplier":
+		return "java.util.function.Supplier<" + result + ">"
+	case "Predicate":
+		return "java.util.function.Predicate<" + box(0) + ">"
+	case "BiPredicate":
+		return "java.util.function.BiPredicate<" + box(0) + ", " + box(1) + ">"
+	case "UnaryOperator":
+		return "java.util.function.UnaryOperator<" + box(0) + ">"
+	case "BinaryOperator":
+		return "java.util.function.BinaryOperator<" + box(0) + ">"
+	case "Runnable":
+		return "java.lang.Runnable"
+	case "Callable":
+		return "java.util.concurrent.Callable<" + result + ">"
+	case "Comparator":
+		return "java.util.Comparator<" + box(0) + ">"
+	}
+	switch len(sig.Params) {
+	case 0:
+		return "java.util.function.Supplier<" + result + ">"
+	case 1:
+		return "java.util.function.Function<" + box(0) + ", " + result + ">"
+	case 2:
+		return "java.util.function.BiFunction<" + box(0) + ", " + box(1) + ", " + result + ">"
+	}
+	return "Object"
+}
+
+// isCallbackType 报告参数是否是可调用函数（含 Optional 包装）。
+func isCallbackType(t model.Type) bool {
+	switch t.Kind {
+	case model.Callback:
+		return true
+	case model.Optional:
+		return isCallbackType(typeElem(t))
+	}
+	return false
 }
 
 func javaBoxed(t model.Type) string {
@@ -216,6 +387,8 @@ func javaBoxed(t model.Type) string {
 		return "java.util.Map<String, " + javaBoxed(typeElem(t)) + ">"
 	case model.Optional:
 		return javaBoxed(typeElem(t))
+	case model.Named, model.EnumRef:
+		return t.Named
 	case model.Any:
 		return "Object"
 	}
@@ -247,6 +420,16 @@ func javaConvert(expr string, t model.Type) string {
 		return "((Boolean) cast(" + expr + ", " + typ + ")).booleanValue()"
 	case model.Bytes:
 		return "(byte[]) cast(" + expr + ", " + typ + ")"
+	case model.Named:
+		return t.Named + ".fromHandle(((Number) cast(" + expr + ", \"any\")).longValue())"
+	case model.EnumRef:
+		return t.Named + ".fromWire(String.valueOf(cast(" + expr + ", \"string\")))"
+	case model.List:
+		return "(java.util.List) cast(" + expr + ", \"any\")"
+	case model.Map:
+		return "(java.util.Map) cast(" + expr + ", \"any\")"
+	case model.Optional:
+		return "java.util.Optional.ofNullable(cast(" + expr + ", \"any\"))"
 	case model.Void:
 		return "null"
 	}
@@ -296,6 +479,9 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import java.io.File;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -303,6 +489,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 `
 
@@ -312,8 +499,25 @@ const javaRuntime = `public final class @CLASS@ {
     private @CLASS@() {}
 
     public interface GaLib extends Library {
-        Pointer GoCall(String fn, String args);
+        // 参数走 UTF-8 字节：JNA 的 String 映射用平台默认编码，JDK 17 在
+        // POSIX locale 下是 ASCII，非 ASCII 字符串会被替换成 '?'。
+        Pointer GoCall(byte[] fn, byte[] args);
+        Pointer GoResume(byte[] token, byte[] result);
+        Pointer GoCancel(byte[] token);
+        Pointer GoAsyncStart(byte[] fn, byte[] args);
+        Pointer GoAsyncPoll(byte[] id, int waitMs);
+        Pointer GoAsyncCancel(byte[] id);
+        Pointer GoIterStart(byte[] fn, byte[] args);
+        Pointer GoIterNext(byte[] id);
+        Pointer GoIterClose(byte[] id);
         void GoFree(Pointer p);
+    }
+
+    // 末尾补 0：C 侧的 GoCall 用 C.GoString（读到 NUL 为止），JNA 的
+    // byte[] 映射不像 String 那样自动加终止符。
+    private static byte[] utf8(String s) {
+        byte[] b = s.getBytes(StandardCharsets.UTF_8);
+        return java.util.Arrays.copyOf(b, b.length + 1);
     }
 
     private static final String LIB_FILENAME = @LIB@;
@@ -357,22 +561,159 @@ const javaRuntime = `public final class @CLASS@ {
         throw new UnsatisfiedLinkError("找不到 " + LIB_FILENAME + "；先运行 golang-anything build <port> --kind c-shared，或设置 GOLANG_ANYTHING_LIB");
     }
 
-    private static Object call(String fn, Object[] args) {
-        StringBuilder b = new StringBuilder();
-        write(b, Arrays.asList(args));
-        Pointer p = lib().GoCall(fn, b.toString());
-        if (p == null) throw new IllegalStateException("GoCall 返回 NULL：" + fn);
-        String raw;
+    private static String raw(Pointer p, String what) {
+        if (p == null) throw new IllegalStateException(what + " 返回 NULL");
         try {
-            raw = p.getString(0, "UTF-8");
+            return p.getString(0, "UTF-8");
         } finally {
             lib().GoFree(p);
         }
-        Object parsed = Json.parse(raw);
-        if (!(parsed instanceof Map)) throw new IllegalStateException("GoCall 返回了非对象 JSON：" + raw);
-        Map<?, ?> obj = (Map<?, ?>) parsed;
+    }
+
+    private static Map<?, ?> segment(Pointer p, String what) {
+        Object parsed = Json.parse(raw(p, what));
+        if (!(parsed instanceof Map)) throw new IllegalStateException(what + " 返回了非对象 JSON");
+        return (Map<?, ?>) parsed;
+    }
+
+    private static Object call(String fn, Object[] args) {
+        StringBuilder b = new StringBuilder();
+        write(b, Arrays.asList(args));
+        Map<?, ?> obj = segment(lib().GoCall(utf8(fn), utf8(b.toString())), "GoCall");
+        obj = drive(obj);
         if (obj.containsKey("err")) throw error(String.valueOf(obj.get("err")));
         return markers(obj.get("ok"));
+    }
+
+    private static Map<?, ?> drive(Map<?, ?> obj) {
+        while (obj.containsKey("call")) {
+            Object call = obj.get("call");
+            if (!(call instanceof Map)) throw new IllegalStateException("回调请求不是对象");
+            String reply = runCallback((Map<?, ?>) call);
+            obj = segment(lib().GoResume(utf8(String.valueOf(((Map<?, ?>) call).get("token"))), utf8(reply)), "GoResume");
+        }
+        return obj;
+    }
+
+    private static String replyOk(Object value) {
+        StringBuilder b = new StringBuilder();
+        b.append("{\"ok\":");
+        write(b, value);
+        b.append('}');
+        return b.toString();
+    }
+
+    private static String replyError(Throwable e) {
+        String name = e.getClass().getSimpleName();
+        String message = e.getMessage() == null ? "" : e.getMessage();
+        StringBuilder b = new StringBuilder();
+        b.append("{\"err\":");
+        quote(b, name + ": " + message);
+        b.append('}');
+        return b.toString();
+    }
+
+    private static String runCallback(Map<?, ?> call) {
+        String handle = String.valueOf(call.get("handle"));
+        Object target = callbacks.get(handle);
+        if (target == null) {
+            StringBuilder b = new StringBuilder();
+            b.append("{\"err\":");
+            quote(b, "ReferenceError: 回调句柄 " + handle + " 不存在");
+            b.append('}');
+            return b.toString();
+        }
+        try {
+            Method method = sam(target.getClass());
+            Object[] argv = new Object[method.getParameterCount()];
+            List<?> encoded = (List<?>) call.get("args");
+            Class<?>[] types = method.getParameterTypes();
+            for (int i = 0; i < argv.length; i++) {
+                Object rawValue = i < encoded.size() ? markers(encoded.get(i)) : null;
+                argv[i] = coerce(rawValue, types[i]);
+            }
+            method.setAccessible(true);
+            Object result = method.invoke(target, argv);
+            return replyOk(method.getReturnType() == Void.TYPE ? null : result);
+        } catch (InvocationTargetException e) {
+            return replyError(e.getCause() == null ? e : e.getCause());
+        } catch (Throwable e) {
+            return replyError(e);
+        }
+    }
+
+    private static final Map<String, Object> callbacks = new LinkedHashMap<String, Object>();
+    private static int callbackSeq = 0;
+
+    private static String registerCallback(Object value) {
+        for (Map.Entry<String, Object> e : callbacks.entrySet()) {
+            if (e.getValue() == value) return e.getKey();
+        }
+        String handle = "cb" + (++callbackSeq);
+        callbacks.put(handle, value);
+        return handle;
+    }
+
+    private static Map<String, Object> callbackRef(Object value) {
+        Map<String, Object> marker = new LinkedHashMap<String, Object>();
+        marker.put("$callback", registerCallback(value));
+        return marker;
+    }
+
+    private static Method sam(Class<?> type) {
+        // Lambda 和 java.lang.reflect.Proxy 都会把接口的 default 方法
+        // 具体化，按类本身找会看到多个“抽象”方法；先看它实现的接口。
+        for (Class<?> iface : type.getInterfaces()) {
+            Method m = samOfInterface(iface);
+            if (m != null) return m;
+        }
+        if (type.isInterface()) {
+            Method m = samOfInterface(type);
+            if (m != null) return m;
+        }
+        Method best = null;
+        for (Method m : type.getMethods()) {
+            int mod = m.getModifiers();
+            if (Modifier.isStatic(mod) || m.isDefault() || m.isBridge() || m.isSynthetic()) continue;
+            if (m.getDeclaringClass() == Object.class) continue;
+            if (isObjectMethod(m)) continue;
+            if (best != null) throw new IllegalArgumentException(type.getName() + " 有多个抽象方法，无法作为回调");
+            best = m;
+        }
+        if (best == null) throw new IllegalArgumentException(type.getName() + " 没有抽象方法，无法作为回调");
+        return best;
+    }
+
+    private static Method samOfInterface(Class<?> iface) {
+        Method best = null;
+        for (Method m : iface.getMethods()) {
+            int mod = m.getModifiers();
+            if (!Modifier.isAbstract(mod) || Modifier.isStatic(mod) || m.isDefault() || m.isBridge() || m.isSynthetic()) continue;
+            if (isObjectMethod(m)) continue;
+            if (best != null) return null; // 不是单一抽象方法接口
+            best = m;
+        }
+        return best;
+    }
+
+    private static boolean isObjectMethod(Method m) {
+        String name = m.getName();
+        return (name.equals("equals") && m.getParameterCount() == 1) ||
+               (name.equals("hashCode") && m.getParameterCount() == 0) ||
+               (name.equals("toString") && m.getParameterCount() == 0);
+    }
+
+    private static boolean isFunctional(Object v) {
+        if (v == null || v instanceof String || v instanceof Number || v instanceof Boolean ||
+            v instanceof byte[] || v instanceof List || v instanceof Map || v instanceof Character) {
+            return false;
+        }
+        try {
+            Method m = sam(v.getClass());
+            return m != null;
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     private static RuntimeException error(String message) {
@@ -428,6 +769,18 @@ const javaRuntime = `public final class @CLASS@ {
             b.append("\"}");
             return;
         }
+        try {
+            java.lang.reflect.Method hm = v.getClass().getMethod("gaHandle");
+            if (hm.getReturnType() == long.class) {
+                b.append("{\"$handle\":");
+                b.append(((Number) hm.invoke(v)).longValue());
+                b.append(",\"$class\":");
+                quote(b, String.valueOf(v.getClass().getSimpleName()));
+                b.append('}');
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
         if (v instanceof List) {
             b.append('[');
             boolean first = true;
@@ -449,6 +802,12 @@ const javaRuntime = `public final class @CLASS@ {
                 b.append(':');
                 write(b, e.getValue());
             }
+            b.append('}');
+            return;
+        }
+        if (isFunctional(v)) {
+            b.append("{\"$callback\":");
+            quote(b, registerCallback(v));
             b.append('}');
             return;
         }
@@ -480,6 +839,14 @@ const javaRuntime = `public final class @CLASS@ {
     private static Object markers(Object v) {
         if (v instanceof Map) {
             Map<?, ?> m = (Map<?, ?>) v;
+            if (m.containsKey("$handle")) {
+                return Long.valueOf(((Number) m.get("$handle")).longValue());
+            }
+            if (m.containsKey("$enum")) {
+                Object e = m.get("$enum");
+                if (e instanceof Map) return String.valueOf(((Map<?, ?>) e).get("member"));
+                return String.valueOf(e);
+            }
             if (m.size() == 1) {
                 if (m.containsKey("$num")) {
                     String s = String.valueOf(m.get("$num"));
@@ -505,6 +872,41 @@ const javaRuntime = `public final class @CLASS@ {
             return out;
         }
         return v;
+    }
+
+    private static Object coerce(Object v, Class<?> t) {
+        if (v == null) {
+            if (!t.isPrimitive()) return null;
+            if (t == boolean.class) return Boolean.FALSE;
+            if (t == char.class) return Character.valueOf('\0');
+            return Integer.valueOf(0);
+        }
+        if (t == Object.class || t.isInstance(v)) return v;
+        if (t == String.class) return String.valueOf(v);
+        if (t == int.class || t == Integer.class) return Integer.valueOf(((Number) v).intValue());
+        if (t == long.class || t == Long.class) return Long.valueOf(((Number) v).longValue());
+        if (t == short.class || t == Short.class) return Short.valueOf(((Number) v).shortValue());
+        if (t == byte.class || t == Byte.class) return Byte.valueOf(((Number) v).byteValue());
+        if (t == double.class || t == Double.class) return Double.valueOf(((Number) v).doubleValue());
+        if (t == float.class || t == Float.class) return Float.valueOf(((Number) v).floatValue());
+        if (t == boolean.class || t == Boolean.class) return Boolean.valueOf(((Boolean) v).booleanValue());
+        if (t == char.class || t == Character.class) return Character.valueOf(String.valueOf(v).charAt(0));
+        if (t == byte[].class) {
+            if (v instanceof byte[]) return v;
+            if (v instanceof String) return ((String) v).getBytes(StandardCharsets.UTF_8);
+            return new byte[0];
+        }
+        return v;
+    }
+
+    private static Object gaEnum(String type, String member, Object value) {
+        Map<String, Object> inner = new LinkedHashMap<String, Object>();
+        inner.put("type", type);
+        inner.put("member", member);
+        inner.put("value", value);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("$enum", inner);
+        return out;
     }
 
     private static Object cast(Object v, String t) {
@@ -542,6 +944,149 @@ const javaRuntime = `public final class @CLASS@ {
             return cast(v, t.substring(4, t.length() - 1));
         }
         return v;
+    }
+
+    private static CompletableFuture<Object> callAsync(String fn, Object[] args) {
+        StringBuilder b = new StringBuilder();
+        write(b, Arrays.asList(args));
+        Map<?, ?> started = segment(lib().GoAsyncStart(utf8(fn), utf8(b.toString())), "GoAsyncStart");
+        if (started.containsKey("err")) throw error(String.valueOf(started.get("err")));
+        final String id = String.valueOf(started.get("task"));
+        final GaFuture future = new GaFuture(id);
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                long timeout = 0;
+                try {
+                    String env = System.getenv("GOLANG_ANYTHING_TIMEOUT_MS");
+                    if (env != null && !env.isEmpty()) timeout = Long.parseLong(env);
+                } catch (NumberFormatException ignored) {
+                }
+                long startedAt = System.currentTimeMillis();
+                try {
+                    while (true) {
+                        if (future.cancelled) {
+                            future.completeExceptionally(new java.util.concurrent.CancellationException("golang-anything: 调用已取消"));
+                            return;
+                        }
+                        if (timeout > 0 && System.currentTimeMillis() - startedAt > timeout) {
+                            safeCancel(id);
+                            future.completeExceptionally(new java.util.concurrent.TimeoutException("golang-anything: 调用超时（" + timeout + " ms）"));
+                            return;
+                        }
+                        Map<?, ?> obj = segment(lib().GoAsyncPoll(utf8(id), 25), "GoAsyncPoll");
+                        if (obj.containsKey("pending")) continue;
+                        obj = drive(obj);
+                        if (obj.containsKey("err")) {
+                            future.completeExceptionally(error(String.valueOf(obj.get("err"))));
+                            return;
+                        }
+                        future.complete(markers(obj.get("ok")));
+                        return;
+                    }
+                } catch (Throwable e) {
+                    future.completeExceptionally(e);
+                }
+            }
+        }, "golang-anything-async");
+        worker.setDaemon(true);
+        worker.start();
+        return future;
+    }
+
+    private static void safeCancel(String id) {
+        try {
+            lib().GoAsyncCancel(utf8(id));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static final class GaFuture extends CompletableFuture<Object> {
+        private final String id;
+        volatile boolean cancelled;
+
+        GaFuture(String id) {
+            this.id = id;
+        }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            cancelled = true;
+            safeCancel(id);
+            return super.cancel(mayInterruptIfRunning);
+        }
+    }
+
+    private static java.util.Iterator<Object> iterator(String fn, Object[] args) {
+        StringBuilder b = new StringBuilder();
+        write(b, Arrays.asList(args));
+        Map<?, ?> obj = drive(segment(lib().GoIterStart(utf8(fn), utf8(b.toString())), "GoIterStart"));
+        if (obj.containsKey("err")) throw error(String.valueOf(obj.get("err")));
+        Object value = markers(obj.get("ok"));
+        if (!(value instanceof Map) || !((Map<?, ?>) value).containsKey("$iter")) {
+            throw new IllegalStateException("GoIterStart 没有返回迭代器句柄");
+        }
+        return new GaIterator(String.valueOf(((Map<?, ?>) value).get("$iter")));
+    }
+
+    private static final class GaIterator implements java.util.Iterator<Object>, AutoCloseable {
+        private final String id;
+        private boolean closed;
+        private boolean has;
+        private Object next;
+
+        GaIterator(String id) {
+            this.id = id;
+        }
+
+        private void pull() {
+            if (closed) {
+                has = false;
+                return;
+            }
+            Map<?, ?> obj = drive(segment(lib().GoIterNext(utf8(id)), "GoIterNext"));
+            if (obj.containsKey("err")) throw error(String.valueOf(obj.get("err")));
+            if (obj.containsKey("done")) {
+                close();
+                has = false;
+                return;
+            }
+            next = markers(obj.get("ok"));
+            has = true;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (!has) pull();
+            return has;
+        }
+
+        @Override
+        public Object next() {
+            if (!hasNext()) throw new java.util.NoSuchElementException();
+            has = false;
+            return next;
+        }
+
+        @Override
+        public void close() {
+            if (!closed) {
+                closed = true;
+                try {
+                    lib().GoIterClose(utf8(id));
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        @Override
+        protected void finalize() throws Throwable {
+            try {
+                close();
+            } finally {
+                super.finalize();
+            }
+        }
     }
 
     private static int matching(String s, int open) {
@@ -795,27 +1340,31 @@ func nodeWrapperSource(m model.Manifest, esm bool) (string, error) {
 		b.WriteString(nodeCJSPrelude)
 	}
 	b.WriteString(strings.ReplaceAll(nodeRuntime, "@LIB@", jsQuote(SharedLibName(m))))
+	for _, class := range m.Classes {
+		if ok, _ := class.Bridgeable(); ok {
+			b.WriteString(nodeClassSource(class, esm))
+			continue
+		}
+		b.WriteString(nodeKeptClassSource(class, esm))
+	}
 	for _, fn := range m.Functions {
 		if fn.Kept != "" || !bridgeable(fn) {
 			continue
 		}
 		b.WriteString(nodeFunction(fn, esm))
 	}
-	if esm {
-		var names []string
-		for _, fn := range m.Functions {
-			if fn.Kept == "" && bridgeable(fn) {
-				names = append(names, fn.Name)
-			}
+	var names []string
+	for _, class := range m.Classes {
+		names = append(names, class.Name)
+	}
+	for _, fn := range m.Functions {
+		if fn.Kept == "" && bridgeable(fn) {
+			names = append(names, fn.Name)
 		}
+	}
+	if esm {
 		fmt.Fprintf(&b, "\nexport default { %s };\n", strings.Join(names, ", "))
 	} else {
-		var names []string
-		for _, fn := range m.Functions {
-			if fn.Kept == "" && bridgeable(fn) {
-				names = append(names, fn.Name)
-			}
-		}
 		fmt.Fprintf(&b, "\nmodule.exports = { %s };\n", strings.Join(names, ", "))
 	}
 	return b.String(), nil
@@ -846,9 +1395,14 @@ func nodeFunction(fn model.Func, esm bool) string {
 		prefix = "export "
 	}
 	fmt.Fprintf(&b, "\n%sfunction %s(%s) {\n", prefix, jsIdent(fn.Name, "fn"), strings.Join(params, ", "))
-	if len(fn.Results) == 0 {
+	switch {
+	case fn.Generator:
+		fmt.Fprintf(&b, "  return __gaGenerator(%s, [%s]);\n", jsQuote(fn.Name), strings.Join(args, ", "))
+	case fn.Async:
+		fmt.Fprintf(&b, "  return __gaCallAsync(%s, [%s]);\n", jsQuote(fn.Name), strings.Join(args, ", "))
+	case len(fn.Results) == 0:
 		fmt.Fprintf(&b, "  __gaCall(%s, [%s]);\n", jsQuote(fn.Name), strings.Join(args, ", "))
-	} else {
+	default:
 		fmt.Fprintf(&b, "  return __gaCall(%s, [%s]);\n", jsQuote(fn.Name), strings.Join(args, ", "))
 	}
 	b.WriteString("}\n")
@@ -952,10 +1506,146 @@ function __gaFindLibrary() {
 const __gaRef = __gaLoadRef();
 const __gaLib = __gaLoadFfi().Library(__gaFindLibrary(), {
   GoCall: ['pointer', ['string', 'string']],
+  GoResume: ['pointer', ['string', 'string']],
+  GoCancel: ['pointer', ['string']],
+  GoAsyncStart: ['pointer', ['string', 'string']],
+  GoAsyncPoll: ['pointer', ['string', 'int']],
+  GoAsyncCancel: ['pointer', ['string']],
+  GoIterStart: ['pointer', ['string', 'string']],
+  GoIterNext: ['pointer', ['string']],
+  GoIterClose: ['pointer', ['string']],
   GoFree: ['void', ['pointer']],
 });
 
+let __gaCallbackSeq = 0;
+const __gaCallbacks = new Map();
+
+const __gaHandleSym = Symbol('gaHandle');
+const __gaClassSym = Symbol('gaClass');
+const __gaFinalSym = Symbol('gaFinal');
+const __gaClassCtors = Object.create(null);
+const __gaProxyCache = typeof WeakRef !== 'undefined' ? new Map() : null;
+const __gaFinalizer = typeof FinalizationRegistry !== 'undefined'
+  ? new FinalizationRegistry((handle) => { try { __gaReleaseHandle(handle); } catch (e) {} })
+  : null;
+
+function __gaCallRaw(fn, args) {
+  const obj = __gaDrive(__gaSegment(__gaLib.GoCall(fn, JSON.stringify(__gaEnc(args))), fn));
+  return obj.ok;
+}
+
+function __gaNew(cls, args) {
+  const marker = __gaCallRaw('__ga_new', [cls, ...args]);
+  if (!marker || typeof marker !== 'object' || marker.$handle === undefined) {
+    throw new Error('__ga_new 没有返回 $handle');
+  }
+  return marker.$handle;
+}
+
+function __gaMethod(handle, name, args) { return __gaCall('__ga_method', [handle, name, ...args]); }
+function __gaGet(handle, name) { return __gaCall('__ga_get', [handle, name]); }
+function __gaSet(handle, name, value) { return __gaCall('__ga_set', [handle, name, value]); }
+
+function __gaReleaseHandle(handle) {
+  try { __gaCall('__ga_release', [handle]); } catch (e) {}
+}
+
+function __gaStats() { return __gaCall('__ga_stats', []); }
+
+function __gaTrack(obj) {
+  if (!__gaFinalizer) return;
+  const token = {};
+  obj[__gaFinalSym] = token;
+  __gaFinalizer.register(obj, obj[__gaHandleSym], token);
+}
+
+function __gaDispose(obj) {
+  const handle = obj[__gaHandleSym];
+  if (!handle) return;
+  if (__gaFinalizer && obj[__gaFinalSym]) {
+    __gaFinalizer.unregister(obj[__gaFinalSym]);
+    obj[__gaFinalSym] = undefined;
+  }
+  obj[__gaHandleSym] = 0;
+  __gaReleaseHandle(handle);
+}
+
+function __gaWrap(marker) {
+  const handle = marker.$handle;
+  const cls = marker.$class;
+  if (__gaProxyCache) {
+    const ref = __gaProxyCache.get(handle);
+    if (ref) {
+      const existing = ref.deref();
+      if (existing) return existing;
+    }
+  }
+  const ctor = __gaClassCtors[cls];
+  if (!ctor) throw new Error('未知回桥类 ' + cls);
+  const obj = ctor.__gaFrom(handle);
+  if (__gaProxyCache) __gaProxyCache.set(handle, new WeakRef(obj));
+  __gaTrack(obj);
+  return obj;
+}
+
+function __gaRegister(fn) {
+  if (fn.__gaHandle) {
+    __gaCallbacks.set(fn.__gaHandle, fn);
+    return fn.__gaHandle;
+  }
+  for (const [key, value] of __gaCallbacks) {
+    if (value === fn) return key;
+  }
+  const handle = 'cb' + (++__gaCallbackSeq);
+  __gaCallbacks.set(handle, fn);
+  try { fn.__gaHandle = handle; } catch (e) {}
+  return handle;
+}
+
+function __gaRead(ptr, what) {
+  if (!ptr || __gaRef.isNull(ptr)) throw new Error('GoCall 返回 NULL：' + what);
+  try {
+    return __gaRef.readCString(ptr, 0);
+  } finally {
+    __gaLib.GoFree(ptr);
+  }
+}
+
+function __gaSegment(ptr, what) {
+  return JSON.parse(__gaRead(ptr, what));
+}
+
+function __gaRunCallback(call) {
+  const fn = __gaCallbacks.get(call.handle);
+  if (typeof fn !== 'function') {
+    return JSON.stringify({err: 'ReferenceError: 回调句柄 ' + String(call.handle) + ' 不存在'});
+  }
+  try {
+    const args = (call.args || []).map(__gaDec);
+    return JSON.stringify({ok: __gaEnc(fn(...args))});
+  } catch (e) {
+    const name = e && e.constructor && e.constructor.name ? e.constructor.name : 'Error';
+    const message = e && e.message !== undefined ? e.message : String(e);
+    return JSON.stringify({err: name + ': ' + message});
+  }
+}
+
+function __gaDrive(obj) {
+  while (obj && typeof obj === 'object' && obj.call) {
+    const call = obj.call;
+    obj = __gaSegment(__gaLib.GoResume(call.token, __gaRunCallback(call)), 'GoResume');
+  }
+  if (obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, 'err')) {
+    throw __gaError(obj.err);
+  }
+  return obj;
+}
+
 function __gaEnc(v) {
+  if (typeof v === 'function') return {'$callback': __gaRegister(v)};
+  if (v && typeof v === 'object' && v[__gaHandleSym]) {
+    return {'$handle': v[__gaHandleSym], '$class': v[__gaClassSym]};
+  }
   if (v === undefined || v === null) return null;
   if (typeof v === 'number') {
     if (Number.isNaN(v)) return {'$num': 'NaN'};
@@ -988,6 +1678,11 @@ function __gaEnc(v) {
 function __gaDec(v) {
   if (Array.isArray(v)) return v.map(__gaDec);
   if (v && typeof v === 'object') {
+    if ('$handle' in v) return __gaWrap(v);
+    if ('$enum' in v) {
+      const e = v.$enum;
+      return e && typeof e === 'object' ? e.value : e;
+    }
     const keys = Object.keys(v);
     if (keys.length === 1) {
       if ('$num' in v) {
@@ -1017,17 +1712,65 @@ function __gaError(message) {
 }
 
 function __gaCall(fn, args) {
-  const ptr = __gaLib.GoCall(fn, JSON.stringify(__gaEnc(args)));
-  if (!ptr || __gaRef.isNull(ptr)) throw new Error('GoCall 返回 NULL：' + fn);
-  let raw;
-  try {
-    raw = __gaRef.readCString(ptr, 0);
-  } finally {
-    __gaLib.GoFree(ptr);
-  }
-  const obj = JSON.parse(raw);
-  if (obj && Object.prototype.hasOwnProperty.call(obj, 'err')) throw __gaError(obj.err);
+  const obj = __gaDrive(__gaSegment(__gaLib.GoCall(fn, JSON.stringify(__gaEnc(args))), fn));
   return __gaDec(obj.ok);
+}
+
+function __gaCallAsync(fn, args) {
+  const started = __gaSegment(__gaLib.GoAsyncStart(fn, JSON.stringify(__gaEnc(args))), fn);
+  if (started && started.err) throw __gaError(started.err);
+  const id = started.task;
+  let cancelled = false;
+  const timeoutMs = Number(process.env.GOLANG_ANYTHING_TIMEOUT_MS || 0);
+  const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
+  const promise = (async () => {
+    while (true) {
+      if (cancelled) throw Object.assign(new Error('golang-anything: 调用已取消'), {name: 'AbortError'});
+      if (deadline && Date.now() > deadline) {
+        __gaLib.GoAsyncCancel(id);
+        throw new Error('golang-anything: 调用超时（' + timeoutMs + ' ms）');
+      }
+      const obj = __gaSegment(__gaLib.GoAsyncPoll(id, 25), 'GoAsyncPoll');
+      if (obj.pending) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        continue;
+      }
+      const final = __gaDrive(obj);
+      if (final.done) throw new Error('GoAsyncPoll 返回了生成器结束标记');
+      return __gaDec(final.ok);
+    }
+  })();
+  promise.cancel = () => { cancelled = true; __gaLib.GoAsyncCancel(id); };
+  return promise;
+}
+
+function __gaGenerator(fn, args) {
+  const started = __gaDrive(__gaSegment(__gaLib.GoIterStart(fn, JSON.stringify(__gaEnc(args))), fn));
+  const value = __gaDec(started.ok);
+  if (!value || typeof value !== 'object' || !('$iter' in value)) {
+    throw new Error('GoIterStart 没有返回迭代器句柄');
+  }
+  const id = value.$iter;
+  let closed = false;
+  const close = () => {
+    if (!closed) {
+      closed = true;
+      try { __gaLib.GoIterClose(id); } catch (e) {}
+    }
+  };
+  const iterator = {
+    next() {
+      if (closed) return {done: true, value: undefined};
+      const obj = __gaDrive(__gaSegment(__gaLib.GoIterNext(id), 'GoIterNext'));
+      if (obj.done) { close(); return {done: true, value: undefined}; }
+      return {done: false, value: __gaDec(obj.ok)};
+    },
+    return(value) { close(); return {done: true, value}; },
+    throw(error) { close(); throw error; },
+    close,
+    [Symbol.iterator]() { return this; },
+  };
+  return iterator;
 }
 `
 

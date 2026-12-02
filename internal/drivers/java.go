@@ -9,6 +9,10 @@ import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 public final class RecordDriver {
     public static void main(String[] args) throws Exception {
@@ -33,19 +37,42 @@ public final class RecordDriver {
                 Map<String, Object> out = new LinkedHashMap<String, Object>();
                 out.put("fn", fn);
                 out.put("args", raw);
+                Map<String, List<Map<String, Object>>> traces = new LinkedHashMap<String, List<Map<String, Object>>>();
                 try {
                     Method m = find(cls, fn, raw.size());
                     Type[] types = m.getGenericParameterTypes();
                     Object[] conv = new Object[raw.size()];
-                    for (int i = 0; i < conv.length; i++) conv[i] = convertGeneric(decode(raw.get(i)), types[i]);
+                    for (int i = 0; i < conv.length; i++) {
+                        Object decoded = decode(raw.get(i));
+                        String handle = callbackHandle(decoded);
+                        Class<?> target = rawClass(types[i]);
+                        if (handle != null && target != null && target.isInterface()) {
+                            conv[i] = callbackProxy(cls, target, handle, traces);
+                        } else {
+                            conv[i] = convertGeneric(decoded, types[i]);
+                        }
+                    }
                     Object r = m.invoke(null, conv);
+                    if (r instanceof CompletableFuture) {
+                        r = ((CompletableFuture<?>) r).get(60, TimeUnit.SECONDS);
+                    }
+                    // 只有 Stream/Iterator 返回才是“惰性序列”；List/Iterable 必须按数组录制，
+                    // 否则一个返回 List<String> 的函数会被记成 {"$iter": [...]}。
+                    Class<?> rt = m.getReturnType();
+                    if (Stream.class.isAssignableFrom(rt) || Iterator.class.isAssignableFrom(rt)) {
+                        r = materialize(r);
+                    }
                     out.put("ok", encode(r));
                 } catch (InvocationTargetException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    out.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
+                } catch (ExecutionException e) {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
                     out.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
                 } catch (Throwable e) {
                     out.put("err", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
                 }
+                if (!traces.isEmpty()) out.put("callbacks", traces);
                 w.write(Json.write(out));
                 w.write("\n");
             }
@@ -99,6 +126,72 @@ public final class RecordDriver {
             out.put("ns", ns);
             System.out.println(Json.write(out));
         }
+    }
+
+    static String callbackHandle(Object v) {
+        if (!(v instanceof Map)) return null;
+        Map<?, ?> m = (Map<?, ?>) v;
+        if (m.size() == 1 && m.containsKey("$callback")) return String.valueOf(m.get("$callback"));
+        return null;
+    }
+
+    static Class<?> rawClass(Type t) {
+        if (t instanceof Class) return (Class<?>) t;
+        if (t instanceof ParameterizedType) return rawClass(((ParameterizedType) t).getRawType());
+        if (t instanceof WildcardType) {
+            Type[] upper = ((WildcardType) t).getUpperBounds();
+            return upper.length > 0 ? rawClass(upper[0]) : Object.class;
+        }
+        return null;
+    }
+
+    static Object callbackProxy(Class<?> owner, Class<?> iface, String handle,
+            Map<String, List<Map<String, Object>>> traces) {
+        return Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[] {iface}, (proxy, method, argv) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                if (method.getName().equals("toString")) return handle;
+                if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+                if (method.getName().equals("equals")) return proxy == argv[0];
+                return null;
+            }
+            Object[] a = argv == null ? new Object[0] : argv;
+            Map<String, Object> entry = new LinkedHashMap<String, Object>();
+            List<Object> encoded = new ArrayList<Object>();
+            for (Object x : a) encoded.add(encode(x));
+            entry.put("args", encoded);
+            try {
+                Method target = find(owner, handle, a.length);
+                Class<?>[] ptypes = target.getParameterTypes();
+                Object[] conv = new Object[a.length];
+                for (int i = 0; i < a.length; i++) conv[i] = convert(a[i], ptypes[i]);
+                Object r = target.invoke(null, conv);
+                entry.put("ok", encode(r));
+                traces.computeIfAbsent(handle, k -> new ArrayList<Map<String, Object>>()).add(entry);
+                return r;
+            } catch (InvocationTargetException e) {
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                entry.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
+                traces.computeIfAbsent(handle, k -> new ArrayList<Map<String, Object>>()).add(entry);
+                throw cause instanceof RuntimeException ? (RuntimeException) cause : new RuntimeException(cause);
+            } catch (Throwable e) {
+                entry.put("err", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
+                traces.computeIfAbsent(handle, k -> new ArrayList<Map<String, Object>>()).add(entry);
+                throw e instanceof RuntimeException ? (RuntimeException) e : new RuntimeException(e);
+            }
+        });
+    }
+
+    static Object materialize(Object r) {
+        if (r instanceof Stream) r = ((Stream<?>) r).iterator();
+        if (r instanceof Iterator) {
+            List<Object> items = new ArrayList<Object>();
+            Iterator<?> it = (Iterator<?>) r;
+            while (it.hasNext()) items.add(encode(it.next()));
+            Map<String, Object> out = new LinkedHashMap<String, Object>();
+            out.put("$iter", items);
+            return out;
+        }
+        return r;
     }
 
     static Method find(Class<?> cls, String name, int arity) throws NoSuchMethodException {

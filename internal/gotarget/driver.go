@@ -17,12 +17,28 @@ type convPanic struct {
 	typ string
 }
 
+// bridgeResolve / bridgeEncodeValue 是类句柄协议接入通用转换的钩子。
+// diff 驱动不安装它们，因此录制回放不会凭空产生句柄。
+var (
+	bridgeResolve     func(map[string]any) (any, bool)
+	bridgeEncodeValue func(reflect.Value) (any, bool)
+)
+
+// bridgedEnum 由回桥生成的枚举标记实现。convert 看到它时按目标类型的底层
+// 字符串转换，这样枚举参数可以写成 Go 的命名字符串类型。
+type bridgedEnum interface {
+	gaEnumType() string
+	gaEnumMember() string
+	gaEnumValue() string
+}
+
 type caseRec struct {
-	Fn     string          ` + "`json:\"fn\"`" + `
-	Args   []any           ` + "`json:\"args\"`" + `
-	Kwargs map[string]any  ` + "`json:\"kwargs,omitempty\"`" + `
-	OK     json.RawMessage ` + "`json:\"ok\"`" + `
-	Err    *string         ` + "`json:\"err,omitempty\"`" + `
+	Fn        string                    ` + "`json:\"fn\"`" + `
+	Args      []any                     ` + "`json:\"args\"`" + `
+	Kwargs    map[string]any            ` + "`json:\"kwargs,omitempty\"`" + `
+	OK        json.RawMessage           ` + "`json:\"ok\"`" + `
+	Err       *string                   ` + "`json:\"err,omitempty\"`" + `
+	Callbacks map[string][]bridgeTrace ` + "`json:\"callbacks,omitempty\"`" + `
 }
 
 func (c caseRec) result() any {
@@ -99,15 +115,57 @@ func marker(m map[string]any) (any, bool) {
 }
 
 func as[T any](v any) T {
+	return asWith[T](nil, v)
+}
+
+// asWith 在会回调宿主时携带会话；回调参数的 JSON 句柄只有会话存在时
+// 才能变成可调用的 Go func。diff 回放没有宿主，会话为 nil。
+func asWith[T any](s *bridgeSession, v any) T {
 	t := reflect.TypeOf((*T)(nil)).Elem()
 	if t.Kind() == reflect.Interface && v == nil {
 		var zero T
 		return zero
 	}
-	return convert(v, t).Interface().(T)
+	return convertWith(v, t, s).Interface().(T)
 }
 
 func convert(v any, t reflect.Type) reflect.Value {
+	return convertWith(v, t, nil)
+}
+
+func convertWith(v any, t reflect.Type, s *bridgeSession) reflect.Value {
+	if m, ok := v.(map[string]any); ok && bridgeResolve != nil {
+		if resolved, ok := bridgeResolve(m); ok {
+			v = resolved
+		}
+	}
+	if enum, ok := v.(bridgedEnum); ok {
+		if t.Kind() != reflect.String {
+			panic(convPanic{msg: fmt.Sprintf("枚举 %s 不能转换为 %s", enum.gaEnumType(), t)})
+		}
+		return reflect.ValueOf(enum.gaEnumValue()).Convert(t)
+	}
+	if v != nil {
+		rv := reflect.ValueOf(v)
+		if rv.Type().AssignableTo(t) {
+			return rv
+		}
+	}
+	if t.Kind() == reflect.Func {
+		if v == nil {
+			return reflect.Zero(t)
+		}
+		handle, ok := callbackHandle(v)
+		if !ok {
+			panic(convPanic{msg: fmt.Sprintf("期望回调句柄，实际 %T", v), typ: convErrorType(t)})
+		}
+		return reflect.MakeFunc(t, func(args []reflect.Value) []reflect.Value {
+			if s == nil {
+				return replayCallback(t, handle, args)
+			}
+			return bridgeInvokeCallback(s, handle, t, args)
+		})
+	}
 	if v == nil {
 		return reflect.Zero(t)
 	}
@@ -116,26 +174,26 @@ func convert(v any, t reflect.Type) reflect.Value {
 		return reflect.ValueOf(v)
 	case reflect.Pointer:
 		p := reflect.New(t.Elem())
-		p.Elem().Set(convert(v, t.Elem()))
+		p.Elem().Set(convertWith(v, t.Elem(), s))
 		return p
 	case reflect.Slice:
 		if t.Elem().Kind() == reflect.Uint8 {
 			if b, ok := v.([]byte); ok {
 				return reflect.ValueOf(b)
 			}
-			if s, ok := v.(string); ok {
-				return reflect.ValueOf([]byte(s))
+			if str, ok := v.(string); ok {
+				return reflect.ValueOf([]byte(str))
 			}
 		}
 		items, ok := v.([]any)
 		if !ok {
 			panic(convPanic{msg: fmt.Sprintf("期望 %s 的列表，实际 %T", t, v), typ: convErrorType(t)})
 		}
-		s := reflect.MakeSlice(t, len(items), len(items))
+		sl := reflect.MakeSlice(t, len(items), len(items))
 		for i, item := range items {
-			s.Index(i).Set(convert(item, t.Elem()))
+			sl.Index(i).Set(convertWith(item, t.Elem(), s))
 		}
-		return s
+		return sl
 	case reflect.Map:
 		m, ok := v.(map[string]any)
 		if !ok {
@@ -144,27 +202,36 @@ func convert(v any, t reflect.Type) reflect.Value {
 		out := reflect.MakeMapWithSize(t, len(m))
 		for k, item := range m {
 			key := reflect.ValueOf(k).Convert(t.Key())
-			out.SetMapIndex(key, convert(item, t.Elem()))
+			out.SetMapIndex(key, convertWith(item, t.Elem(), s))
 		}
 		return out
 	case reflect.String:
-		s, ok := v.(string)
+		str, ok := v.(string)
 		if !ok {
 			panic(convPanic{msg: fmt.Sprintf("期望字符串，实际 %T", v), typ: convErrorType(t)})
 		}
-		return reflect.ValueOf(s)
+		return reflect.ValueOf(str).Convert(t)
 	case reflect.Bool:
 		b, ok := v.(bool)
 		if !ok {
 			panic(convPanic{msg: fmt.Sprintf("期望布尔值，实际 %T", v), typ: convErrorType(t)})
 		}
-		return reflect.ValueOf(b)
+		return reflect.ValueOf(b).Convert(t)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return reflect.ValueOf(toInt(v)).Convert(t)
 	case reflect.Float32, reflect.Float64:
 		return reflect.ValueOf(toFloat(v)).Convert(t)
 	}
 	panic(convPanic{msg: fmt.Sprintf("无法把 %T 转换为 %s", v, t), typ: convErrorType(t)})
+}
+
+func callbackHandle(v any) (any, bool) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	h, ok := m["$callback"]
+	return h, ok
 }
 
 func toInt(v any) int64 {
@@ -241,6 +308,11 @@ func encode(v any) any {
 func encodeValue(rv reflect.Value) any {
 	if !rv.IsValid() {
 		return nil
+	}
+	if bridgeEncodeValue != nil {
+		if out, ok := bridgeEncodeValue(rv); ok {
+			return out
+		}
 	}
 	switch rv.Kind() {
 	case reflect.Interface, reflect.Pointer:
@@ -600,8 +672,15 @@ func main() {
 		for i, a := range c.Args {
 			args[i] = normalize(a)
 		}
+		bridgeResetTraces(c.Callbacks)
 		if c.Err != nil && *c.Err != "" {
 			got, gotErr, _ := call(c.Fn, args)
+			if left := bridgeLeftoverTraces(); len(left) != 0 {
+				fail++
+				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：端口没有调用录制的回调 %%s", c.Fn, caseNo, strings.Join(left, ", ")))
+				mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": map[string]any{"error": *c.Err}, "actual": expectedShape(got)})
+				continue
+			}
 			if gotErr == nil {
 				fail++
 				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望错误 %%s，实际是值", c.Fn, caseNo, displayErr(*c.Err)))
@@ -627,6 +706,12 @@ func main() {
 			continue
 		}
 		got, gotErr, _ := call(c.Fn, args)
+		if left := bridgeLeftoverTraces(); len(left) != 0 {
+			fail++
+			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：端口没有调用录制的回调 %%s", c.Fn, caseNo, strings.Join(left, ", ")))
+			mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": want, "actual": expectedShape(got)})
+			continue
+		}
 		if gotErr != nil {
 			fail++
 			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：期望 %%s，实际错误 %%s", c.Fn, caseNo, show(want), displayErr(gotErr.Error())))
@@ -715,6 +800,16 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 			callArgs = append(callArgs, fmt.Sprintf("as[%s](args[%d])", p.Type.GoType(), i))
 		}
 		argList := strings.Join(callArgs, ", ")
+		if fn.Generator {
+			if fn.Fallible {
+				fmt.Fprintf(&b, "\t\tnext, e := port.%s(%s)\n", fn.GoName, argList)
+				fmt.Fprintf(&b, "\t\tif e != nil {\n\t\t\treturn nil, e, false\n\t\t}\n")
+			} else {
+				fmt.Fprintf(&b, "\t\tnext := port.%s(%s)\n", fn.GoName, argList)
+			}
+			b.WriteString("\t\titems := []any{}\n\t\tfor next != nil {\n\t\t\tv, more, err := next()\n\t\t\tif err != nil {\n\t\t\t\treturn nil, err, false\n\t\t\t}\n\t\t\tif !more {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\titems = append(items, encode(v))\n\t\t}\n\t\treturn []any{map[string]any{\"$iter\": items}}, nil, true\n")
+			continue
+		}
 		switch {
 		case len(fn.Results) == 0 && fn.Fallible:
 			fmt.Fprintf(&b, "\t\te := port.%s(%s)\n", fn.GoName, argList)

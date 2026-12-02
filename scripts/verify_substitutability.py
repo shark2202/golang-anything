@@ -56,6 +56,21 @@ def clean_env(python_path=None, extra=None):
         env.update(extra)
     return env
 
+def ensure_xtext(port):
+    """The fixture port uses golang.org/x/text for full Unicode lowercasing;
+    bridge writes a minimal go.mod, so add the pinned requirement and sums."""
+    impl = port / "port.go"
+    if not impl.exists() or "golang.org/x/text" not in impl.read_text(encoding="utf-8"):
+        return
+    mod = port / "go.mod"
+    text = mod.read_text(encoding="utf-8")
+    if "golang.org/x/text" not in text:
+        mod.write_text(text.rstrip() + "\n\nrequire golang.org/x/text v0.22.0\n", encoding="utf-8")
+    (port / "go.sum").write_text(
+        "golang.org/x/text v0.22.0 h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=\n"
+        "golang.org/x/text v0.22.0/go.mod h1:YRoo4H8PVmsu+E3Ou7cqLVH8oXWIHVoX0jqUWALQhfY=\n",
+        encoding="utf-8")
+
 def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -573,6 +588,7 @@ else:
     pre["bridge"] = run([BIN, "bridge", repo, "textkit/slug.py",
                          "--kind", "c-shared", "--out", port])
     shutil.copy(work / "port-impl.go", port / "port.go")
+    ensure_xtext(port)
     pre["record"] = run([BIN, "record", port]) if pre["bridge"][0] == 0 else (1, "bridge failed")
     pre["build"] = run([BIN, "build", port, "--kind", "c-shared"]) if pre["record"][0] == 0 else (1, "record failed")
 
@@ -1393,10 +1409,12 @@ else:
     wbridge_src = (wport / "wasm" / "main.go").read_text(encoding="utf-8") if (wport / "wasm" / "main.go").is_file() else ""
     wport_clean = not any(token in wport_src for token in
                           ['import "C"', '"unsafe"', "//go:linkname"])
+    # 生成器把 GoCall/GoFree 放进一张注册表（js.Global().Set("GoCall", ...) 的
+    # 旧写法已改），两种形态都算：文件必须有 js && wasm、syscall/js 和两个名字。
     wbridge_ok = ("//go:build js && wasm" in wbridge_src
                   and '"syscall/js"' in wbridge_src
-                  and 'js.Global().Set("GoCall"' in wbridge_src
-                  and 'js.Global().Set("GoFree"' in wbridge_src)
+                  and '"GoCall"' in wbridge_src
+                  and '"GoFree"' in wbridge_src)
     wneg_ok, wneg_detail = False, "未运行"
     if (wport / "port.go").is_file():
         wpure_bad = wwork / "wasm-pure-bad"
@@ -1414,6 +1432,251 @@ else:
         "gate pure=%s；port.go %s cgo/unsafe；wasm/ 回桥 syscall/js=%s；%s" % (
             "PASS" if wpure and wpure.get("passed") else "FAIL",
             "无" if wport_clean else "含", "允许" if wbridge_ok else "缺失", wneg_detail))
+
+# ---------------------------------------------------------------------------
+# S6: opaque handle protocol for classes, instance methods, custom enums and
+# complex containers. Each host runs the unchanged call site against the
+# generated wrapper; the Python check also exercises release/finalizer/thread
+# rules. A missing host runtime is a FAIL, never a documentation pass.
+
+cwork = Path(tempfile.mkdtemp(prefix="ga-subst-classes-"))
+python_bin = shutil.which("python3") or shutil.which("python")
+node_bin = find_node()
+
+PY_CLASS_LIFECYCLE = '''import gc
+import threading
+import wallet
+from wallet import Wallet
+
+
+def stats():
+    return wallet._ga_stats()["handles"]
+
+
+base = stats()
+w = Wallet("x", 5)
+h = w._ga_handle
+print("refs", wallet._ga_info(h)["refs"])
+w.close()
+try:
+    w.balance
+except ReferenceError:
+    print("released True")
+else:
+    print("released False")
+print("stats_back", stats() == base)
+
+
+def churn():
+    for _ in range(40):
+        Wallet("t").deposit(1)
+
+
+churn()
+gc.collect()
+print("finalized", stats() == base)
+w = Wallet("t")
+threads = [threading.Thread(target=lambda: [w.deposit(1) for _ in range(100)]) for _ in range(8)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print("concurrent", w.balance)
+w.close()
+gc.collect()
+print("done", stats() == base)
+'''
+PY_CLASS_LIFECYCLE_WANT = '''refs 1
+released True
+stats_back True
+finalized True
+concurrent 800
+done True'''
+
+NODE_CLASS_LIFECYCLE = '''import { Wallet } from './textkit/wallet.ts';
+const stats = () => JSON.parse(globalThis.GoCall('__ga_stats', '[]')).ok.handles;
+const base = stats();
+let released = false;
+const w = new Wallet('x', 5);
+w.dispose();
+try {
+  w.balance();
+} catch (e) {
+  released = e.constructor.name === 'ReferenceError';
+}
+console.log('released', released);
+console.log('stats_back', stats() === base);
+const held = Array.from({ length: 20 }, () => new Wallet('h'));
+console.log('held', stats() - base === 20);
+for (const item of held) item.dispose();
+console.log('drained', stats() === base);
+'''
+NODE_CLASS_LIFECYCLE_WANT = '''released true
+stats_back true
+held true
+drained true'''
+
+
+def class_python_check():
+    if not python_bin:
+        return False, "没有 python3/python"
+    repo = cwork / "py" / "repo"
+    port = cwork / "py" / "port"
+    shutil.copytree(ROOT / "testdata" / "sub6" / "python", repo)
+    code, out = run([BIN, "bridge", str(repo), "wallet.py", "--kind", "c-shared", "--out", str(port)])
+    if code != 0:
+        return False, "bridge 退出码 %d：%s" % (code, out[-300:])
+    shutil.copy(repo / "port.go", port / "port.go")
+    code, out = run([BIN, "build", str(port), "--kind", "c-shared"])
+    if code != 0:
+        return False, "build 退出码 %d：%s" % (code, out[-300:])
+    orig_code, orig_out, _ = run_parts([python_bin, str(repo / "app.py")], cwd=repo, env=clean_env())
+    wrap_env = clean_env(str(port / "wrapper") + os.pathsep + str(repo))
+    wrap_code, wrap_out, _ = run_parts([python_bin, str(repo / "app.py")], cwd=repo, env=wrap_env)
+    lifecycle = cwork / "py" / "lifecycle.py"
+    lifecycle.write_text(PY_CLASS_LIFECYCLE, encoding="utf-8")
+    life_code, life_out, life_err = run_parts([python_bin, str(lifecycle)], cwd=cwork / "py",
+                                              env=clean_env(str(port / "wrapper")))
+    life_ok = life_code == 0 and life_out.strip() == PY_CLASS_LIFECYCLE_WANT
+    ok = (orig_code == 0 and wrap_code == 0 and orig_out == wrap_out and life_ok
+          and "Currency.EUR True" in wrap_out and "ValueError: insufficient funds" in wrap_out)
+    detail = ("app.py 未改；原实现与 ctypes 输出%s；枚举/字段/容器/错误映射%s；"
+              "生命周期(refs/release/finalizer/8线程=800)%s" % (
+                  "一致" if orig_out == wrap_out else "不同",
+                  "到达" if ok else "不完整",
+                  "通过" if life_ok else "失败：" + (life_out + life_err)[-200:]))
+    return ok, detail
+
+
+def class_node_checks():
+    if not node_bin:
+        return False, "没有 node"
+    node_args = [node_bin, "--experimental-strip-types", "--no-warnings"]
+    repo = cwork / "node" / "repo"
+    port = cwork / "node" / "port"
+    shutil.copytree(ROOT / "testdata" / "sub6" / "ts", repo)
+    code, out = run([BIN, "bridge", str(repo), "textkit/wallet.ts", "--kind", "wasm", "--out", str(port)])
+    if code != 0:
+        return False, "WASM bridge 退出码 %d：%s" % (code, out[-300:])
+    shutil.copy(repo / "port.go", port / "port.go")
+    code, out = run([BIN, "build", str(port), "--kind", "wasm"])
+    if code != 0:
+        return False, "WASM build 退出码 %d：%s" % (code, out[-300:])
+    manifest = json.loads((port / "golang-anything.json").read_text(encoding="utf-8"))
+    wasm = port / (manifest["package"].replace("-", "_") + ".wasm")
+    exec_path = port / "wasm_exec.cjs"
+    wasm_env = host_env({"GOLANG_ANYTHING_WASM": str(wasm),
+                         "GOLANG_ANYTHING_WASM_EXEC": str(exec_path),
+                         "NODE_NO_WARNINGS": "1"})
+    orig_code, orig_out, _ = run_parts(node_args + ["app.mjs"], cwd=repo,
+                                       env=clean_env(extra={"NODE_NO_WARNINGS": "1"}))
+    wrap_repo = cwork / "node" / "wrap"
+    shutil.copytree(repo, wrap_repo)
+    shutil.copy(port / "wrapper" / "wasm" / "textkit" / "wallet.ts", wrap_repo / "textkit" / "wallet.ts")
+    wrap_code, wrap_out, wrap_err = run_parts(node_args + ["app.mjs"], cwd=wrap_repo, env=wasm_env)
+    lifecycle = wrap_repo / "lifecycle.mjs"
+    lifecycle.write_text(NODE_CLASS_LIFECYCLE, encoding="utf-8")
+    life_code, life_out, life_err = run_parts(node_args + ["lifecycle.mjs"], cwd=wrap_repo, env=wasm_env)
+    life_ok = life_code == 0 and life_out.strip() == NODE_CLASS_LIFECYCLE_WANT
+    wasm_ok = (orig_code == 0 and wrap_code == 0 and orig_out == wrap_out and life_ok
+               and "usd true" in wrap_out and "eur true" in wrap_out
+               and "RangeError: insufficient funds" in wrap_out)
+
+    ffi_ok, ffi_detail = False, "未运行"
+    modules = find_ffi_node_modules()
+    if modules:
+        fport = cwork / "node" / "ffi-port"
+        code, out = run([BIN, "bridge", str(repo), "textkit/wallet.ts", "--kind", "c-shared", "--out", str(fport)])
+        if code == 0:
+            shutil.copy(repo / "port.go", fport / "port.go")
+            code, out = run([BIN, "build", str(fport), "--kind", "c-shared"])
+        if code == 0:
+            fmanifest = json.loads((fport / "golang-anything.json").read_text(encoding="utf-8"))
+            lib = shared_lib(fport, fmanifest)
+            fwrap = cwork / "node" / "ffi-wrap"
+            shutil.copytree(repo, fwrap)
+            shutil.copy(fport / "wrapper" / "node" / "textkit" / "wallet.ts", fwrap / "textkit" / "wallet.ts")
+            fenv = host_env({"NODE_PATH": str(modules), "GOLANG_ANYTHING_LIB": str(lib),
+                             "NODE_NO_WARNINGS": "1"})
+            fcode, fout, ferr = run_parts(node_args + ["app.mjs"], cwd=fwrap, env=fenv)
+            ffi_ok = fcode == 0 and fout == orig_out
+            ffi_detail = "ffi-napi 输出%s" % ("一致" if ffi_ok else "不同：" + (fout + ferr)[-200:])
+        else:
+            ffi_detail = "ffi-napi bridge/build 退出码 %d：%s" % (code, out[-200:])
+    else:
+        ffi_detail = "缺少 ffi-napi"
+    ok = wasm_ok and ffi_ok
+    detail = ("WASM：app.mjs 未改、输出%s、枚举/Map/dispose/身份%s；%s" % (
+        "一致" if orig_out == wrap_out else "不同",
+        "通过" if life_ok else "失败",
+        ffi_detail))
+    return ok, detail
+
+
+def class_java_check():
+    found = find_java()
+    jna = find_jna()
+    if not found:
+        return False, "没有可运行的 JDK"
+    if not jna:
+        return False, "没有 JNA jar（设置 GOLANG_ANYTHING_JNA）"
+    java, javac = found
+    repo = cwork / "java" / "repo"
+    port = cwork / "java" / "port"
+    shutil.copytree(ROOT / "testdata" / "sub6" / "java", repo)
+    code, out = run([BIN, "bridge", str(repo), "demo/src/main/java/com/example/Wallet.java",
+                     "--kind", "c-shared", "--out", str(port)])
+    if code != 0:
+        return False, "bridge 退出码 %d：%s" % (code, out[-300:])
+    shutil.copy(repo / "port.go", port / "port.go")
+    code, out = run([BIN, "build", str(port), "--kind", "c-shared"])
+    if code != 0:
+        return False, "build 退出码 %d：%s" % (code, out[-300:])
+    manifest = json.loads((port / "golang-anything.json").read_text(encoding="utf-8"))
+    lib = shared_lib(port, manifest)
+    wrap_repo = cwork / "java" / "wrap"
+    shutil.copytree(repo, wrap_repo)
+    for name in ["Wallet.java", "Currency.java"]:
+        shutil.copy(port / "wrapper" / "java" / "com" / "example" / name,
+                    wrap_repo / "demo" / "src" / "main" / "java" / "com" / "example" / name)
+
+    def compile_tree(root, classes, with_jna):
+        classes.mkdir(parents=True, exist_ok=True)
+        sources = [str(p) for p in root.rglob("*.java")]
+        args = [javac, "-encoding", "UTF-8", "-d", str(classes)]
+        if with_jna:
+            args += ["-cp", str(jna)]
+        args += sources
+        return run(args)
+
+    orig_classes = cwork / "java" / "classes-orig"
+    wrap_classes = cwork / "java" / "classes-wrap"
+    ocode, oout = compile_tree(repo, orig_classes, False)
+    wcode, wout = compile_tree(wrap_repo, wrap_classes, True)
+    if ocode != 0 or wcode != 0:
+        return False, "javac 失败：%s" % ((oout if ocode else wout)[-400:])
+    env = host_env({"GOLANG_ANYTHING_LIB": str(lib)})
+    jargs = ["-Dfile.encoding=UTF-8", "-XX:-UsePerfData"]
+    ocode, oout, _ = run_parts([java] + jargs + ["-cp", str(orig_classes), "com.example.App"], env=env)
+    wcode, wout, werr = run_parts([java] + jargs + [
+        "-cp", str(wrap_classes) + os.pathsep + str(jna), "com.example.App"], env=env)
+    ok = (ocode == 0 and wcode == 0 and oout == wout
+          and "IllegalArgumentException: insufficient funds" in wout
+          and "EUR true" in wout)
+    return ok, ("App.java 未改；原实现与 JNA 输出%s；枚举/List/Cleaner%s；错误映射%s" % (
+        "一致" if oout == wout else "不同",
+        "通过" if ok else "不完整",
+        "到达" if "IllegalArgumentException" in wout else "缺失"))
+
+
+ok, detail = class_python_check()
+add("SUB16", "类句柄（Python ctypes）", ok, detail)
+lifecycle_ok = ok and "生命周期" in detail and "通过" in detail
+add("SUB17", "句柄 release/finalizer/线程", lifecycle_ok, detail)
+ok, detail = class_node_checks()
+add("SUB18", "类句柄（Node WASM + ffi-napi）", ok, detail)
+ok, detail = class_java_check()
+add("SUB19", "类句柄（Java JNA）", ok, detail)
 
 failed = [c for c in checks if not c["passed"]]
 print(f"{'ID':<5} {'RESULT':<6} CHECK")

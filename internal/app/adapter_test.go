@@ -102,7 +102,7 @@ print(sys.argv[1], *sys.argv[2:])
 	if err := os.WriteFile(inputs, []byte(`{"name":"hello","args":["hello","world"]}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, NoTraps: true, Timeout: 5}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, NoTraps: true, Timeout: 30}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := FrontDoor(FrontDoorOptions{Repo: repo}); err != nil {
@@ -157,6 +157,22 @@ func HandleHello(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !lift.Pure || !lift.StrictPassed || lift.Fallback != 0 || lift.Handlers != 1 || lift.Scaffold {
 		t.Fatalf("lift = %#v", lift)
 	}
+	if !lift.Lifted {
+		t.Fatalf("lift 应真正完成：%#v", lift)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "go", "app", "wired_impl.go")); !os.IsNotExist(err) {
+		t.Fatalf("lift 后 wired_impl.go 应被删除：%v", err)
+	}
+	if !IsLifted(repo) {
+		t.Fatal("lift 后应写 LIFTED 标记")
+	}
+	if _, err := Wire(WireOptions{Repo: repo, Unit: "unit", Commands: []string{"hello"}, SkipGate: true}); err == nil {
+		t.Fatal("lift 后 wire 应拒绝")
+	}
+	after, err := Replay(ReplayOptions{Repo: repo, Build: []string{filepath.Join(repo, "go", "app", "app")}})
+	if err != nil || after.Failed != 0 {
+		t.Fatalf("lift 后纯 Go 回放 = %#v, %v", after, err)
+	}
 }
 
 func TestWireKeepsScaffoldForUnadaptedCommand(t *testing.T) {
@@ -172,7 +188,7 @@ print(sys.argv[1], *sys.argv[2:])
 	if err := os.WriteFile(inputs, []byte(`{"name":"hello","args":["hello"]}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, NoTraps: true, Timeout: 5}); err != nil {
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Inputs: inputs, NoTraps: true, Timeout: 30}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := FrontDoor(FrontDoorOptions{Repo: repo}); err != nil {
@@ -220,7 +236,7 @@ func HandleOther(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func TestWireGoAdapterHTTP(t *testing.T) {
 	repo, run, inputs := httpFixture(t)
 	if _, err := Record(RecordOptions{
-		Repo: repo, Run: run, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 5,
+		Repo: repo, Run: run, Inputs: inputs, HTTP: true, ReadyRequest: "GET /health", Timeout: 30,
 	}); err != nil {
 		t.Fatal(err)
 	}

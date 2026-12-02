@@ -1,0 +1,21 @@
+# 允许 skip 的测试：精确 Package::Test，原因写在同行。CI 的 go test -json 由
+# check_skips.py 统计；不在列表里的 skip 会让构建失败（sandbox 测试故意不在
+# 这里）。以 * 结尾才按前缀匹配，且必须命中至少一个真实测试。
+# JNA / ffi-napi are test-only hosts and are not installed on CI runners.
+golang-anything/internal/cli::TestBridgeFeaturesJava            # JNA not installed
+golang-anything/internal/cli::TestSubstitutabilityS2JavaHost    # JNA not installed
+golang-anything/internal/cli::TestSubstitutabilityS2NodeHost    # ffi-napi not installed
+golang-anything/internal/cli::TestSubstitutabilityS3JavaEnableDisable  # JNA not installed
+golang-anything/internal/cli::TestSubstitutabilityS3JavaUnitShadow     # JNA not installed
+golang-anything/internal/cli::TestSubstitutabilityS3NodeEnableDisable  # ffi-napi not installed
+golang-anything/internal/cli::TestSubstitutabilityS3NodeUnitShadow     # ffi-napi not installed
+golang-anything/internal/cli::TestSubstitutabilityS4PackageJava        # JNA not installed
+golang-anything/internal/cli::TestSubstitutabilityS4PackageNode        # ffi-napi not installed
+golang-anything/internal/cli::TestSubstitutabilityS6JavaClasses        # JNA not installed
+golang-anything/internal/cli::TestSubstitutabilityS6NodeCSharedClasses # ffi-napi not installed
+# Ubuntu CI does not install Ruby.
+golang-anything/internal/cli::TestRubyLoop                      # ruby not installed
+# The probe only skips when the broken interpreter override is absent.
+golang-anything/internal/proc::TestFindPythonSkipsNonWorkingOverride
+# Java profile needs a JDK with jfr; not every runner has one.
+golang-anything/internal/profile::TestProfileJavaCommand

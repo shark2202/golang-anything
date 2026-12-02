@@ -14,7 +14,7 @@
 不是契约点）和 ``test``（测试项，忽略）。字符串里的代码片段单独统计，不当作
 源仓库的公共函数。
 
-独立检出本仓库时（父目录没有 rust-anything/src）生成跳过说明，--check 不失败。
+独立检出本仓库时（父目录没有 rust-anything/src）无法判定：--check 与 --json 都以 2 退出。
 """
 from __future__ import annotations
 
@@ -43,6 +43,16 @@ MAPPING = {
     "lang/java": (["internal/javaparse", "internal/model"], "Java 导出/类型", MAPPED),
     "lang/ts": (["internal/lang", "internal/model"], "TS/JS 导出", MAPPED),
     "lang/ruby": (["internal/lang", "internal/model"], "Ruby 导出", MAPPED),
+    "audit": (["internal/audit"], "审计账本 go/audit.jsonl（字段与 rust audit::Entry 相同）", MAPPED),
+    "state": (["internal/state"], "端口版本/戳记/保存读取", MAPPED),
+    "selftest": (["internal/selftest"], "工具自检", MAPPED),
+    "spec": (["internal/spec"], "new/spec 工作流", MAPPED),
+    "batch_check": ([], "Go 的 batch 类在 Go 包内生成并由 go test 编译，没有 Rust batch_check 的生成代码检查/清理", NA),
+    "nested": ([], "Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块", NA),
+    "path_params": ([], "Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块", NA),
+    "lang/swift": ([], "Swift 源语言尚未实现（当前 Python/Java/TS 等）", NA),
+    "codegen_swift": ([], "Swift 源语言尚未实现（当前 Python/Java/TS 等）", NA),
+    "harness_swift": ([], "Swift 源语言尚未实现（当前 Python/Java/TS 等）", NA),
     "lang": (["internal/lang", "internal/model"], "语言枚举/类型方言", MAPPED),
     "lang/syntax": (["internal/tsparse"], "共享的纯 Go tree-sitter AST 适配层", ADAPTED),
     "ts": (["internal/lang"], "TS 读取/导出", MAPPED),
@@ -144,6 +154,17 @@ SEMANTIC_ALIASES = {
         "shell_split": ("internal/app", "SplitCommand", "拆分命令行"),
         "redacted": ("internal/app", "Replay", "回放结果按形状重写"),
         "replay_redacted": ("internal/app", "Replay", "redact 回放"),
+    },
+    "bridge": {
+        "outside_state": ("internal/gotarget", "OutsideState", "扫描仓库里读时钟/默认 locale/单例的函数"),
+        "outside_state_calls": ("internal/gotarget", "OutsideStateCalls", "取单元真正调用到的状态函数"),
+        "state_through_calls": ("internal/gotarget", "StateThroughCalls", "状态理由沿单元内调用链传播"),
+        "state_through_calls_with": ("internal/gotarget", "StateThroughCallsWith", "跨单元的状态理由传播"),
+    },
+    "fuzz": {
+        "recover_interrupted": ("internal/gotarget", "RecoverInterrupted", "读录制前恢复被中断的 fuzz"),
+        "take": ("internal/gotarget", "TakeRecordingLock", "录制的独占文件锁"),
+        "take_recovered": ("internal/gotarget", "TakeRecordingLock", "取锁后由 RecoverInterrupted 恢复"),
     },
     "bridge": {
         "bridge": ("internal/gotarget", "WritePort", "生成端口桩与 manifest"),
@@ -533,6 +554,131 @@ GO_TYPE = re.compile(r"^type\s+([A-Z][A-Za-z0-9_]*)", re.M)
 GO_PKG = re.compile(r"^package\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 CFG_TEST = re.compile(r"#\[cfg\(test\)\]\s*")
 MOD_DECL = re.compile(r"mod\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+# --- rust-anything 5.1.0 additions: aliases and explicit target differences ---------------
+_EXTRA_ALIASES = {
+    "bridge": {
+        "name": ("internal/model", "EndStateName", "end-state 序列化名"),
+        "after_cut_over": ("internal/model", "EndStateAfterCutOver", "端口匹配后还要做什么"),
+    },
+    "fuzz": {
+        "held_out": ("internal/gotarget", "Fuzz", "held-out 用 Fuzz 生成新输入并比较"),
+    },
+    "gate": {
+        "gate_with": ("internal/gotarget", "GateStreamWithContext", "带选项与上下文的 gate"),
+    },
+    "harness": {
+        "record_allowing_dropped": ("internal/gotarget", "Record", "record --allow-dropped"),
+    },
+    "process": {
+        "sandbox_ready": ("internal/sandbox", "Tool", "沙箱工具探测"),
+        "wrap": ("internal/sandbox", "Wrap", "把命令放进沙箱"),
+    },
+    "risks": {
+        "regex_classes_differ": ("internal/risks", "FoldsDifferently", "正则大小写折叠差异"),
+    },
+    "rules": {
+        "file": ("internal/gotarget", "UpdateRules", "RULES.md 的读写"),
+    },
+    "spec": {
+        "new_app": ("internal/spec", "New", "new 写出 spec 应用骨架"),
+    },
+    "tolerance": {
+        "check_bounded": ("internal/gotarget", "CheckBoundedTolerance", "浮点容差定界"),
+    },
+}
+_EXTRA_ADAPTED = {
+    "analyze": {"read_source": "Go Analyze 直接读源文件并在 parseUnit 里剥离 BOM"},
+    "app": {"cli_root_arg": "Go 前门按命令/路由分发，没有 clap root arg"},
+    "bridge": {
+        "new": "Go 的别名解析用 map，不需要 AliasIndex 容量接口",
+        "len": "Go 的别名解析用 map，不需要 AliasIndex 容量接口",
+        "is_empty": "Go 的别名解析用 map，不需要 AliasIndex 的 is_empty",
+        "resolve_aliases_with": "Go 在 model.ParseTSType 与各语言解析器里解析别名",
+        "types_in_scope_cached": "Go 解析器每次直接读取导入文件，不做进程内缓存",
+    },
+    "codegen": {
+        "has_effects": "Go codegen 不生成读取 effects 的桩；effects 由端口实现决定",
+        "prints": "Go 前门自己决定输出，生成的桩不打印",
+        "visible": "Go 端口导出的符号就是全部可调用 API，没有可见性分层",
+    },
+    "effects": {"dump_failure": "Go EventSink.Take 直接生成 dump 文本与失败后缀"},
+    "fuzz": {
+        "failed": "Go 用 FuzzResult.Failed 字段，没有 HeldOutOutcome 类型",
+        "total": "Go 用 FuzzResult.Cases 字段，没有 HeldOutOutcome 类型",
+        "unsupported": "Go 在 gate 的 held-out 检查里按语言说明是否运行",
+    },
+    "gate": {
+        "enable_preflight": "Go enable 自己回放检查，不需要 gate 预检",
+        "known_diffs_problem": "Go 用 knownDiffsCheck 生成问题文本",
+        "panics_check": "Go 的 panic 检查在 errorPaths 与端口检查里完成",
+        "runtime_check": "Go 用 doctor/fmt/vet/build 检查运行环境",
+        "set_events": "Go gate --json-events 用 emit 回调，没有事件列表",
+        "spawns_check": "Go gate 检查端口不启动原程序，没有独立 spawns_check",
+    },
+    "harness": {"mostly_threw": "Go 用结果/错误比较，不单独判断 mostly_threw"},
+    "lang": {
+        "holds_state": "Go 的语言解析器不分析函数是否持有状态",
+        "is_singleton_call": "Go bridge 不解析单例调用",
+        "is_uses_class": "Go bridge 不解析类使用调用",
+        "reads_app_state": "Go bridge 不分析应用状态读取",
+        "reads_singleton": "Go bridge 不分析单例读取",
+        "resolve_cached": "Go 解析器直接解析，不做跨调用缓存",
+        "skip_dirs": "Go 在 walk/analyze 内部维护 skipDirs 表",
+        "uses_class": "Go bridge 不解析类使用调用",
+        "without_bom": "Go 解析器在读取时统一剥离 BOM",
+    },
+    "lang/python": {
+        "new": "Go 的 Python 插件没有构造函数分析",
+        "resolve_with": "Go 用 model.ParsePyType 直接解析注解",
+    },
+    "mcp": {
+        "cancelled": "Go MCP 是同步 stdio 循环，没有取消请求",
+        "track": "Go MCP 不跟踪进度通知",
+    },
+    "port_map": {
+        "markdown_with": "Go map 直接输出 Markdown，没有 untrusted 标记",
+        "untrusted": "Go map 不区分未验证端口",
+    },
+    "profile": {"notes": "Go profile 直接生成 notes 字段，没有独立函数"},
+    "recording": {
+        "is_exact": "Go 用 diffNotes 生成松紧说明",
+        "line": "Go 用 diffNotes/notes 字段生成松紧说明",
+        "ok": "Go 用 Compare/Equal 返回布尔",
+        "put_back": "Go fuzz 用临时恢复目录",
+        "put_back_after": "Go fuzz 用临时恢复目录",
+        "read": "Go 用 ReadRecordedFrom/KnownDiffs 读取",
+        "refusal": "Go 用 recordingCheck 生成拒绝原因",
+        "save": "Go 用 WriteRecordedFrom",
+        "verify": "Go 用 recordingCheck 校验指纹",
+    },
+    "setup": {
+        "launcher": "Go setup 直接写二进制路径，不生成 npx 启动器",
+        "npx_package": "Go 没有 npx 包名",
+    },
+}
+_EXTRA_NA = {
+    "lang/effects": {
+        "blank": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "called_param": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "function_reason": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "has_value_return": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "observed": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "observes": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "reason": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "returns_nothing": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+        "scan_risks": "Go 不静态分析 effects 调用形态；effects 由 app record 的运行记录",
+    },
+    "ts/exports": {"observed_effects": "Go 不静态分析 TS 的 effects 调用形态；effects 由 app record 的运行记录"},
+}
+for _mod, _m in _EXTRA_ALIASES.items():
+    SEMANTIC_ALIASES.setdefault(_mod, {}).update(_m)
+for _mod, _m in _EXTRA_ADAPTED.items():
+    ADAPTED_FUNCTIONS.setdefault(_mod, {}).update(_m)
+for _mod, _m in _EXTRA_NA.items():
+    NOT_APPLICABLE_FUNCTIONS.setdefault(_mod, {}).update(_m)
+
 
 
 def _blank(text: str) -> str:
@@ -1212,7 +1358,7 @@ def build() -> str:
         return (
             "# AST 契约\n\n"
             "父目录没有 `rust-anything/src`（独立检出）。本表在同时检出两个仓库时生成；"
-            "`scripts/ast_contract.py --check` 在缺少源码时通过。\n"
+            "`scripts/ast_contract.py --check` 在缺少源码时无法判定，以 2 退出。\n"
         )
     return build_markdown(build_data())
 
@@ -1223,8 +1369,8 @@ def main() -> int:
         if "--json" in sys.argv:
             print(json.dumps({"skipped": True, "reason": reason}, ensure_ascii=False))
         else:
-            print(f"跳过 AST 契约：{reason}")
-        return 0
+            print(f"SKIPPED：无法判定 AST 契约，{reason}；设置 RUST_ANYTHING_ROOT 后重跑")
+        return 2
     data = build_data()
     if "--json" in sys.argv:
         print(json.dumps(data, ensure_ascii=False, indent=2))

@@ -305,7 +305,25 @@ func (f *File) tsFunction(node *gotreesitterNode, name string, line int, receive
 		fn.Return = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(f.Text(ret)), ":"))
 		fn.HasReturn = fn.Return != ""
 	}
+	if body := f.Field(node, "body"); body != nil {
+		fn.Body = f.Text(body)
+		fn.Calls = f.tsCalls(body)
+	}
 	return fn
+}
+
+// tsCalls 收集函数体里的调用名（`call_expression` 的 function 字段文本）。
+func (f *File) tsCalls(body *gotreesitterNode) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, node := range f.Descendants(body, "call_expression") {
+		name := cleanCallName(f.Text(f.Field(node, "function")))
+		if name != "" && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (f *File) tsParams(params *gotreesitterNode) []Param {
@@ -417,6 +435,9 @@ type ClassMember struct {
 	Async     bool
 	Generator bool
 	Generic   bool
+	Type      string
+	HasType   bool
+	Default   string
 }
 
 // Class is one top-level class declaration. Only classes made public with
@@ -461,18 +482,26 @@ func (f *File) tsClass(node *gotreesitterNode, isDefault bool) Class {
 		return class
 	}
 	for i := 0; i < body.NamedChildCount(); i++ {
-		member := body.NamedChild(i)
-		switch f.Type(member) {
+		node := body.NamedChild(i)
+		switch f.Type(node) {
 		case "method_definition":
-			class.Members = append(class.Members, f.tsClassMethod(member))
+			class.Members = append(class.Members, f.tsClassMethod(node))
 		case "public_field_definition":
-			class.Members = append(class.Members, ClassMember{
-				Name: f.Text(f.Field(member, "name")),
-				Line: f.Line(f.Field(member, "name")),
+			member := ClassMember{
+				Name: f.Text(f.Field(node, "name")),
+				Line: f.Line(f.Field(node, "name")),
 				Kind: "field",
-				Hidden: javaHasModifier(f.Text(f.Child(member, "accessibility_modifier")), "private") ||
-					javaHasModifier(f.Text(f.Child(member, "accessibility_modifier")), "protected"),
-			})
+				Hidden: javaHasModifier(f.Text(f.Child(node, "accessibility_modifier")), "private") ||
+					javaHasModifier(f.Text(f.Child(node, "accessibility_modifier")), "protected"),
+			}
+			if typ := f.Field(node, "type"); typ != nil {
+				member.Type = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(f.Text(typ)), ":"))
+				member.HasType = member.Type != ""
+			}
+			if value := f.Field(node, "value"); value != nil {
+				member.Default = strings.TrimSpace(f.Text(value))
+			}
+			class.Members = append(class.Members, member)
 		}
 	}
 	return class

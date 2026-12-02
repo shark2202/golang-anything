@@ -4,7 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"golang-anything/internal/gotarget"
 )
 
 const tsPort = `package slug
@@ -13,12 +16,16 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 func Slugify(text string, maxLength float64) (string, error) {
 	var b strings.Builder
 	lastDash := false
-	for _, r := range strings.ToLower(text) {
+	lower := cases.Lower(language.Und).String(text)
+	for _, r := range lower {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {
 			b.WriteRune(r)
 			lastDash = false
@@ -120,6 +127,7 @@ func TestTSLoop(t *testing.T) {
 	if code := run(t, "bridge", repo, "textkit/slug.ts", "--out", port); code != 0 {
 		t.Fatalf("bridge 退出码 = %d", code)
 	}
+	addXText(t, port)
 	if err := os.WriteFile(filepath.Join(port, "port.go"), []byte(tsPort), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +137,7 @@ func TestTSLoop(t *testing.T) {
 	if code := run(t, "diff", port); code != 0 {
 		t.Fatalf("diff 退出码 = %d", code)
 	}
-	if code := run(t, "gate", port); code != 0 {
+	if code := run(t, "gate", port, "--held-out-seed", "1"); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
 	}
 }
@@ -155,5 +163,52 @@ func TestRubyLoop(t *testing.T) {
 	}
 	if code := run(t, "gate", port); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+}
+
+// held-out 必须能在与录制不一致的 TS 端口上变红，并给出可重放的种子。
+func TestTSHeldOutCatchesWrongPort(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node")
+	}
+	repo := filepath.Join(t.TempDir(), "repo")
+	copyTree(t, "../../testdata/ts", repo)
+	port := filepath.Join(t.TempDir(), "slug")
+	if code := run(t, "bridge", repo, "textkit/slug.ts", "--out", port); code != 0 {
+		t.Fatalf("bridge 退出码 = %d", code)
+	}
+	addXText(t, port)
+	if err := os.WriteFile(filepath.Join(port, "port.go"), []byte(tsPort), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "record", port); code != 0 {
+		t.Fatalf("record 退出码 = %d", code)
+	}
+	wrong := strings.Replace(tsPort, "return slug, nil", "return \"\", nil", 1)
+	if wrong == tsPort {
+		t.Fatal("fixture port changed; update the replacement")
+	}
+	if err := os.WriteFile(filepath.Join(port, "port.go"), []byte(wrong), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seed := uint64(7)
+	checks, _, err := gotarget.GateStreamWithContext(port, gotarget.GateOptions{HeldOutCases: 5, HeldOutSeed: &seed}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := false
+	for _, c := range checks {
+		if c.Name == "held-out" {
+			if c.Passed {
+				t.Fatalf("held-out 应失败：%+v", c)
+			}
+			if !strings.Contains(c.Detail, "seed 7") {
+				t.Fatalf("held-out 详情应带种子：%+v", c)
+			}
+			held = true
+		}
+	}
+	if !held {
+		t.Fatalf("没有 held-out 检查：%+v", checks)
 	}
 }

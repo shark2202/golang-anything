@@ -43,6 +43,15 @@ func Parse(relPath string, src []byte) model.Unit {
 		}
 		unit.Funcs = append(unit.Funcs, pythonFunc(decl, unit.Module))
 	}
+	var classes []tsparse.PyClass
+	for _, class := range file.PythonClasses() {
+		if class.Name == "" || !pythonExported(class.Name, parsed.HasAll, all) {
+			continue
+		}
+		classes = append(classes, class)
+	}
+	unit.Classes = pythonClasses(classes, unit.Module)
+	model.LinkClasses(unit.Classes, unit.Funcs)
 	finishPython(&unit, src)
 	return unit
 }
@@ -85,6 +94,7 @@ func pythonFunc(decl tsparse.Func, module string) model.Func {
 		Static:   true,
 		Receiver: module,
 		Line:     decl.Line,
+		Calls:    decl.Calls,
 	}
 	variadic, keywordOnly := false, false
 	for _, p := range decl.Params {
@@ -117,10 +127,10 @@ func pythonFunc(decl tsparse.Func, module string) model.Func {
 	case keywordOnly:
 		fn.Kept = "仅关键字参数"
 	}
-	if decl.Async {
-		fn.Kept = "异步函数"
-	} else if decl.Generator {
-		fn.Kept = "生成器"
+	fn.Async = decl.Async
+	fn.Generator = decl.Generator
+	if decl.Async && decl.Generator {
+		fn.Kept = "异步生成器"
 	}
 	for _, d := range decl.Decorators {
 		switch {
@@ -131,6 +141,19 @@ func pythonFunc(decl tsparse.Func, module string) model.Func {
 		}
 	}
 	switch {
+	case fn.Generator:
+		yield, unsupported := pythonYieldType(decl.Return)
+		if unsupported != "" {
+			fn.Kept = unsupported
+			break
+		}
+		fn.Results = []model.Type{{Kind: model.Stream, Elem: &yield}}
+	case fn.Async:
+		if !decl.HasReturn || decl.Return == "None" || decl.Return == "" {
+			fn.Results = []model.Type{{Kind: model.Any}}
+		} else {
+			fn.Results = []model.Type{model.ParsePyType(decl.Return)}
+		}
 	case !decl.HasReturn:
 		fn.Results = []model.Type{{Kind: model.Any}}
 	case decl.Return == "None" || decl.Return == "":
@@ -140,6 +163,28 @@ func pythonFunc(decl tsparse.Func, module string) model.Func {
 	}
 	inferPythonParams(&fn, strings.Split(decl.Body, "\n"))
 	return fn
+}
+
+// pythonYieldType 从生成器的返回注解取元素类型。没有注解或注解不是
+// 迭代器形状时用 Any；AsyncIterator/AsyncGenerator 表示异步生成器，
+// 当前回桥不支持。
+func pythonYieldType(annotation string) (model.Type, string) {
+	s := strings.TrimSpace(strings.Trim(annotation, `"'`))
+	s = strings.TrimPrefix(s, "typing.")
+	s = strings.TrimPrefix(s, "collections.abc.")
+	name, args := model.SplitPyGeneric(s)
+	switch name {
+	case "":
+		return model.Type{Kind: model.Any}, ""
+	case "AsyncIterator", "AsyncIterable", "AsyncGenerator":
+		return model.Type{}, "异步生成器"
+	case "Iterator", "Iterable", "Generator", "Collection", "Sequence", "MutableSequence":
+		if len(args) == 0 {
+			return model.Type{Kind: model.Any}, ""
+		}
+		return model.ParsePyType(args[0]), ""
+	}
+	return model.Type{Kind: model.Any}, ""
 }
 
 // finishPython adds the risks whose scanning does not depend on declaration
@@ -197,10 +242,27 @@ func parseLegacy(relPath string, src []byte) model.Unit {
 		fn.Receiver = unit.Module
 		fn.Static = true
 		body := bodyLines(lines, endLine)
-		if async {
-			fn.Kept = "异步函数"
-		} else if hasYield(body) {
-			fn.Kept = "生成器"
+		generator := hasYield(body)
+		fn.Async = async
+		fn.Generator = generator
+		switch {
+		case async && generator:
+			fn.Kept = "异步生成器"
+		case generator:
+			annotation := ""
+			if _, tail, ok := strings.Cut(sig, "->"); ok {
+				annotation = strings.TrimSpace(tail)
+			}
+			yield, unsupported := pythonYieldType(annotation)
+			if unsupported != "" {
+				fn.Kept = unsupported
+			} else {
+				fn.Results = []model.Type{{Kind: model.Stream, Elem: &yield}}
+			}
+		case async:
+			if len(fn.Results) == 0 {
+				fn.Results = []model.Type{{Kind: model.Any}}
+			}
 		}
 		for _, d := range decorators {
 			switch {

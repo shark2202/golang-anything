@@ -1,0 +1,5 @@
+{"fn":"apply_twice","args":[3,{"$callback":"_double"}]}
+{"fn":"each","args":[[1,2,3],{"$callback":"_note"}]}
+{"fn":"apply_twice","args":[1,{"$callback":"_fail"}]}
+{"fn":"count","args":[0]}
+{"fn":"count","args":[3]}

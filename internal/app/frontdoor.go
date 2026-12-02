@@ -27,7 +27,15 @@ type FrontDoorResult struct {
 	Repo   string        `json:"repo"`
 	Main   string        `json:"main"`
 	Binary string        `json:"binary"`
-	Replay *ReplayResult `json:"replay,omitempty"`
+	Replay *ReplayResult `json:"replay"`
+
+	// rust-anything FrontDoorOutcome 的同名字段。
+	Dir      string         `json:"dir"`
+	Commands []string       `json:"commands"`
+	Routes   []string       `json:"routes"`
+	Api      []any          `json:"api"`
+	Flags    map[string]any `json:"flags"`
+	Files    []string       `json:"files"`
 }
 
 // FrontDoor 生成 go/app：CLI 原样转发，HTTP 反向代理到原程序。
@@ -43,6 +51,9 @@ func FrontDoor(opts FrontDoorOptions) (FrontDoorResult, error) {
 	}
 	if err := ensureRepo(repo); err != nil {
 		return FrontDoorResult{}, err
+	}
+	if IsLifted(repo) {
+		return FrontDoorResult{}, errors.New("go/app 已 lift 成纯 Go；不要重新生成前门")
 	}
 	if config == nil || len(config.Run) == 0 {
 		return FrontDoorResult{}, errors.New("没有录制命令；先运行 app record")
@@ -94,7 +105,31 @@ func FrontDoor(opts FrontDoorOptions) (FrontDoorResult, error) {
 		}
 	}
 	binary := filepath.Join(dir, "app")
-	result := FrontDoorResult{Schema: "golang-anything/app-front-door@1", Repo: repo, Main: targetPath, Binary: binary}
+	result := FrontDoorResult{Schema: "golang-anything/app-front-door@1", Repo: repo, Main: targetPath, Binary: binary,
+		Dir: dir, Api: []any{}, Flags: map[string]any{}, Files: []string{}, Routes: []string{}, Commands: []string{}}
+	result.Commands = append(result.Commands, config.Recorded...)
+	if config.HTTP != nil {
+		if cases, err := readHTTPCases(repo); err == nil {
+			seen := map[string]bool{}
+			for _, c := range cases {
+				method := c.Request.Method
+				if method == "" {
+					method = "GET"
+				}
+				route := method + " " + c.Request.Path
+				if !seen[route] {
+					seen[route] = true
+					result.Routes = append(result.Routes, route)
+				}
+			}
+		}
+	}
+	for _, p := range []string{targetPath, filepath.Join(dir, "go.mod"),
+		filepath.Join(dir, "wired.go"), filepath.Join(dir, "wired_impl.go")} {
+		if _, err := os.Stat(p); err == nil {
+			result.Files = append(result.Files, p)
+		}
+	}
 	if opts.Library {
 		result.Binary = ""
 	}

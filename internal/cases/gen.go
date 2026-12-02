@@ -35,13 +35,22 @@ func Generate(funcs []model.Func, max int) []Call {
 		if ok, _ := fn.Bridgeable(); !ok {
 			continue
 		}
+		// 回调参数需要一个宿主函数，无法从类型生成；生成器的迭代次数
+		// 也无法从参数边界推断（n 可能是 9e18），物化会挂住录制。
+		// 这两类函数都必须用 --inputs 提供用例。
+		if hasCallbackParam(fn) || fn.Generator {
+			continue
+		}
 		corpus := make([][]any, len(fn.Params))
 		for i, p := range fn.Params {
 			corpus[i] = values(p.Type)
 		}
 		seen := map[string]bool{}
+		start := len(out)
 		add := func(args []any) {
-			if len(out) >= max*len(funcs) {
+			// --count 是每个函数的用例数（rust-anything 同义）；按全局总数截断会让
+			// 参数多的前一个函数吃掉全部预算，后面的函数一条也录不到。
+			if len(out)-start >= max {
 				return
 			}
 			key := argsKey(args)
@@ -107,7 +116,16 @@ func argsKey(args []any) string {
 func values(t model.Type) []any {
 	switch t.Kind {
 	case model.String:
-		return []any{"", "a", "hello", "héllo", "日本語", "😀", " padded ", "\t\n", "-0", "A1b2", "a..b", "Hello, World!", "abcdefghij", "  two  spaces  ", "0", "-1", "42", "3.14", "00123", "1e3", "2024-01-01"}
+		// 与 rust-anything 的 STRINGS 语料对齐：空串、大小写、空白、非 ASCII、星形
+		// 平面、组合字符，以及 ß/İ/希腊词尾 sigma 这些会让简单大小写映射出错的
+		// 输入。Go 扩展的数字/日期形状留在后面，锁住 Number/日期语义。
+		return []any{"", "a", "ab", "abc", "hello", "hello world", "Hello World", "HELLO",
+			"  padded  ", "a.b.c", "ns:key.path", "a:b:c", ":", ".leading", "trailing.",
+			"a..b", "src/a/b.ts", "./x/**/*.json", "key_name-1", "{name} has {count} items",
+			"line1\nline2", "tab\tseparated", "ünïcödé", "straße", "İstanbul", "ΣΊΣΥΦΟΣ",
+			"日本語のテキスト", "emoji 👍🏽 mix", "😀", "a😀b😀c", "é", "\uFEFFbom",
+			"héllo", "日本語", "\t\n", "-0", "A1b2", "Hello, World!", "abcdefghij",
+			"  two  spaces  ", "0", "-1", "42", "3.14", "00123", "1e3", "2024-01-01"}
 	case model.Int, model.Int64:
 		return []any{int64(0), int64(1), int64(-1), int64(2), int64(-2), int64(42), int64(-42), int64(127), int64(128), int64(-128), int64(2147483647), int64(-2147483648), int64(9223372036854775807)}
 	case model.Int32:
@@ -154,6 +172,30 @@ func elemType(t model.Type) model.Type {
 	return *t.Elem
 }
 
+// hasCallbackParam 报告函数是否有回调参数（含 Optional/容器内的回调）。
+func hasCallbackParam(fn model.Func) bool {
+	for _, p := range fn.Params {
+		if containsCallback(p.Type) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsCallback(t model.Type) bool {
+	switch t.Kind {
+	case model.Callback:
+		return true
+	case model.Optional:
+		return containsCallback(elemType(t))
+	case model.List:
+		return containsCallback(elemType(t))
+	case model.Map:
+		return containsCallback(elemType(t))
+	}
+	return false
+}
+
 // WriteCalls 每行写一个 {"fn": name, "args": [...]} 对象。
 func WriteCalls(w io.Writer, calls []Call) error {
 	bw := bufio.NewWriter(w)
@@ -173,13 +215,22 @@ func WriteCalls(w io.Writer, calls []Call) error {
 	return bw.Flush()
 }
 
+// Trace 是录制时一次宿主回调的调用记录。Go 回放用它在没有宿主时
+// 依次回答端口发起的回调。
+type Trace struct {
+	Args []any   `json:"args"`
+	OK   any     `json:"ok,omitempty"`
+	Err  *string `json:"err,omitempty"`
+}
+
 // Recorded 是 record 写出的 cases.jsonl 中的一行。
 type Recorded struct {
-	Fn     string          `json:"fn"`
-	Args   []any           `json:"args"`
-	Kwargs map[string]any  `json:"kwargs,omitempty"`
-	OK     json.RawMessage `json:"ok"`
-	Err    *string         `json:"err,omitempty"`
+	Fn        string             `json:"fn"`
+	Args      []any              `json:"args"`
+	Kwargs    map[string]any     `json:"kwargs,omitempty"`
+	OK        json.RawMessage    `json:"ok"`
+	Err       *string            `json:"err,omitempty"`
+	Callbacks map[string][]Trace `json:"callbacks,omitempty"`
 }
 
 // HasOK 表示该用例是否记录了结果。

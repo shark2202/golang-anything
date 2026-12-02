@@ -55,7 +55,8 @@ func TestJavaJNAWrapperKeepsCallSiteAPI(t *testing.T) {
 		"public static String concat(String a, String b)",
 		"public static int sumList(java.util.List<Integer> xs)",
 		"Native.load(path, GaLib.class)",
-		"GoCall(String fn, String args)",
+		"GoCall(byte[] fn, byte[] args)",
+		"private static byte[] utf8(String s)",
 		"GoFree(Pointer p)",
 		`Class.forName("java.lang." + name)`,
 	} {

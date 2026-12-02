@@ -315,6 +315,30 @@ func wrapperSourcePath(port string, m model.Manifest) (string, error) {
 // __init__.py。目标已有同名文件时不覆盖。
 func wrapperExtras(port string, m model.Manifest) (map[string]string, error) {
 	out := map[string]string{}
+	if m.Lang == model.Java {
+		pkg, class, err := splitJavaModule(m.Module)
+		if err != nil {
+			return out, nil
+		}
+		for _, declared := range m.Classes {
+			if declared.Kind != "enum" || declared.Name == class {
+				continue
+			}
+			if ok, _ := declared.Bridgeable(); !ok {
+				continue
+			}
+			rel := filepath.ToSlash(filepath.Join(WrapperDir, "java"))
+			if pkg != "" {
+				rel = filepath.ToSlash(filepath.Join(rel, strings.ReplaceAll(pkg, ".", "/")))
+			}
+			rel = filepath.ToSlash(filepath.Join(rel, declared.Name+".java"))
+			src := filepath.Join(port, filepath.FromSlash(rel))
+			if _, err := os.Stat(src); err == nil {
+				out[filepath.ToSlash(filepath.Join(strings.ReplaceAll(pkg, ".", "/"), declared.Name+".java"))] = src
+			}
+		}
+		return out, nil
+	}
 	if m.Lang != model.Python {
 		return out, nil
 	}

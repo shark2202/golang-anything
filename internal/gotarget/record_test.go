@@ -14,6 +14,7 @@ import (
 	"golang-anything/internal/model"
 	"golang-anything/internal/pin"
 	"golang-anything/internal/proc"
+	"golang-anything/internal/sandbox"
 )
 
 func python3(t *testing.T) {
@@ -393,14 +394,25 @@ def test_variable():
 	}
 }
 
-func TestRecordFromTestsRejectsNonPython(t *testing.T) {
+func TestRecordFromTestsTSRequiresCommand(t *testing.T) {
 	root := t.TempDir()
 	port := writePortManifest(t, root, model.Ts, "mod", "mod.ts", []model.Func{
 		{Name: "f", GoName: "F", Results: []model.Type{{Kind: model.Int}}, Fallible: true},
 	})
 	_, err := Record(port, RecordOptions{Runs: 2, Count: 1, FromTests: true, Timeout: 10 * time.Second})
-	if err == nil || !strings.Contains(err.Error(), "只支持 Python") {
-		t.Fatalf("非 Python --from-tests 错误 = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "需要测试命令") {
+		t.Fatalf("TS --from-tests 缺少命令的错误 = %v", err)
+	}
+}
+
+func TestRecordFromTestsRejectsOtherLanguages(t *testing.T) {
+	root := t.TempDir()
+	port := writePortManifest(t, root, model.Java, "mod", "Mod.java", []model.Func{
+		{Name: "f", GoName: "F", Results: []model.Type{{Kind: model.Int}}, Fallible: true},
+	})
+	_, err := Record(port, RecordOptions{Runs: 2, Count: 1, FromTests: true, TestCommand: []string{"true"}, Timeout: 10 * time.Second})
+	if err == nil || !strings.Contains(err.Error(), "只支持 TS/JS 与 Python") {
+		t.Fatalf("Java --from-tests 错误 = %v", err)
 	}
 }
 
@@ -560,5 +572,192 @@ func TestDropUnknownDefaultCalls(t *testing.T) {
 		if c.Fn == "f" && len(c.Args) == 1 {
 			t.Fatalf("省略未知默认值的调用未被去掉：%+v", got)
 		}
+	}
+}
+
+// record --sandbox 必须真的把原程序放进沙箱：同一份会写仓库的 Python 源码，
+// 不加 --sandbox 能写成，加了必须被拒绝且仓库里没有文件。
+func TestRecordSandboxRunsDriver(t *testing.T) {
+	if _, err := sandbox.Tool(); err != nil {
+		t.Skip(err)
+	}
+	python := pythonBin("")
+	src := `import os
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+def try_write() -> str:
+    with open(os.path.join(HERE, "written.txt"), "w") as f:
+        f.write("x")
+    return "ok"
+`
+	root := t.TempDir()
+	writeSource(t, root, "mod.py", src)
+	mk := func(name string) string {
+		port := writePortManifest(t, root, model.Python, "mod", "mod.py", []model.Func{{
+			Name: "try_write", GoName: "TryWrite", Results: []model.Type{{Kind: model.String}}, Fallible: true,
+		}})
+		return port
+	}
+	// 反证：不加 --sandbox，函数能写仓库。
+	plain := mk("plain")
+	if _, err := Record(plain, RecordOptions{Runs: 2, Count: 1, Timeout: 30 * time.Second, Python: python}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "written.txt")); err != nil {
+		t.Fatalf("不加沙箱时应该写成仓库文件：%v", err)
+	}
+	_ = os.Remove(filepath.Join(root, "written.txt"))
+	// 加 --sandbox：仓库只读，写入失败；录制记录到 PermissionError 类错误。
+	sandboxed := mk("sandboxed")
+	if _, err := Record(sandboxed, RecordOptions{Runs: 2, Count: 1, Timeout: 30 * time.Second, Python: python, Sandbox: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "written.txt")); !os.IsNotExist(err) {
+		t.Fatalf("沙箱内不应写成仓库文件：%v", err)
+	}
+	recs := readCaseList(t, sandboxed)
+	found := false
+	for _, rec := range recs {
+		if rec.Fn != "try_write" {
+			continue
+		}
+		found = true
+		if rec.Err == nil {
+			t.Fatalf("沙箱内写入应失败：%+v", rec)
+		}
+		msg := strings.ToLower(*rec.Err)
+		// macOS sandbox-exec 报 Operation not permitted；Linux bwrap 的只读挂载报
+		// EROFS（Read-only file system）。两者都是拒绝。
+		if !strings.Contains(msg, "permission") && !strings.Contains(msg, "not permitted") &&
+			!strings.Contains(msg, "denied") && !strings.Contains(msg, "operation not") &&
+			!strings.Contains(msg, "read-only") {
+			t.Fatalf("沙箱错误不像拒绝：%q", *rec.Err)
+		}
+	}
+	if !found {
+		t.Fatalf("没有录制 try_write：%+v", recs)
+	}
+}
+
+// alignDropped 按 fn+参数 对齐各次运行的录制；缺的用例不写出。
+func TestAlignDropped(t *testing.T) {
+	mk := func(args ...any) cases.Recorded { return cases.Recorded{Fn: "add", Args: args, OK: []byte("1")} }
+	calls := []cases.Call{{Fn: "add", Args: []any{1}}, {Fn: "add", Args: []any{2}}, {Fn: "add", Args: []any{3}}}
+	runs := [][]cases.Recorded{
+		{mk(1), mk(3)},
+		{mk(3), mk(1)},
+	}
+	kept, aligned, err := alignDropped(calls, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 2 || fmt.Sprint(kept[0].Args) != "[1]" || fmt.Sprint(kept[1].Args) != "[3]" {
+		t.Fatalf("kept = %+v", kept)
+	}
+	for _, run := range aligned {
+		if len(run) != 2 || fmt.Sprint(run[0].Args) != "[1]" || fmt.Sprint(run[1].Args) != "[3]" {
+			t.Fatalf("aligned = %+v", aligned)
+		}
+	}
+}
+
+func TestRecordWritesToleranceAndGateChecksIt(t *testing.T) {
+	python3(t)
+	root := t.TempDir()
+	writeSource(t, root, "halfmod.py", "def half(x: float) -> float:\n    return x / 2\n")
+	port := writePortManifest(t, root, model.Python, "halfmod", "halfmod.py", []model.Func{
+		{Name: "half", GoName: "Half", Params: []model.Param{{Name: "x", Type: model.Type{Kind: model.Float64}}},
+			Results: []model.Type{{Kind: model.Float64}}, Fallible: true},
+	})
+	if err := os.WriteFile(filepath.Join(port, "port.go"),
+		[]byte("package mod\n\nfunc Half(x float64) (float64, error) { return x / 2, nil }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Record(port, RecordOptions{Runs: 2, Count: 4, Timeout: 30 * time.Second, FloatTolerance: 0.001}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.FloatTolerance == nil || *m.FloatTolerance != 0.001 {
+		t.Fatalf("manifest float_tolerance = %v", m.FloatTolerance)
+	}
+	if c := recordingCheck(port, m); !c.Passed {
+		t.Fatalf("刚录制的端口 recording 检查失败：%s", c.Detail)
+	}
+
+	// 录制之后把容差放宽：比较会放过差异，recording 必须拒绝。
+	loose := 0.9
+	m.FloatTolerance = &loose
+	if err := WriteManifest(port, m); err != nil {
+		t.Fatal(err)
+	}
+	if c := recordingCheck(port, m); c.Passed {
+		t.Fatal("容差被放宽后 recording 检查仍通过")
+	}
+}
+
+func TestRecordingCheckRejectsChangedKeyOrderSetting(t *testing.T) {
+	python3(t)
+	root := t.TempDir()
+	writeSource(t, root, "idmod.py", "def ident(x: int) -> int:\n    return x\n")
+	port := writePortManifest(t, root, model.Python, "idmod", "idmod.py", []model.Func{
+		{Name: "ident", GoName: "Ident", Params: []model.Param{{Name: "x", Type: model.Type{Kind: model.Int}}},
+			Results: []model.Type{{Kind: model.Int}}, Fallible: true},
+	})
+	if err := os.WriteFile(filepath.Join(port, "port.go"),
+		[]byte("package mod\n\nfunc Ident(x int64) (int64, error) { return x, nil }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Record(port, RecordOptions{Runs: 2, Count: 4, Timeout: 30 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := recordingCheck(port, m); !c.Passed {
+		t.Fatalf("刚录制的端口 recording 检查失败：%s", c.Detail)
+	}
+	m.IgnoreKeyOrder = true
+	if err := WriteManifest(port, m); err != nil {
+		t.Fatal(err)
+	}
+	if c := recordingCheck(port, m); c.Passed {
+		t.Fatal("比较设置被改动后 recording 检查仍通过")
+	}
+}
+
+func TestRecordingCheckAllowsLegacyMark(t *testing.T) {
+	python3(t)
+	root := t.TempDir()
+	writeSource(t, root, "idmod.py", "def ident(x: int) -> int:\n    return x\n")
+	port := writePortManifest(t, root, model.Python, "idmod", "idmod.py", []model.Func{
+		{Name: "ident", GoName: "Ident", Params: []model.Param{{Name: "x", Type: model.Type{Kind: model.Int}}},
+			Results: []model.Type{{Kind: model.Int}}, Fallible: true},
+	})
+	if err := os.WriteFile(filepath.Join(port, "port.go"),
+		[]byte("package mod\n\nfunc Ident(x int64) (int64, error) { return x, nil }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Record(port, RecordOptions{Runs: 2, Count: 4, Timeout: 30 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	// 没有指纹就等于没有录制：默认必须失败，否则删掉 recorded-from.json 就能关掉检查。
+	if err := os.Remove(filepath.Join(port, RecordedFromFile)); err != nil {
+		t.Fatal(err)
+	}
+	m, err := ReadManifest(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := recordingCheck(port, m); c.Passed {
+		t.Fatal("缺 recorded-from.json 且未标 legacy_recording 时 recording 检查仍通过")
+	}
+	// rust 的 legacy_recording：旧录制按现状使用，gate 在 notes 里写明。
+	m.LegacyRecording = true
+	if c := recordingCheck(port, m); !c.Passed {
+		t.Fatalf("标了 legacy_recording 仍失败：%s", c.Detail)
 	}
 }

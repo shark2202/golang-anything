@@ -34,6 +34,11 @@ type Func struct {
 	Body       string
 	Throws     bool
 	Native     bool // no body (Java native/abstract, TS declaration)
+	// Calls 是函数体里调用/引用的函数名，按源码写法保存（`helper`、`Class.method`）；
+	// bridge 用它把「读应用状态」的阻塞传给调用者。
+	Calls []string
+	// Locals 是方法体里声明的局部名字（Java 的静态字段读取要排除它们）。
+	Locals []string
 }
 
 // PythonFile is the top level of a Python module.
@@ -102,8 +107,28 @@ func (f *File) pythonFunc(def *gotreesitterNode, decorators []string) Func {
 	if body := f.Field(def, "body"); body != nil {
 		fn.Body = f.Text(body)
 		fn.Generator = len(f.Descendants(body, "yield")) > 0
+		fn.Calls = f.pythonCalls(body)
 	}
 	return fn
+}
+
+// pythonCalls 收集函数体里的调用名（`call` 节点的 function 字段文本）。
+func (f *File) pythonCalls(body *gotreesitterNode) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, node := range f.Descendants(body, "call") {
+		name := cleanCallName(f.Text(f.Field(node, "function")))
+		if name != "" && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// cleanCallName 去掉空白，只保留 `a.b.c` 这样的调用名。
+func cleanCallName(text string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(text)), "")
 }
 
 func (f *File) pythonParams(params *gotreesitterNode) []Param {

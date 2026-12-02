@@ -290,6 +290,10 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 			summary.ParseErrors++
 			return nil
 		}
+		if unitLang == model.Ts {
+			// 未标注的 .js/.mjs：兄弟 .d.ts 优先，其次 JSDoc；与 bridge 同一路径。
+			langpkg.ApplyAnnotations(root, rel, src, unit.Funcs)
+		}
 		info.unit = unit
 		info.lines = physicalLines(text)
 		if info.lines == 0 {

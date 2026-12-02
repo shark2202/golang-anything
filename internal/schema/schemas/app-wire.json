@@ -4,7 +4,7 @@
   "title": "golang-anything app wire --json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "repo", "unit", "wired", "scaffold", "binary"],
+  "required": ["schema", "repo", "unit", "wired", "commands", "routes", "replay", "scaffold", "binary", "crate_dir", "switch", "glue", "glue_pending", "gate", "shadow"],
   "properties": {
     "schema": { "const": "golang-anything/app-wire@1" },
     "repo": { "type": "string" },
@@ -37,6 +37,17 @@
     },
     "scaffold": { "type": "boolean" },
     "binary": { "type": "string" },
-    "replay": { "$ref": "https://golang-anything.local/schemas/app-replay.json" }
+    "replay": {
+      "oneOf": [
+        { "$ref": "https://golang-anything.local/schemas/app-replay.json" },
+        { "type": "null" }
+      ]
+    },
+    "crate_dir": { "type": "string" },
+    "switch": { "type": "string" },
+    "glue": { "type": "string" },
+    "glue_pending": { "type": "boolean" },
+    "gate": { "type": ["boolean", "null"] },
+    "shadow": { "type": ["string", "null"] }
   }
 }

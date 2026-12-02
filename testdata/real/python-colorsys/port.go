@@ -85,9 +85,9 @@ func RgbToHls(r, g, b float64) (any, error) {
 	if r == maxc {
 		h = sub(bc, gc)
 	} else if g == maxc {
-		h = add(2.0, sub(rc, bc))
+		h = sub(add(2.0, rc), bc)
 	} else {
-		h = add(4.0, sub(gc, rc))
+		h = sub(add(4.0, gc), rc)
 	}
 	h = pyMod(h/6.0, 1.0)
 	return []float64{h, l, s}, nil
@@ -140,9 +140,9 @@ func RgbToHsv(r, g, b float64) (any, error) {
 	if r == maxc {
 		h = sub(bc, gc)
 	} else if g == maxc {
-		h = add(2.0, sub(rc, bc))
+		h = sub(add(2.0, rc), bc)
 	} else {
-		h = add(4.0, sub(gc, rc))
+		h = sub(add(4.0, gc), rc)
 	}
 	h = pyMod(h/6.0, 1.0)
 	return []float64{h, s, v}, nil

@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang-anything/internal/gotarget"
+	"golang-anything/internal/sandbox"
 	walkpkg "golang-anything/internal/walk"
 )
 
@@ -131,6 +133,8 @@ type RecordOptions struct {
 	FloatFiles     []string
 	// NoDocs 关闭 README.md / docs/**/*.md 的示例扫描。
 	NoDocs bool
+	// Sandbox 把原程序放进受限进程（app record --sandbox）。
+	Sandbox bool
 	// PinClock 固定 Python 或 Node/JS/TS CLI 录制的时钟和随机种子；NoPinClock 清除已保存值。
 	PinClock   bool
 	NoPinClock bool
@@ -143,9 +147,25 @@ type RecordResult struct {
 	Name      string   `json:"name"`
 	Run       []string `json:"run"`
 	Cases     int      `json:"cases"`
-	Unstable  []string `json:"unstable,omitempty"`
+	Unstable  []string `json:"unstable"`
 	Config    string   `json:"config"`
 	CasesFile string   `json:"cases_file"`
+
+	// rust-anything RecordOutcome 的同名字段。
+	Dir          string   `json:"dir"`
+	Examples     int      `json:"examples"`
+	Inputs       int      `json:"inputs"`
+	Traps        int      `json:"traps"`
+	TrapsDropped int      `json:"traps_dropped"`
+	Noisy        []string `json:"noisy"`
+	Noise        []any    `json:"noise"`
+	TimedOut     []string `json:"timed_out"`
+	Recorded     []string `json:"recorded"`
+	Stale        []string `json:"stale"`
+	Kept         []string `json:"kept"`
+	// rust-anything RecordOutcome 的可选字段。
+	NoArgs          int      `json:"no_args,omitempty"`
+	SkippedExamples []string `json:"skipped_examples,omitempty"`
 }
 
 // ReplayOptions 是 app replay 的选项。
@@ -169,6 +189,28 @@ type ReplayRow struct {
 	Diff     []string `json:"diff,omitempty"`
 }
 
+// ReplayProblem 与 rust-anything 的 Problem 同形：哪个字段、什么差异、首个差异位置。
+type ReplayProblem struct {
+	Field  string `json:"field"`
+	Detail string `json:"detail"`
+	At     any    `json:"at,omitempty"`
+}
+
+// ReplayFailure 与 rust-anything 的 Failure 同形。
+type ReplayFailure struct {
+	Case     string          `json:"case"`
+	Args     []string        `json:"args"`
+	Problems []ReplayProblem `json:"problems"`
+}
+
+// ReplayFallback 与 rust-anything 的 Fallback 同形：交给原程序的用例。
+type ReplayFallback struct {
+	Cases int      `json:"cases"`
+	Total int      `json:"total"`
+	Rate  float64  `json:"rate"`
+	Names []string `json:"names"`
+}
+
 // ReplayResult 是 app replay 的摘要。
 type ReplayResult struct {
 	Schema  string      `json:"schema"`
@@ -179,6 +221,14 @@ type ReplayResult struct {
 	Failed  int         `json:"failed"`
 	Rows    []ReplayRow `json:"rows"`
 	Report  string      `json:"report"`
+
+	// rust-anything ReplayOutcome 的同名字段。
+	Build    []string         `json:"build"`
+	Total    int              `json:"total"`
+	Skipped  int              `json:"skipped"`
+	Failures []ReplayFailure  `json:"failures"`
+	Fallback *ReplayFallback  `json:"fallback"`
+	Groups   []gotarget.Group `json:"groups,omitempty"`
 }
 
 // ensureRepo 要求仓库目录存在；避免拼错路径时静默创建录制。
@@ -446,6 +496,8 @@ type RunOptions struct {
 	// Pin 与 PinDir 固定 Python/Node 的时钟和随机数（见 --pin-clock）。
 	Pin    *PinConfig
 	PinDir string
+	// Sandbox 把原程序放进受限进程（app record --sandbox）。
+	Sandbox bool
 }
 
 // RunOneWith 是带 effects/float 文件的运行入口。
@@ -539,6 +591,16 @@ func RunOneWith(repo string, command []string, c Case, opts RunOptions) (RunResu
 		cmd.Stdin = strings.NewReader(*c.Stdin)
 	}
 	var stdout, stderr bytes.Buffer
+	if opts.Sandbox {
+		wrapped, err := sandbox.Wrap(cmd, sandbox.Options{
+			ReadOnly: repo, Scratch: filepath.Join(work, "sandbox"),
+			Writable: []string{work}, Loopback: sinks != nil,
+		})
+		if err != nil {
+			return RunResult{}, err
+		}
+		cmd = wrapped
+	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	done := make(chan error, 1)

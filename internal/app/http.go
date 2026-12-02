@@ -145,7 +145,7 @@ func replacePort(words []string, port int) []string {
 	return out
 }
 
-func startHTTP(repo string, run []string, conf *HTTPConfig, timeoutSecs int, extraEnv []string, effects *EffectsConfig) (*exec.Cmd, int, string, *EventSink, error) {
+func startHTTP(repo string, run []string, conf *HTTPConfig, timeoutSecs int, extraEnv []string, effects *EffectsConfig, sandboxed bool) (*exec.Cmd, int, string, *EventSink, error) {
 	port := conf.Port
 	if port == 0 {
 		var err error
@@ -453,11 +453,11 @@ func recordHTTP(repo string, config *Config, opts RecordOptions, effects *Effect
 			return RecordResult{}, fmt.Errorf("未知 normalizer %q", item)
 		}
 	}
-	first, firstEffects, err := runHTTPPass(repo, run, &conf, inputs, opts.Timeout, effects)
+	first, firstEffects, err := runHTTPPass(repo, run, &conf, inputs, opts.Timeout, effects, opts.Sandbox)
 	if err != nil {
 		return RecordResult{}, err
 	}
-	second, secondEffects, err := runHTTPPass(repo, run, &conf, inputs, opts.Timeout, effects)
+	second, secondEffects, err := runHTTPPass(repo, run, &conf, inputs, opts.Timeout, effects, opts.Sandbox)
 	if err != nil {
 		return RecordResult{}, err
 	}
@@ -496,10 +496,18 @@ func recordHTTP(repo string, config *Config, opts RecordOptions, effects *Effect
 	if err := SaveConfig(repo, config); err != nil {
 		return RecordResult{}, err
 	}
+	recorded := make([]string, 0, len(cases))
+	for _, c := range cases {
+		recorded = append(recorded, c.Name)
+	}
 	return RecordResult{
 		Schema: "golang-anything/app-record@1", Repo: repo, Name: config.Name, Run: run,
 		Cases: len(cases), Config: ConfigPath(repo),
 		CasesFile: filepath.Join(CasesPath(repo), "http", "cases.jsonl"),
+		Dir:       repo, Examples: 0, Inputs: len(inputs), Traps: 0,
+		TrapsDropped: 0, Noisy: []string{}, Noise: []any{}, TimedOut: []string{},
+		Recorded: recorded, Stale: []string{}, Kept: []string{}, Unstable: []string{},
+		NoArgs: 0, SkippedExamples: []string{},
 	}, nil
 }
 
@@ -547,8 +555,8 @@ func expectBodyBytes(expect HTTPExpect) ([]byte, bool) {
 	return raw, true
 }
 
-func runHTTPPass(repo string, run []string, conf *HTTPConfig, inputs []HTTPInput, timeout int, effects *EffectsConfig) ([]HTTPExpect, []string, error) {
-	cmd, port, work, sinks, err := startHTTP(repo, run, conf, timeout, nil, effects)
+func runHTTPPass(repo string, run []string, conf *HTTPConfig, inputs []HTTPInput, timeout int, effects *EffectsConfig, sandboxed bool) ([]HTTPExpect, []string, error) {
+	cmd, port, work, sinks, err := startHTTP(repo, run, conf, timeout, nil, effects, sandboxed)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -604,7 +612,7 @@ func replayHTTP(repo string, config *Config, opts ReplayOptions) (ReplayResult, 
 			conf.ReadyRequest = ""
 		}
 	}
-	cmd, port, work, sinks, err := startHTTP(repo, command, &conf, opts.Timeout, opts.Env, config.Effects)
+	cmd, port, work, sinks, err := startHTTP(repo, command, &conf, opts.Timeout, opts.Env, config.Effects, false)
 	if err != nil {
 		return ReplayResult{}, err
 	}
@@ -654,6 +662,7 @@ func replayHTTP(repo string, config *Config, opts ReplayOptions) (ReplayResult, 
 	if err := writeReplayReport(result, opts.Redact); err != nil {
 		return result, err
 	}
+	finalizeReplay(&result)
 	return result, nil
 }
 

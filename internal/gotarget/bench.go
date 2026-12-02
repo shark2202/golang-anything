@@ -260,9 +260,10 @@ func benchGo(portDir string, m model.Manifest, casesPath string, minMs int) (map
 		return nil, err
 	}
 	files := map[string]string{
-		"go.mod":     benchGoMod(m),
-		"main.go":    benchMain(m),
-		"runtime.go": diffRuntime,
+		"go.mod":      benchGoMod(m),
+		"main.go":     benchMain(m),
+		"runtime.go":  diffRuntime,
+		"protocol.go": protocolDiffSource,
 	}
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(work, name), []byte(text), 0o644); err != nil {

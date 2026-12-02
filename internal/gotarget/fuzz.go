@@ -58,6 +58,8 @@ type FuzzResult struct {
 	Mismatches []Mismatch `json:"mismatches"`
 	Kept       int        `json:"kept"`
 	Recording  string     `json:"recording"`
+	// Dropped 是录制时驱动丢掉的用例数（rust 的 FuzzOutcome.dropped）。
+	Dropped int `json:"dropped,omitempty"`
 
 	RoundDetails []FuzzRound `json:"round_details,omitempty"`
 }
@@ -68,6 +70,9 @@ var fuzzCaseRe = regexp.MustCompile(`用例 (\d+)`)
 // --keep 把失败的用例（带原始结果）追加到 cases.jsonl；--keep=all 追加全部。
 func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 	var res FuzzResult
+	if rf, err := readRecordedFrom(portDir); err == nil {
+		res.Dropped = rf.Dropped
+	}
 	res.Schema = "golang-anything/fuzz@1"
 	if opts.Cases <= 0 {
 		opts.Cases = 200
@@ -82,6 +87,25 @@ func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 	portDir, err := filepath.Abs(portDir)
 	if err != nil {
 		return res, err
+	}
+	// fuzz 会往 cases.jsonl 追加用例；与其它写者互斥，并先恢复被中断的上一轮。
+	lock, err := TakeRecordingLock(portDir, time.Minute)
+	if err != nil {
+		return res, err
+	}
+	defer lock.Release()
+	if msg, err := restoreLocked(portDir); err != nil {
+		return res, err
+	} else if msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+	// --keep 会改 cases.jsonl；先留一份副本，进程被杀时下一次读录制能换回来。
+	// 正常返回（含错误）时副本丢弃：本轮追加的用例是要保留的。
+	if opts.Keep != KeepNone {
+		if err := saveRestorePoint(portDir); err != nil {
+			return res, err
+		}
+		defer func() { _ = discardRestorePoint(portDir) }()
 	}
 	m, err := ReadManifest(portDir)
 	if err != nil {

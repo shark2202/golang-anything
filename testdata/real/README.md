@@ -5,10 +5,10 @@
 
 | 源语言 | 案例 | 来源 | 规模 | 记录用例 | 结果 |
 | --- | --- | --- | --- | ---: | --- |
-| TypeScript/JavaScript | vercel/ms | https://github.com/vercel/ms commit `4ff48ce`，MIT | 245 行，4 个导出函数 | 214 | **214/214**，gate 通过 |
+| TypeScript/JavaScript | vercel/ms | https://github.com/vercel/ms commit `4ff48ce`，MIT | 245 行，4 个导出函数 | 240 | **240/240**，gate 通过 |
 | TypeScript/JavaScript | Fuse.js `relevance` | https://github.com/krisk/Fuse commit `edf2fb6`，Apache-2.0 | 适配器 + 3,414 条官方用例 | 3,414 | **3,414/3,414**，gate 通过（float 1e-15） |
 | Python | CPython 3.13 `Lib/colorsys.py` | CPython 3.13，PSF-2.0 | 167 行，6 个函数 | 246 | **246/246**，gate 通过 |
-| Java | JDK 21 facade `original/Jdk.java` | rust-anything `demo/real-world/java-jdk-rs`（MIT OR Apache-2.0） | 56 行，11 个方法 | 229 | **229/229**，gate 通过 |
+| Java | JDK 21 facade `original/Jdk.java` | rust-anything `demo/real-world/java-jdk-rs`（MIT OR Apache-2.0） | 56 行，11 个方法 | 392 | **392/392**，gate 通过 |
 
 ## 选择理由
 

@@ -340,3 +340,67 @@ func TestTSConfig(t *testing.T) {
 		t.Fatalf("lodash = %v", got)
 	}
 }
+
+// 未标注的 JS 参数是 any；JSDoc 要在 bridge/analyze 之前补上类型。
+func TestApplyJSDocTypesUntypedJS(t *testing.T) {
+	src := `/**
+ * 加感叹号。
+ * @param {string} text
+ * @returns {string}
+ */
+export function shout(text) {
+  return text + "!";
+}
+`
+	unit := parseTS("m.js", []byte(src))
+	if len(unit.Funcs) != 1 {
+		t.Fatalf("functions = %+v", unit.Funcs)
+	}
+	fns := unit.Funcs
+	if fns[0].Params[0].Type.Kind != model.Any || fns[0].Results[0].Kind != model.Any {
+		t.Fatalf("解析阶段应为 any：%+v", fns[0])
+	}
+	ApplyJSDoc(src, fns)
+	if fns[0].Params[0].Type.Kind != model.String || fns[0].Results[0].Kind != model.String {
+		t.Fatalf("JSDoc 没有补上类型：%+v", fns[0])
+	}
+}
+
+// 兄弟 .d.ts 优先于 JSDoc；两者都没有时保持 any，不猜。
+func TestApplyAnnotationsPrefersDeclarationFile(t *testing.T) {
+	dir := t.TempDir()
+	src := `/**
+ * @param {string} score
+ * @returns {string}
+ */
+export function grade(score) {
+  return String(score);
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "m.js"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	decl := "export function grade(score: number): string;\n"
+	if err := os.WriteFile(filepath.Join(dir, "m.d.ts"), []byte(decl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fns := parseTS("m.js", []byte(src)).Funcs
+	ApplyAnnotations(dir, "m.js", []byte(src), fns)
+	if fns[0].Params[0].Type.Kind != model.Float64 || fns[0].Results[0].Kind != model.String {
+		t.Fatalf("d.ts 应优先于 JSDoc：%+v", fns[0])
+	}
+
+	// 没有声明文件时 JSDoc 生效；没有注释时保持 any。
+	dir2 := t.TempDir()
+	fns2 := parseTS("m.js", []byte(src)).Funcs
+	ApplyAnnotations(dir2, "m.js", []byte(src), fns2)
+	if fns2[0].Params[0].Type.Kind != model.String {
+		t.Fatalf("没有 d.ts 时应使用 JSDoc：%+v", fns2[0])
+	}
+	plain := "export function plain(x) { return x; }\n"
+	fns3 := parseTS("m.js", []byte(plain)).Funcs
+	ApplyAnnotations(dir2, "m.js", []byte(plain), fns3)
+	if fns3[0].Params[0].Type.Kind != model.Any {
+		t.Fatalf("没有类型信息时应保持 any：%+v", fns3[0])
+	}
+}

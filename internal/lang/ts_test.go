@@ -98,14 +98,17 @@ export function gen(): Generator<number> { yield 1; }
 	if g.Params[0].Type.String() != "[]string" || g.Results[0].String() != "map[string]float64" {
 		t.Fatalf("g = %+v", g)
 	}
-	if byName["h"].Params[0].Type.Opaque == "" {
-		t.Fatalf("callback type should be opaque: %s", byName["h"].Params[0].Type)
+	if byName["h"].Params[0].Type.Kind != model.Callback {
+		t.Fatalf("callback type should bridge as Callback: %s", byName["h"].Params[0].Type)
 	}
-	if byName["later"].Kept == "" {
-		t.Fatal("async function should be kept")
+	if cb := byName["h"].Params[0].Type.Callback; cb == nil || len(cb.Params) != 1 || cb.Params[0].Kind != model.Float64 || len(cb.Results) != 0 {
+		t.Fatalf("callback signature = %+v", byName["h"].Params[0].Type.Callback)
 	}
-	if byName["gen"].Results[0].Opaque == "" {
-		t.Fatal("Generator should be opaque")
+	if later := byName["later"]; !later.Async || later.Kept != "" || len(later.Results) != 1 || later.Results[0].String() != "string" {
+		t.Fatalf("async function = %+v", later)
+	}
+	if gen := byName["gen"]; !gen.Generator || gen.Kept != "" || len(gen.Results) != 1 || gen.Results[0].Kind != model.Stream || gen.Results[0].Elem == nil || gen.Results[0].Elem.Kind != model.Float64 {
+		t.Fatalf("generator = %+v", gen)
 	}
 }
 

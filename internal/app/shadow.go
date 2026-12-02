@@ -50,6 +50,12 @@ type ShadowResult struct {
 	Effects      int              `json:"effects"`
 	Mismatches   []ShadowMismatch `json:"mismatches"`
 	MismatchFile string           `json:"mismatch_file,omitempty"`
+
+	// rust-anything ShadowOutcome 的同名字段。
+	Matched int     `json:"matched"`
+	Log     string  `json:"log"`
+	Groups  []any   `json:"groups,omitempty"`
+	Inputs  *string `json:"inputs,omitempty"`
 }
 
 // Shadow 启动原程序和构建，代理请求：客户端收到原程序响应，构建响应只用于比较。
@@ -79,7 +85,7 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 	} else {
 		origConf := *config.HTTP
 		origConf.Fresh = nil // 原程序保持 live；只对构建使用 fresh 快照
-		cmd, port, work, _, err := startHTTP(repo, config.Run, &origConf, opts.Timeout, nil, nil)
+		cmd, port, work, _, err := startHTTP(repo, config.Run, &origConf, opts.Timeout, nil, nil, false)
 		if err != nil {
 			return ShadowResult{}, err
 		}
@@ -91,7 +97,7 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 		defer stopHTTP(originalCmd, originalWork, nil)
 	}
 	sinks := SinksForShadow(config.Effects)
-	buildCmd, buildPort, buildWork, buildSinks, err := startHTTP(repo, opts.Build, config.HTTP, opts.Timeout, nil, sinks)
+	buildCmd, buildPort, buildWork, buildSinks, err := startHTTP(repo, opts.Build, config.HTTP, opts.Timeout, nil, sinks, false)
 	if err != nil {
 		return ShadowResult{}, err
 	}
@@ -109,9 +115,12 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 	if err != nil {
 		return ShadowResult{}, err
 	}
-	result := ShadowResult{Schema: "golang-anything/app-shadow@1", Repo: repo, Listen: listen}
+	result := ShadowResult{Schema: "golang-anything/app-shadow@1", Repo: repo, Listen: listen,
+		Log: filepath.Join(CasesPath(repo), "http", "shadow", "mismatches.jsonl")}
 	if opts.Keep {
 		result.MismatchFile = filepath.Join(CasesPath(repo), "http", "shadow", "inputs.jsonl")
+		inputs := result.MismatchFile
+		result.Inputs = &inputs
 	}
 	dir := filepath.Join(CasesPath(repo), "http", "shadow")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -209,6 +218,10 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 	wg.Wait()
 	result.Requests = count
 	result.Effects = buildSinks.Count()
+	result.Matched = result.Requests - len(result.Mismatches)
+	if result.Matched < 0 {
+		result.Matched = 0
+	}
 	return result, nil
 }
 

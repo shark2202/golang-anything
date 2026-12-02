@@ -177,6 +177,7 @@ func Record(opts RecordOptions) (RecordResult, error) {
 		}
 	}
 
+	examples, inputCount, trapCount := 0, 0, 0
 	cases := make([]Case, 0)
 	seenCases := map[string]bool{}
 	addCase := func(c Case) {
@@ -192,6 +193,7 @@ func Record(opts RecordOptions) (RecordResult, error) {
 		if err != nil {
 			return RecordResult{}, err
 		}
+		inputCount = len(inputs)
 		for i, input := range inputs {
 			name := input.Name
 			if name == "" {
@@ -208,17 +210,22 @@ func Record(opts RecordOptions) (RecordResult, error) {
 		if err != nil {
 			return RecordResult{}, err
 		}
+		examples = len(docs)
 		for _, c := range docs {
 			addCase(c)
 		}
 	}
 	if !opts.NoTraps {
-		for _, c := range Traps() {
+		traps := Traps()
+		trapCount = len(traps)
+		for _, c := range traps {
 			addCase(c)
 		}
 	}
+	noArgs := 0
 	if len(cases) == 0 {
 		cases = []Case{{Name: "no-args"}}
+		noArgs = 1
 	}
 	seen := map[string]int{}
 	for i := range cases {
@@ -229,19 +236,20 @@ func Record(opts RecordOptions) (RecordResult, error) {
 		}
 	}
 
-	var unstable []string
+	var unstable = []string{}
+	timedOut := []string{}
 	var recorded []Case
 	for i := range cases {
 		first, err := RunOneWith(repo, run, cases[i], RunOptions{
 			Timeout: timeout, FreshBase: freshBase, Effects: effects, FloatFiles: floatFiles,
-			Pin: pin, PinDir: pinDir,
+			Pin: pin, PinDir: pinDir, Sandbox: opts.Sandbox,
 		})
 		if err != nil {
 			return RecordResult{}, err
 		}
 		second, err := RunOneWith(repo, run, cases[i], RunOptions{
 			Timeout: timeout, FreshBase: freshBase, Effects: effects, FloatFiles: floatFiles,
-			Pin: pin, PinDir: pinDir,
+			Pin: pin, PinDir: pinDir, Sandbox: opts.Sandbox,
 		})
 		if err != nil {
 			return RecordResult{}, err
@@ -254,6 +262,7 @@ func Record(opts RecordOptions) (RecordResult, error) {
 		second.Effects = NormalizeText(second.Effects, normalize, custom)
 		unstableCase := !sameRun(first, second)
 		if first.TimedOut || second.TimedOut {
+			timedOut = append(timedOut, cases[i].Name)
 			continue
 		}
 		if unstableCase {
@@ -287,6 +296,10 @@ func Record(opts RecordOptions) (RecordResult, error) {
 		Schema: "golang-anything/app-record@1", Repo: repo, Name: name, Run: run,
 		Cases: len(cases), Unstable: unstable, Config: ConfigPath(repo),
 		CasesFile: filepath.Join(casesDir, "cases.jsonl"),
+		Dir:       repo, Examples: examples, Inputs: inputCount, Traps: trapCount,
+		TrapsDropped: 0, Noisy: unstable, Noise: []any{}, TimedOut: timedOut,
+		Recorded: config.Recorded, Stale: []string{}, Kept: []string{},
+		NoArgs: noArgs, SkippedExamples: []string{},
 	}, nil
 }
 
@@ -313,8 +326,8 @@ func mergeFloatSettings(existing *Config, opts RecordOptions, repo string) (*flo
 	var tolerance *float64
 	if opts.FloatTolerance != nil {
 		value := *opts.FloatTolerance
-		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-			return nil, nil, fmt.Errorf("--float-tolerance 必须是非负有限数：%v", value)
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value >= 1 {
+			return nil, nil, fmt.Errorf("--float-tolerance 必须至少为 0 且小于 1（例如 1e-9），不是 %v", value)
 		}
 		if value > 0 {
 			tolerance = &value

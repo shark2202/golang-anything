@@ -103,7 +103,61 @@ func Replay(opts ReplayOptions) (ReplayResult, error) {
 	if err := writeReplayReport(result, opts.Redact); err != nil {
 		return result, err
 	}
+	finalizeReplay(&result)
 	return result, nil
+}
+
+// finalizeReplay 把 Go 的 ReplayResult 补成 rust-anything ReplayOutcome 的同名词段：
+// build/total/skipped/failures/fallback/groups。Go 字段保留为扩展。
+func finalizeReplay(result *ReplayResult) {
+	if result.Command == nil {
+		result.Command = []string{}
+	}
+	result.Build = result.Command
+	result.Total = result.Cases
+	result.Skipped = 0
+	result.Failures = []ReplayFailure{}
+	for _, row := range result.Rows {
+		if row.Passed {
+			continue
+		}
+		detail := row.Reason
+		if len(row.Diff) > 0 {
+			if detail != "" {
+				detail += "\n"
+			}
+			detail += strings.Join(row.Diff, "\n")
+		}
+		result.Failures = append(result.Failures, ReplayFailure{
+			Case: row.Name,
+			Args: []string{},
+			Problems: []ReplayProblem{{
+				Field:  problemField(row),
+				Detail: detail,
+			}},
+		})
+	}
+	result.Groups = ReplayGroups(result.Rows)
+	if len(result.Groups) == 0 {
+		result.Groups = nil
+	}
+}
+
+func problemField(row ReplayRow) string {
+	switch {
+	case strings.HasPrefix(row.Reason, "退出码"):
+		return "exit"
+	case strings.HasPrefix(row.Reason, "stdout"):
+		return "stdout"
+	case strings.HasPrefix(row.Reason, "stderr"):
+		return "stderr"
+	case strings.HasPrefix(row.Reason, "effects"):
+		return "effects"
+	case row.Reason == "超时":
+		return "timeout"
+	default:
+		return "case"
+	}
 }
 
 func compareCase(c Case, got RunResult, redact bool, tolerance float64, floatFiles map[string]string) ReplayRow {
@@ -389,8 +443,16 @@ type DriftResult struct {
 	OriginalChanged bool         `json:"original_changed"`
 	BuildFailed     bool         `json:"build_failed"`
 	Original        ReplayResult `json:"original"`
-	Build           ReplayResult `json:"build"`
+	BuildResult     ReplayResult `json:"build_result"`
 	Report          string       `json:"report"`
+
+	// rust-anything DriftOutcome 的同名字段。
+	Build   []string    `json:"build"`
+	Cases   int         `json:"cases"`
+	Changed []ReplayRow `json:"changed"`
+	Failing []ReplayRow `json:"failing"`
+	New     []string    `json:"new"`
+	Drifted bool        `json:"drifted"`
 }
 
 // Drift 先回放原始程序，再回放 Go 构建；任何差异都报告。
@@ -413,9 +475,12 @@ func Drift(repo string, build []string, timeout int) (DriftResult, error) {
 	result := DriftResult{
 		Schema: "golang-anything/app-drift@1", OriginalChanged: original.Failed > 0,
 		Original: original, Report: filepath.Join(CasesPath(repo), "drift-report.md"),
-		// 没有 Go 构建命令时 build 仍是合法的空回放结果，schema/repo 让
+		Cases: original.Total, New: []string{},
+		Changed: failingRows(original), Failing: []ReplayRow{},
+		// 没有 Go 构建命令时 build_result 仍是合法的空回放结果，schema/repo 让
 		// `app drift --json` 的契约保持自描述。
-		Build: ReplayResult{Schema: "golang-anything/app-replay@1", Repo: repo},
+		BuildResult: ReplayResult{Schema: "golang-anything/app-replay@1", Repo: repo,
+			Build: []string{}, Failures: []ReplayFailure{}},
 	}
 	command := build
 	if len(command) == 0 {
@@ -424,19 +489,22 @@ func Drift(repo string, build []string, timeout int) (DriftResult, error) {
 			command = []string{candidate}
 		}
 	}
+	result.Build = command
 	if len(command) > 0 {
 		built, err := Replay(ReplayOptions{Repo: repo, Build: command, Timeout: timeout})
 		if err != nil {
 			return result, err
 		}
-		result.Build = built
+		result.BuildResult = built
 		result.BuildFailed = built.Failed > 0
+		result.Failing = failingRows(built)
 	}
+	result.Drifted = result.OriginalChanged || result.BuildFailed || len(result.New) > 0
 	var b strings.Builder
 	b.WriteString("# Whole-app drift\n\n")
 	fmt.Fprintf(&b, "- Original changed: **%v** (%d/%d passed)\n", result.OriginalChanged, original.Passed, original.Cases)
 	if len(command) > 0 {
-		fmt.Fprintf(&b, "- Build passed: **%d/%d**\n", result.Build.Passed, result.Build.Cases)
+		fmt.Fprintf(&b, "- Build passed: **%d/%d**\n", result.BuildResult.Passed, result.BuildResult.Cases)
 	} else {
 		b.WriteString("- Build: not provided (use `--build` or `app front-door`)\n")
 	}
@@ -444,4 +512,15 @@ func Drift(repo string, build []string, timeout int) (DriftResult, error) {
 		return result, err
 	}
 	return result, nil
+}
+
+// failingRows 返回一次回放里没有通过的用例，保留原始顺序。
+func failingRows(r ReplayResult) []ReplayRow {
+	out := []ReplayRow{}
+	for _, row := range r.Rows {
+		if !row.Passed {
+			out = append(out, row)
+		}
+	}
+	return out
 }

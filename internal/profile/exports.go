@@ -12,7 +12,8 @@ type JudgedExport struct {
 }
 
 // ExportsJudged 按 bridge 的规则读取 file 的导出函数。TS/JS 会先用兄弟
-// .d.ts 声明补全类型；Blocker 非空表示 bridge 会把它留在源语言。
+// .d.ts 声明、再用 JSDoc 补全类型（与 bridge/analyze 同一路径）；Blocker
+// 非空表示 bridge 会把它留在源语言。
 func ExportsJudged(root string, lang model.Lang, file, text string) []JudgedExport {
 	unit, err := langpkg.Parse(lang, file, []byte(text))
 	if err != nil {
@@ -20,7 +21,7 @@ func ExportsJudged(root string, lang model.Lang, file, text string) []JudgedExpo
 	}
 	fns := unit.Funcs
 	if lang == model.Ts {
-		langpkg.ApplyDeclarations(root, file, fns)
+		langpkg.ApplyAnnotations(root, file, []byte(text), fns)
 	}
 	out := make([]JudgedExport, 0, len(fns))
 	for _, f := range fns {

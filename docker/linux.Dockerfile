@@ -2,7 +2,7 @@
 FROM golang:1.24-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip curl ca-certificates gnupg ruby-full default-jdk libjna-java gcc g++ make \
+    python3 python3-pip curl ca-certificates gnupg ruby-full default-jdk libjna-java gcc g++ make bubblewrap \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
