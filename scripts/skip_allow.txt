@@ -3,6 +3,7 @@
 # 这里）。以 * 结尾才按前缀匹配，且必须命中至少一个真实测试。
 # JNA / ffi-napi are test-only hosts and are not installed on CI runners.
 golang-anything/internal/cli::TestBridgeFeaturesJava            # JNA not installed
+golang-anything/internal/cli::TestBridgeFeaturesNode            # ffi-napi not installed
 golang-anything/internal/cli::TestSubstitutabilityS2JavaHost    # JNA not installed
 golang-anything/internal/cli::TestSubstitutabilityS2NodeHost    # ffi-napi not installed
 golang-anything/internal/cli::TestSubstitutabilityS3JavaEnableDisable  # JNA not installed
