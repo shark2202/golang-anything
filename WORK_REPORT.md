@@ -170,7 +170,9 @@ git fetch /Users/mac/orca/workspaces/rust-anything/dovekie/golang-anything main:
 # dovekie-line = 61d0d14，领先 origin/main 34 个提交（未推送）
 ```
 
-因此从数据角度，worktree 可以清理；但它是另一个会话的检出，本轮没有删除。
+因此从数据角度，worktree 可以清理；它已在 2026-12-03 经授权删除。删除后本机
+`/Users/mac/rust-anything` 已快进到 `e38671a`（保留 `.gitignore` 与 demo fixture 两项
+本地改动），默认父目录就是基准，不再需要 `RUST_ANYTHING_ROOT`。
 已做的安全清理：本仓库里 `/private/tmp/ga-subst-worktree` 的陈旧 worktree 注册已
 `git worktree prune`，无独有提交的 `subst-dynamic-defaults` 分支已删除。
 清理步骤（dovekie，确认后执行）：

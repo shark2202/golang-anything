@@ -126,8 +126,8 @@ verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker
 
 ```sh
 cd /Users/mac/rust-anything/golang-anything
-# 父目录不是 e38671a 时必须显式指定，否则 scripts 测试会报 stale table
-export RUST_ANYTHING_ROOT=<rust-anything 5.1.0 e38671a 检出>
+# 本机父目录已快进到 e38671a，默认即可；父目录是别的版本时再显式指定
+# export RUST_ANYTHING_ROOT=<rust-anything 5.1.0 e38671a 检出>
 go build ./... && go vet ./... && test -z "$(gofmt -l .)"
 go test ./... -count=1
 python3 scripts/alignment_check.py

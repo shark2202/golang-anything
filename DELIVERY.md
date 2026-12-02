@@ -24,9 +24,8 @@
 
 ```sh
 cd /Users/mac/rust-anything/golang-anything
-# 参考检出必须是干净的最后基准 e38671a；本工作区的父目录是 5.0.1，
-# 不设这个变量时 scripts 测试会报 stale table（基准不匹配，不是代码失败）。
-export RUST_ANYTHING_ROOT=/path/to/rust-anything-e38671a
+# 本机父目录已快进到基准 e38671a，默认即可；若父目录是别的版本再显式指定。
+# export RUST_ANYTHING_ROOT=/path/to/rust-anything-e38671a
 python3 scripts/verify_acceptance.py
 python3 scripts/verify_substitutability.py
 python3 scripts/alignment_check.py --write

@@ -60,10 +60,11 @@ CI 里需要的一步（`test` job，`actions/checkout` 之后）：
 `e38671a` 副本（`git archive e38671a`、`git fetch --depth 1 origin <sha>` 或 CI 的 clone），
 **不要**把某个本地 worktree 的路径当成基准本身。**不能两头都算通过。**
 
-在本仓库的主工作区布局里，父目录 `/Users/mac/rust-anything` 是 5.0.1（`6617916`），
-不是基准。直接跑 `python3 -m unittest discover -s scripts` 会报 `stale table entries`
-（5.1.0 的映射在 5.0.1 里不存在）——这是基准不匹配，不是代码失败；设置
-`RUST_ANYTHING_ROOT=<干净的 e38671a 检出>` 后应为 46/46。
+本机的父目录 `/Users/mac/rust-anything` 已快进到 `e38671a`（保留 `.gitignore` 与
+`demo/fixtures/go-strkit-rs/bench/main.go` 两项本地改动；上游没改这两个文件），
+所以默认直接跑 `python3 -m unittest discover -s scripts` 就是 46/46。若父目录不是
+`e38671a`（例如仍是 5.0.1 的 `6617916`），映射表会报 `stale table entries`——那是
+基准不匹配，不是代码失败；设置 `RUST_ANYTHING_ROOT=<干净的 e38671a 检出>` 后重跑。
 
 ## 4. 本文档的维护
 
