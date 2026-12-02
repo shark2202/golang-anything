@@ -1,0 +1,137 @@
+# 验收清单（三维矩阵）
+
+日期：2026-12-02。基准：rust-anything **5.1.0**（`e38671a`）。
+范围：Python、Java、JS/TS（Ruby 为保留适配器；C/Kotlin/PHP/C#/PowerShell 不在目标内）。
+
+状态口径：
+
+| 标记 | 含义 |
+| --- | --- |
+| ✅ | 本机实跑通过，命令与结果可复现 |
+| 🟡 | 有测试/交叉编译，但没有目标环境实跑（CI、Windows 运行时、Linux bwrap 等） |
+| ⬜ | 未实现或未验证，不得写成通过 |
+| ➖ | 目标模型不适用（已写明理由） |
+
+本版本最后一次全量验证（2026-12-02）：
+
+```
+go test ./... -count=1            27 个包 ok，rc=0
+go build/vet/gofmt                OK
+scripts/alignment_check.py        通过（CLI/AST/schema 缺口全 0）
+selftest                          passed=true，30 caught / 4 known-gap / 8 passed（Python + TS）
+verify_acceptance.py              A1–A11 11/11 PASS（macOS；Linux Docker --privileged 亦 11/11）
+verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker 亦 32/32）
+```
+
+## 1. 功能点清单矩阵
+
+### 1.1 静态对齐门禁
+
+| # | 功能点 | 验收标准 | 状态 | 证据（实跑） |
+| --- | --- | --- | --- | --- |
+| F1 | CLI 命令 | 34 个入口，缺失命令 0 | ✅ | `cli_parity.py --json` counts：commands 34 / missing 0 |
+| F2 | CLI 参数/默认值/位置参数 | 缺失 0、默认值不一致 0、位置参数不一致 0、未登记扩展 0 | ✅ | 同上 |
+| F3 | AST 契约 | 真实缺口 0、未映射模块 0 | ✅ | `ast_contract.py --json` gap 0；N/A 209（含说明） |
+| F4 | JSON schema | 15 个契约，缺口 0 | ✅ | `schema_parity.py --json` gaps 0 |
+| F5 | 生成文档同步 | CLI_PARITY / AST_CONTRACT / SCHEMA_PARITY / CLI_FLOWS / consistency.html 同步 | ✅ | `alignment_check.py` 通过（35 commands） |
+
+### 1.2 单元移植闭环
+
+| # | 功能点 | 验收标准 | 状态 | 证据 |
+| --- | --- | --- | --- | --- |
+| F6 | `analyze` | 单元/风险/整应用/manifest/ignore 规则有测试 | ✅ | `internal/analyze`、`wholeapp` 测试；fixture 四种语言 |
+| F7 | `bridge` 纯 Go 包 | 生成可构建端口 + manifest | ✅ | `TestTSLoop/TestPythonLoop/TestJavaLoop/TestRubyLoop` |
+| F8 | `bridge --kind c-shared` | C ABI、头文件、wrapper、ABI 探针 | ✅ | S1/S2/S3 测试；ldd/探针在本机 |
+| F9 | `bridge --kind wasm` | wasm + GoCall/GoFree + JS 门面 | ✅ | S5 测试；Node 加载 |
+| F10 | 类/句柄（S6） | 构造/实例方法/字段/枚举/容器；release/finalizer/Cleaner | ✅ | sub6 测试（Python/Java/TS） |
+| F11 | `bridge --batch function:param` | 生成并行 `Run`/`Rank` 批处理类；manifest 写 `batches` | ✅ | `TestBridgeBatchSpec`、`TestBatchSourceRunsAndRanks` |
+| F12 | `--units` / `--end-state` | 多单元桥接；终态写入 manifest | ✅ | `--units` 测试、`end_state_test.go` |
+| F13 | `record` 生成/`--inputs`/默认参数 | 每函数生成、边界语料、默认值展开 | ✅ | 三语言 fixture + 官方案例 |
+| F14 | `record --count` 语义 | **每个函数**的用例数（rust 同义） | ✅ | `TestGenerateCountIsPerFunction`；官方重测 240/246/392 |
+| F15 | `record --from-tests` | 执行 Python 测试命令与 TS/JS 捕获块；无命令时 Python 静态收集 | ✅ | `TestCaptureRunsTestCommand`、`TestRecordTSCapturesTestCalls` |
+| F16 | `record --pin-clock` | Python/Node 固定时钟与种子，重录/fuzz 沿用 | ✅ | `TestRecordPinClockPersistsAndReuses`、`...Node...` |
+| F17 | 浮点容差 | 界 `[0,1)`；录制设置参与 gate 对账 | ✅ | `TestRecordWritesToleranceAndGateChecksIt`；`TestOfficialFuse` |
+| F18 | `record --sandbox` | 写仓库拒绝、写 scratch 允许；macOS `sandbox-exec` 与 Linux `bwrap` 都实测 | ✅ | `TestRecordSandboxRunsDriver`、`TestSandboxReadOnlyRepoWritableScratch`（Linux Docker `--privileged` 内实跑；bwrap 参数已对齐 rust） |
+| F19 | `--allow-dropped` / `--accept-dropped` | 丢用例计数并需显式接受 | ✅ | `TestAlignDropped`、gate dropped 检查 |
+| F20 | `diff` | 回放、红点、JSON、浮点/键序 | ✅ | 官方案例 240/246/392/3414 全匹配 |
+| F21 | `gate` 检查集 | fmt/vet/build/test/behavior/api/spawns/unsafe/panic/literals/tests/recording/coverage/size/error cases/held-out/dropped/known-diffs | ✅ | 官方 gate 通过；selftest 植入矩阵 |
+| F22 | `gate` legacy recording | 无指纹旧录制按现状使用并在 notes 写明；删除 recorded-from 默认失败 | ✅ | `TestRecordingCheckAllowsLegacyMark`、selftest 行 |
+| F23 | `gate --held-out` | TS/JS 用新种子输入；其他语言按 rust 行为 skip | ✅ | `TestTSHeldOutCatchesWrongPort`、vercel 200 条 |
+| F24 | `fuzz` | 新种子输入、`--keep`、中断恢复、写者互斥 | ✅ | `TestFuzzKeep/KeepAll`、`TestRecordingLock*`、`TestGateRestoresInterruptedFuzzRecording` |
+| F25 | `selftest` | 42 行（Python 23 + TS 19）：caught 30 / known-gap 4 / passed 8 | ✅ | `selftest --json`；SELFTEST_MATRIX.md |
+| F26 | `log` / `new` / `spec` | 审计账本、脚手架、approve/check | ✅ | 5.1.0 对齐测试 |
+| F27 | `bench` / `profile` / `report` / `map` / `doctor` / `rules` / `clean` / `setup` / `mcp` | 各自 fixture/协议测试 | ✅ | 本仓库测试套件 |
+| F28 | Java `profile`（JFR） | 热点归属可用 | ✅ | `TestProfileJavaCommand`（本机 OpenJDK 27） |
+
+### 1.3 整应用与替换
+
+| # | 功能点 | 验收标准 | 状态 | 证据 |
+| --- | --- | --- | --- | --- |
+| F29 | `app record/replay/drift/front-door/shadow/wire/lift` | CLI/HTTP fixture 闭环 | ✅ | `internal/app` 测试；Prettier/json-server 类大盘见 STATUS |
+| F30 | `enable`/`disable` | 原位切换、kill switch、SHA-256 字节恢复 | ✅ | Python/Java/Node c-shared、Node/TS WASM 测试 |
+| F31 | 单元 `shadow` | 原实现回答、差异只记形状 | ✅ | S3/S5 测试 |
+| F32 | `package` | ctypes/JNA/ffi-napi/WASM 安装并回放 | ✅ | S4/S5/S6 测试 |
+| F33 | pure port gate | c-shared/wasm 端口无回桥依赖 | ✅ | `pure` 检查 |
+
+### 1.4 语言行为（本轮新增）
+
+| # | 功能点 | 验收标准 | 状态 | 证据 |
+| --- | --- | --- | --- | --- |
+| F34 | 录制语料 | 与 rust `STRINGS` 对齐（Unicode/组合字符/BOM/glob） | ✅ | `internal/cases` 语料；官方与 fixture 重录 |
+| F35 | 完整 Unicode 大小写 | final sigma、`İ`、`ß -> SS` 与 Python/Java/JS 一致 | ✅ | `cases.Lower/Upper(language.Und)`；三语言 loop 全绿 |
+| F36 | 浮点结合顺序 | colorsys 新输入 0 差异 | ✅ | `fuzz --seed 1`：修复前 7/240，修复后 0 |
+| F37 | 官方 fuzz 冒烟 | vercel/colorsys/JDK 各 `--cases 40 --seed 1` | ✅ | 三个 `TestOfficial*` |
+| F38 | `bridge` 状态外泄分析 | 读时钟/默认 locale/单例，或调用这样做的函数 → 留在源语言；4 个 rust 函数都有对应实现 | ✅ | `OutsideState`/`StateThroughCalls*`；`TestBridgeKeepsStateReadersAndCallers`、`TestJavaStateReasons`、`TestJavaStaticMutableField`、`TestStateThroughCalls*` |
+| F39 | selftest TS 行 | 同一植入矩阵跑 TS fixture；held-out/legacy 由 `gate --held-out` 抓住 | ✅ | `selftest` TS 19 行；SELFTEST_MATRIX.md |
+| F40 | Fuse held-out | 原 Fuse 源码不在仓库（只有适配器），held-out skip | ⬜ | `gate` 输出 `skipped` |
+| F41 | 未标注 JS 的类型 | bridge 与 analyze 都先查兄弟 `.d.ts`，再用 JSDoc；两者都没有时保持 any | ✅ | `ApplyAnnotations`；`TestApplyJSDocTypesUntypedJS`、`TestApplyAnnotationsPrefersDeclarationFile`、`TestBridgeJSDocTypes` |
+
+## 2. 业务线清单矩阵（语言 × 阶段）
+
+| 业务线 | 发现/分析 | bridge | record/diff/gate | 官方案例（实测） | 替换/打包 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| TypeScript/JavaScript | ✅ | ✅ 纯 Go/c-shared/wasm/类句柄 | ✅ fixture 246/246；held-out 200 条 | vercel/ms **240/240**；Fuse **3,414/3,414** | ✅ enable/disable/shadow/package（c-shared + wasm） | ✅ |
+| Python | ✅ | ✅ 纯 Go/c-shared/类句柄 | ✅ fixture 252/252 | CPython colorsys **246/246** | ✅ enable/disable/shadow/package（ctypes） | ✅ |
+| Java | ✅ | ✅ c-shared（JNA wrapper）/类句柄 | ✅ fixture 299/299 | JDK facade **392/392**（JFR profile 已验证） | ✅ enable/disable/shadow/package（JNA） | ✅ |
+| Ruby（保留适配器） | ✅ | ✅ 纯 Go | ✅ fixture 251/251 | — | ➖ | 🟡 |
+| C / Kotlin / PHP / C# / PowerShell | ➖ 不在目标 | ➖ | ➖ | — | ➖ | ➖ |
+
+补充：三条语言线的 fuzz/held-out 证据——TS 由 `TestTSHeldOutCatchesWrongPort` + vercel 200 条；Python/Java 的 held-out 按 rust 行为 skip，改用官方 fuzz 冒烟（F37）。
+
+## 3. 产品面清单矩阵
+
+| 产品面 | 验收标准 | 状态 | 证据 / 缺口 |
+| --- | --- | --- | --- |
+| CLI | 命令/参数/默认值/位置参数 0 缺口；退出码 | ✅ | `alignment_check`、CLI 34/0/0/0 |
+| JSON 输出 | 15 个契约 0 缺口 | ✅ | `schema_parity` |
+| MCP server | initialize/tools/list/tools/call/prompts | 🟡 | 协议测试通过；未接真实 agent 做端到端评分 |
+| 文档 | STATUS/ALIGNMENT/NA_AUDIT/数字与实测一致 | ✅ | `alignment_check`；本轮改正 5 处过期数字 |
+| CI（Ubuntu） | 参考检出 + 对齐门禁 + skip 审计 | 🟡 | 工作流已按 SHA `e38671a` 固定；本会话未实际触发 CI |
+| CI（macOS） | 官方/替换测试 | 🟡 | 本地等价命令全绿；未触发远端 |
+| Windows | 编译与可移植包 | 🟡 | `GOOS=windows go build/vet ./...` 通过；未跑 Windows 运行时测试 |
+| Linux bwrap | `--sandbox` Linux 分支 | ✅ | Docker `--privileged` 内 sandbox 测试通过（默认容器权限会拒绝 user namespace，属运行环境限制） |
+| 打包 | c-shared/wasm/PyPI-napi 类安装 | ✅ | `package` 测试；npm 产物未在本轮验证 |
+| 发布 | GoReleaser / tag / Docker | ⬜ | `release.yml`、`docker/` 存在；未打 tag、未构建 |
+| Docker | Linux 容器内验收 | ✅ | `scripts/docker-verify.sh` 端到端：A1–A11 11/11、SUB* 32/32（`docker/linux.Dockerfile`，`--privileged`，`RUST_ANYTHING_ROOT` 指基准检出） |
+| 安全门禁 | spawns/literals/unsafe/panic/recording/tests | ✅ | gate 检查 + selftest |
+| 依赖合规 | 第三方清单与许可 | ✅ | `THIRD_PARTY_NOTICES.md`、`licenses/`；本轮新增 x/text 使用已有许可记录 |
+
+## 4. 当前阻塞与风险
+
+1. **F40**：Fuse held-out 因仓库不含上游源码而 skip（fixture 设计如此）。
+2. **产品面**：Linux Docker（`--privileged`）的 A1–A11、SUB* 与 bwrap 已实跑；Ubuntu/Windows 的远端 CI 仍未触发，GoReleaser/tag 未做。
+3. **工作树未提交**：本轮所有改动仍在工作树（未 push、未 commit）。
+
+## 5. 复现命令
+
+```sh
+cd /Users/mac/rust-anything/golang-anything
+# 父目录不是 e38671a 时必须显式指定，否则 scripts 测试会报 stale table
+export RUST_ANYTHING_ROOT=<rust-anything 5.1.0 e38671a 检出>
+go build ./... && go vet ./... && test -z "$(gofmt -l .)"
+go test ./... -count=1
+python3 scripts/alignment_check.py
+python3 -m unittest discover -s scripts -p 'test_*.py'
+go run . selftest --lang python --json
+go test ./internal/cli -run 'TestTSLoop|TestPythonLoop|TestJavaLoop|TestOfficial' -count=1 -v
+```

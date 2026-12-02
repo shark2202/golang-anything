@@ -17,6 +17,15 @@
 | SUB10 | 错误/panic/空值映射不吞错 | 边界 fixture |
 | SUB11 | 无空桩假 enable | 行为回放 |
 | SUB12 | 无文档代替验收 | 检查器运行证据 |
+| SUB16 | 类句柄：Python 原调用点不变 | `testdata/sub6/python`：`app.py` 不改，原实现与 ctypes wrapper 输出逐字节一致；枚举、字段 property、`dict[str,list[int]]`、`ValueError` 映射 |
+| SUB17 | 句柄生命周期/线程 | 显式 `release` 后调用 `ReferenceError`；finalizer 回收后 `__ga_stats().handles` 归零；8 线程对同一句柄各 100 次 `deposit` 结果为 800（串行化） |
+| SUB18 | Node/TS 类句柄（WASM 与 ffi-napi） | `testdata/sub6/ts`：同一 `app.mjs` 在 WASM 与 ffi-napi 下输出一致；字符串枚举、`Map<string,number[]>`、`dispose`、身份比较 |
+| SUB19 | Java 类句柄（JNA） | `testdata/sub6/java`：`App.java` 不改，构造器/实例方法/枚举/`List<String>`/Cleaner 输出一致；`IllegalArgumentException` 可观察 |
+| SUB20 | 不伪装不支持的行为 | manifest 的 `kept` 含继承/重载/静态/访问器/可变参数等原因；Python 复用原模块、Node 桩调用即抛错、Java 原样源文件 |
+
+类句柄判据（S6）由 `TestSubstitutabilityS6*` 与检查器 `SUB16`–`SUB19`
+记录；宿主运行时缺失时 FAIL，不用文档替代。检查器直接运行三个宿主的
+未修改调用点，不依赖 Go 测试。
 
 WASM（S5）沿用同一组判据，检查器用带 `-WASM` 后缀的独立条目记录证据：
 `SUB1-WASM`（调用点不变）、`SUB2-WASM`（WASM 加载与 gate `wasm`）、

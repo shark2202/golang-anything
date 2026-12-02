@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | 静态结构 | 核心闭环的包和函数已建立对应；CLI 表面和大部分命令缺失 | [E1][E2][E3][E4][E5]–[E18] |
 | 功能契约 | 退出码和 `cases.jsonl` 产物一致；参数默认值已覆盖自包含表达式，依赖原模块的默认表达式、少量 JSON 扩展字段和启发式边界仍有记录差异 | [E2][E3][E17][E25] |
-| 行为等价 | 核心闭环在 fixture 上 91/91、105/105；真实仓库未验证 | [E19][E20][E21][E22] |
+| 行为等价 | 核心闭环在 fixture 上 252/252、299/299；真实仓库未验证 | [E19][E20][E21][E22] |
 | 总体 | **核心闭环可用，未达到完全对齐** | §4 清单 |
 
 ## 1. 静态结构矩阵
@@ -220,10 +220,10 @@
 
 | 证据 | 结果 | 证据 |
 | --- | --- | --- |
-| Python fixture | 91/91，gate 通过 | [E19][E22] |
-| TypeScript/JavaScript fixture | 86/86，gate 通过 | [E33] |
-| Ruby fixture | 90/90，gate 通过 | [E34] |
-| Java fixture | 105/105，gate 通过 | [E20][E22] |
+| Python fixture | 252/252，gate 通过 | [E19][E22] |
+| TypeScript/JavaScript fixture | 246/246，gate 通过 | [E33] |
+| Ruby fixture | 251/251，gate 通过 | [E34] |
+| Java fixture | 299/299，gate 通过 | [E20][E22] |
 | `go test -count=1 ./...` | 全绿 | [E21] |
 | `go vet ./...` | 通过 | [E21] |
 | `gofmt -l .` | 无输出 | [E21] |
@@ -336,8 +336,8 @@
 
 | ID | 类型 | 证据 | 复核命令 |
 | --- | --- | --- | --- |
-| E19 | R | Python fixture：91/91，gate 通过；覆盖 Unicode、默认参数、负 `maxLength`、`ValueError`；测试 `TestPythonLoop` @ `internal/cli/loop_test.go:202`，端口实现 `pythonPort` @ `:14` | `go test ./internal/cli -run TestPythonLoop`；或 `record /tmp/finalpy` → `diff` → `gate` |
-| E20 | R | Java fixture：105/105，gate 通过；覆盖 UTF-16、`List<String>`、`List<Integer>`、`IllegalArgumentException`；测试 `TestJavaLoop` @ `internal/cli/loop_test.go:409`，端口实现 `javaPort` @ `:72` | `go test ./internal/cli -run TestJavaLoop`；或 `record /tmp/finaljava` → `diff` → `gate` |
+| E19 | R | Python fixture：252/252，gate 通过；覆盖 Unicode、默认参数、负 `maxLength`、`ValueError`；测试 `TestPythonLoop` @ `internal/cli/loop_test.go:202`，端口实现 `pythonPort` @ `:14` | `go test ./internal/cli -run TestPythonLoop`；或 `record /tmp/finalpy` → `diff` → `gate` |
+| E20 | R | Java fixture：299/299，gate 通过；覆盖 UTF-16、`List<String>`、`List<Integer>`、`IllegalArgumentException`；测试 `TestJavaLoop` @ `internal/cli/loop_test.go:409`，端口实现 `javaPort` @ `:72` | `go test ./internal/cli -run TestJavaLoop`；或 `record /tmp/finaljava` → `diff` → `gate` |
 | E21 | T | `go test -count=1 ./...` 全绿；`go vet ./...`；`gofmt -l .` 无输出；防作弊 `TestGateCheatGuards` @ `internal/cli/loop_test.go:237`、桩失败 `TestPythonStubFails` @ `:219` | 在 `golang-anything/` 执行 |
 | E22 | R | gate 12 项检查（fmt/vet/build/test/behavior/api/unsafe/panic/literals/tests/recording/size） | `golang-anything gate /tmp/finalpy`、`/tmp/finaljava` |
 | E28 | T | fixture 源码：`testdata/python/textkit/slug.py`、`testdata/java/.../TextKit.java` | `git ls-files testdata` |
@@ -351,12 +351,12 @@
 | E30 | S | 缺失命令/源语言的清单来自 `Cmd`/`AppCmd` 与 CodeGraph 符号差集 | `codegraph node Cmd --file src/main.rs`、`codegraph node AppCmd --file src/main.rs` |
 | E31 | S | TypeScript/JavaScript 适配器：`internal/lang/ts.go`、`internal/drivers/ts.go`、`testdata/ts` | `go test ./internal/lang -run TestParseTS` |
 | E32 | S | Ruby 适配器：`internal/lang/ruby.go`、`internal/drivers/ruby.go`、`testdata/ruby` | `go test ./internal/lang -run TestParseRuby` |
-| E33 | R | TypeScript/JavaScript fixture 86/86；`TestTSLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestTSLoop` |
-| E34 | R | Ruby fixture 90/90；`TestRubyLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestRubyLoop` |
+| E33 | R | TypeScript/JavaScript fixture 246/246；`TestTSLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestTSLoop` |
+| E34 | R | Ruby fixture 251/251；`TestRubyLoop` @ `internal/cli/lang_loop_test.go` | `go test ./internal/cli -run TestRubyLoop` |
 | E35 | S | `--lang`/运行时参数：`internal/cli/cli.go`；`internal/lang/lang.go` | `go test ./internal/lang` |
-| E36 | R | vercel/ms 214/214；`TestOfficialVercelMS` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/vercel-ms/` | `go test ./internal/cli -run TestOfficialVercelMS` |
+| E36 | R | vercel/ms 240/240；`TestOfficialVercelMS` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/vercel-ms/` | `go test ./internal/cli -run TestOfficialVercelMS` |
 | E37 | R | CPython colorsys 246/246；`TestOfficialColorsys` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/python-colorsys/` | `go test ./internal/cli -run TestOfficialColorsys` |
-| E38 | R | JDK Jdk.java 229/229；`TestOfficialJDK` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/java-jdk/` | `go test ./internal/cli -run TestOfficialJDK` |
+| E38 | R | JDK Jdk.java 392/392；`TestOfficialJDK` @ `internal/cli/real_world_test.go`；源码/端口在 `testdata/real/java-jdk/` | `go test ./internal/cli -run TestOfficialJDK` |
 | E39 | R | Fuse.js relevance 3,414/3,414；`TestOfficialFuse` @ `internal/cli/real_world_test.go`；官方 cases/Go 端口在 `testdata/real/fuse/` | `go test ./internal/cli -run TestOfficialFuse` |
 | E40 | R | `bench`：`internal/gotarget/bench.go`；驱动 bench 模式在 `internal/drivers/`；`TestOfficialVercelMS`/`TestOfficialColorsys`/`TestOfficialJDK` 末尾运行 `bench --min-ms 10` | `go test ./internal/cli -run 'TestOfficial'` |
 | E41 | R | `fuzz`：`internal/gotarget/fuzz.go`、`cases.GenerateFresh`；`TestFuzzKeep` 验证 `--keep` 追加后 gate 失败 | `go test ./internal/cli -run TestFuzzKeep` |
@@ -413,10 +413,10 @@ git log --oneline -1
 
 | 语言 | 状态 | 证据 |
 | --- | --- | --- |
-| TypeScript/JavaScript | ✅ 已验证 86/86 | [E31][E33] |
-| Ruby | ✅ 已验证 90/90 | [E32][E34] |
-| Python | ✅ 已验证 91/91 | [E19] |
-| Java | ✅ 已验证 105/105 | [E20] |
+| TypeScript/JavaScript | ✅ 已验证 246/246 | [E31][E33] |
+| Ruby | ✅ 已验证 251/251 | [E32][E34] |
+| Python | ✅ 已验证 252/252 | [E19] |
+| Java | ✅ 已验证 299/299 | [E20] |
 | C | ❌ 待实现 | [E30] |
 | Kotlin | ❌ 待实现 | [E30] |
 | PHP | ❌ 待实现 | [E30] |
@@ -447,10 +447,10 @@ git log --oneline -1
 
 | 语言 | 官方案例 | 来源 | 记录用例 | 结果 | 证据 |
 | --- | --- | --- | ---: | --- | --- |
-| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 214 | 214/214，gate 通过 | [E36] |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 240 | 240/240，gate 通过 | [E36] |
 | TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） | [E39] |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 | [E37] |
-| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 | [E38] |
+| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 392 | 392/392，gate 通过 | [E38] |
 
 选择理由：取 rust-anything 官方真实运行中**最小且覆盖类型/错误/边界最集中**的三个案例。
 vercel/ms 覆盖字符串解析、数字格式化、可选参数和 JS 数字格式化；colorsys 覆盖浮点、

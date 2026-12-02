@@ -147,10 +147,10 @@ M 类不能被“检查器全 PASS”替代；必须逐项引用 fixture/报告/
 1. **I6 全 API 形状**：只有可桥接函数；实例方法、自定义枚举、复杂容器仍被保留。
 2. **I8 `$repr`**：diff 跳过不可建模值；没有“严格 opaque”比较。
 3. **I9 gate 对标**：Go 用 vet/panic 等替代 clippy/unwrap/error-paths；检查名和 JSON schema 未完全一致。
-4. **I14 整应用隔离**：CLI `--fresh`、effects/DB 与 HTTP `fresh`/effects/DB 已覆盖；文档示例扫描未实现。
+4. **I14 整应用隔离**：CLI `--fresh`、effects/DB 与 HTTP `fresh`/effects/DB 已覆盖；`app record` 的 README/docs 示例扫描已实现（`--no-docs` 关闭），`app drift` 尚未把“文档新增示例”列为 `new`。
 5. **A3/A5 整应用**：HTTP shadow 构建侧已有 HTTP/SMTP sink 且排除 DB 命令；`app wire` 仍是分发桩，`app lift` 不能自动纯化。
 6. **A8/I2/I4 整应用**：app record 的 unstable 处理比单元级弱；effects 文本按案例保存，尚未拆分 noise 字段。
-7. **AST 映射**：`AST_CONTRACT.md` 现在先剥离注释/字符串（含 Rust raw string 与 Go 反引号模板）并排除 `#[cfg(test)]`，把函数分为 name、semantic、adapted、not_applicable、internal、gap；语义别名目标必须真实存在，stale 别名会让 `--check` 失败。仍有上百个真实缺口和未实现的源语言插件，列在 `AST_CONTRACT.md`，不应宣称已完全对齐。
+7. **AST 映射**：`AST_CONTRACT.md` 现在先剥离注释/字符串（含 Rust raw string 与 Go 反引号模板）并排除 `#[cfg(test)]`，把函数分为 name、semantic、adapted、not_applicable、internal、gap；语义别名目标必须真实存在，stale 别名会让 `--check` 失败。对 5.1.0 基准真实缺口 0、未映射模块 0；非目标语言（C/Kotlin/PHP/C#/PowerShell/Swift）按目标不适用记录，不应宣称这些语言已对齐。
 
 ## 5. 维护协议
 

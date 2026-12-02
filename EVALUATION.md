@@ -57,10 +57,10 @@ ok   golang-anything/internal/cli
 
 | 案例 | 用例数 | 结果 |
 | --- | ---: | --- |
-| vercel/ms | 207 | 207/207，gate 通过 |
+| vercel/ms | 240 | 240/240，gate 通过 |
 | Fuse.js `relevance` | 3,414 | 3,414/3,414，gate 通过（float 1e-15） |
 | CPython 3.13 `colorsys.py` | 246 | 246/246，gate 通过 |
-| JDK 21 `Jdk.java` facade | 229 | 229/229，gate 通过 |
+| JDK 21 `Jdk.java` facade | 392 | 392/392，gate 通过 |
 
 ### 2.3 整应用 CLI/HTTP
 
@@ -179,7 +179,7 @@ app drift   原始 7/7 + Go 构建 7/7，无漂移
    - 实际移植中确实拦住了错误类型、无结果比较等问题。
 
 3. **官方回归有说服力**
-   - 207、3,414、246、229 条用例全部通过，不是单个 happy path。
+   - 240、3,414、246、392 条用例全部通过，不是单个 happy path。
 
 4. **使用方法清晰**
    - 默认位置参数 `.`，`--out/-o`、`--name`、`--count 200`、`--inputs`、`--float-tolerance` 等参数已经可用。
@@ -194,13 +194,13 @@ app drift   原始 7/7 + Go 构建 7/7，无漂移
 - 整应用覆盖 CLI/HTTP 黑盒、HTTP shadow、effects/DB；wire/lift、Android profile、
   打包安装未完全实现。
 
-### 5.2 命令面不完整
+### 5.2 命令面已补齐，语义差异仍在
 
-相对 rust-anything，整应用实现了 CLI/HTTP 黑盒的 `app record/replay/drift`、HTTP `shadow`、
-CLI/HTTP/库 `front-door`、effects/DB 和 `app wire/lift` 桩；缺少 `enable`、`disable`、
-`package` 等目标不适用或无绑定层的命令。
-
-`record` 也缺 `--from-tests`、`--pin-clock`、`--ignore-key-order` 等高级能力；`diff` 的 JSON path、差异聚类、`--ignore-key-order` 也未对齐。
+顶层命令入口缺失 0（`refresh` 目标不适用）；`enable`、`disable`、`package` 已实现
+（S3–S5，`package` 是宿主安装），`record` 的 `--from-tests`、`--pin-clock`、
+`--ignore-key-order` 与 `diff` 的 `--redact`、`--json`、差异聚类也已实现。
+仍存在的差异是参数语义、默认值和输出 schema 的细节，由 `CLI_PARITY.md`
+（`scripts/cli_parity.py --check`）逐项登记；未登记或新增的差异会让对齐检查失败。
 
 ### 5.3 只自动桥接纯函数/导出函数
 
@@ -210,15 +210,11 @@ CLI/HTTP/库 `front-door`、effects/DB 和 `app wire/lift` 桩；缺少 `enable`
 - 关键字参数、`Path`、资源上下文函数会被判为不可桥接。
 - 这意味着它不能“一键把整个项目自动改写成纯 Go”。
 
-### 5.4 文档有漂移
+### 5.4 文档漂移已设检查
 
-`ALIGNMENT.md` 中仍有过期描述，例如：
-
-- `record` 默认用例数写成 150，实际是 `--count 200`；
-- 把 `--float-tolerance` 等已实现参数标为缺失；
-- 部分命令状态与 `STATUS.md` 不一致。
-
-这会误导使用者。建议以 `STATUS.md` 和实际 `--help` 为准，并尽快修一次矩阵。
+生成文档（`CLI_PARITY.md`、`CLI_FLOWS.md`、`AST_CONTRACT.md`）由各自的 `--check` 和
+`scripts/alignment_check.py` 校验；`STATUS.md` 与文档矛盾、或文档把已实现命令写成
+“缺失/未实现”，会让对齐检查失败。历史数字仍以 `STATUS.md` 和实测为准。
 
 ### 5.5 跨语言互操作不保证
 

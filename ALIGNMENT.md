@@ -7,12 +7,22 @@
 2. **内部函数通过 AST 解析逐包对齐。**
 
 对齐目标与五层验收标准见 [ALIGNMENT_SPEC.md](ALIGNMENT_SPEC.md)；组件图/架构图见
-[ARCHITECTURE.md](ARCHITECTURE.md)；CLI 静态缺失见 [CLI_PARITY.md](CLI_PARITY.md)。
+[ARCHITECTURE.md](ARCHITECTURE.md)；CLI 静态缺失见 [CLI_PARITY.md](CLI_PARITY.md)，
+JSON 字段差异见 [SCHEMA_PARITY.md](SCHEMA_PARITY.md)。
 逐命令的流程图/序列图见 [CLI_FLOWS.md](CLI_FLOWS.md)（由 `scripts/cli_flows.py` 生成）；
 必须共同保持的不变量见 [INVARIANTS.md](INVARIANTS.md)。
 
+基准：本文的缺口数字对照 **rust-anything 5.1.0**（`e38671a`）；本仓库与 5.0.1（`6617916`）
+已完全对齐（三项缺口都是 0），见 [ALIGNMENT_BASE.md](ALIGNMENT_BASE.md)。
+
 当前结论：核心闭环（analyze → bridge → record → diff → gate）的**语义**已经对齐；
-CLI 表面、输出 schema 和大部分命令仍是部分实现。下面是逐项差距。
+AST 契约真实缺口为 0。rust-anything 5.1.0 的 CLI 面已补齐：34 个入口、缺失命令 0、
+缺失参数 0、默认值/位置参数不一致 0（`CLI_PARITY.md`）；15 个 JSON 契约缺口 0
+（`SCHEMA_PARITY.md`）。`--batch` 与 rust 一样写成 `function:param`（生成批处理类），
+旧的“一次 bridge 多个单元”改名为 Go 扩展 `--units`。
+剩余差距在 app 字段语义、行为证据规模、风险目录和打包（见第 7 节）。
+
+CLI 参数以生成的 `CLI_PARITY.md` 为准；下面第 1 节的矩阵描述细节，参数变化时可能滞后。
 
 ## 0. 方法与统计
 
@@ -135,7 +145,7 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | 其余 `lang/*.rs`（C、Go、Ruby、Kotlin、PHP、C#、PowerShell，共 72） | — | ❌ | 缺少源语言插件 |
 | `ts/*`（45） | — | ❌ | 没有 oxc 等价物；Python/Java 用手写解析器 |
 | `analyze.rs`（15） | `internal/analyze`（6） | 🟡 | 单元分组、风险（字面量正则按 RE2 特性判定）、就绪度、优先级、起点、依赖图、包元数据、混合语言警告、`.gitignore`/`.ignore`/全局 exclude 遍历、whole_app 嵌入已对齐；入口点识别仍简化 |
-| `bridge.rs`（28） | `internal/gotarget` + `internal/model` | 🟡 | 导出过滤、类型映射、签名；缺别名/导入解析、`--keep`、`--batch`、`--as-json` |
+| `bridge.rs`（28） | `internal/gotarget` + `internal/model` | 🟡 | 导出过滤、类型映射、签名、`--keep`、`--batch function:param`、`--units`；缺别名/导入解析，`--as-json`/`--allocator` 为目标模型 N/A |
 | `codegen.rs`（17）+ `codegen_*.rs`（85） | `internal/gotarget/codegen.go`（6）+ `driver.go` | 🟡 | `port.go` 桩 + diff 驱动；C ABI 与 WASM 回桥、batch、JSON wire；缺 napi/PyO3/JNI 绑定 |
 | `harness.rs`（25）+ `harness_*.rs`（42） | `internal/cases`（14）+ `internal/drivers`（2）+ `internal/gotarget/record.go`（5）+ `internal/pyparse/testcalls.go` + `internal/gotarget/fromtests.go` | 🟡 | 生成、录制、回放；`from-tests` 执行测试命令或保守解析；缺 bench、scenarios、陷阱目录 |
 | `gate.rs`（11） | `internal/gotarget/gate.go`（2） | 🟡 | fmt/vet/build/test/回放/API/unsafe/pure/panic/literals/tests/recording/size，c-shared 另有 abi、wasm 另有 wasm；缺 known-diffs、coverage、deny/audit |
@@ -176,7 +186,7 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | `analyze::analyze` | `analyze.Analyze` | 🟡 | 分组单元、风险形状、逻辑 LOC、就绪度/优先级、包元数据、ignore-aware 遍历、混合语言警告已对齐；whole_app 嵌入 `Report.whole_app`，入口点识别仍简化 |
 | `analyze::analyze_lang` | `analyze.Analyze`（`lang` 过滤） | ✅ | — |
 | `analyze::crate_for` | — | ❌ | 需要 Go module 对照表 |
-| `bridge::bridge` | `cli.cmdBridge` + `gotarget.WritePort` | 🟡 | `--name`/`--keep`/签名/桩/manifest 已对齐；缺 `--batch` |
+| `bridge::bridge` | `cli.cmdBridge` + `gotarget.WritePort` | 🟡 | `--name`/`--keep`/签名/桩/manifest/`--batch` 已对齐 |
 | `bridge::ts_functions` | `pyparse.Parse` / `javaparse.Parse` | 🟡 | Python/Java 版；TS 未实现 |
 | `bridge::class_reason` / `js_only_reason` | `model.Type.Bridgeable` / `model.Func.Bridgeable` | ✅ | 保留原因已对齐 |
 | `codegen::port_rs` | `gotarget.portSource` | 🟡 | 只生成 Go 端口桩 |
@@ -250,20 +260,26 @@ Go 目标新增的扩展参数（rust-anything 没有）：`--runs`、`--timeout
 5. `diff` 增加 `--redact`、`--json`、`--ignore-key-order`。✅
 6. `gate`/`map`/`doctor` 增加 `--json`；`map` 增加 `--write`、`--check`、`--crates`。✅
 7. 统一 JSON schema 前缀和检查名映射；文档记录退出码。✅（`analyze`/`gate`/`diff`/`report`/`app`
-   形状由 `internal/cli/schema_parity_test.go` 锁定）
+   形状由 `internal/cli/schema_parity_test.go` 锁定；`scripts/schema_parity.py --check`
+   对比 rust-anything 的 serde 结构与 15 个契约，当前缺口 0）
 
 ### P1：内部函数对齐
 
-1. `mismatch`：JSON path、差异聚类、`--redact`。
-2. `risks`：把 31 个风险标题收敛成共享目录，Python/Java 插件只声明适用项。
-3. `crates`：建立“库 → Go module”对照表（npm、PyPI、Maven、RubyGems 等）。
-4. `harness`：`bench`、`scenarios`、`from-tests`（执行测试命令 + 无命令静态解析）、`pin-clock`（Python/Node 已实现）。
-5. `gate`：error-path 覆盖、known-diffs、coverage、`--json` schema。
-6. `recording`：known-diffs、coverage 行。
+1. `mismatch`：JSON path、差异聚类、`--redact`。✅（`At.Path`、`Group`、`--redact`）
+2. `risks`：把 31 个风险标题收敛成共享目录，Python/Java 插件只声明适用项。🟡
+3. `crates`：建立“库 → Go module”对照表（npm、PyPI、Maven、RubyGems 等）。✅（`internal/crates`）
+4. `harness`：`bench`、`scenarios`、`from-tests`（执行测试命令 + 无命令静态解析）、`pin-clock`（Python/Node 已实现）、`from-tests` 的 TS/JS 执行路径。✅
+5. `gate`：error-path 覆盖、known-diffs、coverage、`--json` schema。✅（error cases、stale_known、coverage 只报告）
+6. `recording`：known-diffs、coverage 行。✅
 
-### P2：缺失命令
+### P2：5.1.0 新增命令与参数（已实现）
 
-`package` 已实现 c-shared 宿主安装（S4），不再缺失。
+rust-anything 5.1.0 的 4 个命令都有同名 Go 命令：`log`（审计账本，enable/disable/gate/
+app wire/app lift 落盘）、`selftest`（内置 fixture + 17 条植入 bug 矩阵）、`new`（spec
+脚手架）、`spec approve/check`（用例哈希、standing、done、未决问题）。7 个参数也已实现：
+`--sandbox`（macOS sandbox-exec / Linux bwrap）、`--allow-dropped`/`--accept-dropped`、
+`--held-out-cases`/`--held-out-seed`（TS/JS，其他语言按 rust 行为 skip）。
+当前 `scripts/cli_parity.py --json`：34 个入口，缺失命令 0、缺失参数 0。
 
 ### P3：更多源语言
 
@@ -272,19 +288,52 @@ TypeScript/JavaScript、C、Ruby、Kotlin、PHP、C#、PowerShell。每种语言
 
 ## 7. 结论
 
-- **已对齐**：核心闭环的语义、`cases.jsonl` 标记格式、退出码、类型方言、
-  源码/用例指纹、gate 的防作弊思路。
-- **部分对齐**：CLI 核心命令、内部核心包、错误比较、风险目录、`.gitignore`/`.ignore`
+- **已对齐**：核心闭环的语义；5.1.0 新增的 `log`/`new`/`selftest`/`spec`、`--sandbox`/`--allow-dropped`/`--accept-dropped`/`--held-out-cases`/`--held-out-seed`、`--batch function:param`、`cases.jsonl` 标记格式、退出码、类型方言、
+  源码/用例指纹、gate 的防作弊思路；CLI 命令、参数、默认值和位置参数
+  （`CLI_PARITY.md`：34 个入口，缺失命令 0、缺失参数 0）；15 个机器可读输出的 JSON schema
+  （`SCHEMA_PARITY.md`：缺口 0）；`AST_CONTRACT.md` 真实缺口 0。
+- **部分对齐**：app 子命令的字段语义、错误比较、风险目录、`.gitignore`/`.ignore`
   遍历、混合语言检测、manifest 解析、CLI/HTTP whole-app
   （`app record/replay/drift/front-door/shadow/lift/wire`）、effects/DB、MCP/report/rules/profile/setup、
   引导式 go。whole-app 计划已作为 `whole_app` 嵌入 analyze JSON；入口点识别和风险共享目录仍简化。
-- **未对齐**：CLI 大部分参数、输出 schema、打包、MCP prompts、更多源语言。
+- **未对齐**：打包（本地制品）、MCP prompts、更多源语言，以及
+  profile/report/map/package 的 JSON 字段（语义不同，见 `SCHEMA_PARITY.md` 的 N/A 表）。
 
-要满足“CLI 命令和参数完全对齐，输入输出完全一致”，至少需要完成 P0 和 P1；要满足
-“内部函数通过 AST 解析逐包对齐”，需要完成 P1 和 P2，并把本文件的矩阵作为回归检查：
-每次新增函数时，同时在 rust-anything 和 golang-anything 两侧更新对应行。
+CLI 参数与输出 schema 的对齐已由 `scripts/cli_parity.py --check`、
+`scripts/schema_parity.py --check` 和 `scripts/alignment_check.py` 固定：
+新增/删除命令或字段、默认值变化、未登记扩展都会让 CI 失败。下一层是
+AST 契约（已 0 缺口）与行为证据（官方案例与真实项目规模）。
 
-## 8. CodeGraph 配置与索引（v1.6.4）
+## 8. JSON N/A：书面理由与前端影响
+
+`SCHEMA_PARITY.md` 的 N/A 表只写“语义不同”不够；下面是四条契约的具体差异与前端影响。
+完整 N/A 审计（209 条）见 [NA_AUDIT.md](NA_AUDIT.md)。
+
+| 契约 | 字段差异 | 为什么不逐字段对齐 | 对读这个 JSON 的前端/工具的影响 |
+| --- | --- | --- | --- |
+| `profile` | Go `hot[]` 是 name/file/line/calls/selfMs/cumMs/childPct；rust `Hot` 还有 unit/exported/total_ms/total_pct/ns_per_call/callers/advice/portable/js_only | Go 用 go tool pprof/JFR 的采样，rust 用 oxc 分析给 advice/portable；字段含义不同 | 期望 rust Hot.advice/portable 的 UI 读不到；只能按 name/file/selfMs 展示，或加 Go 适配层 |
+| `report` | Go `functions` 是数量、`markdown`/`svg` 是内容；rust `Card` 的 `functions` 是函数名、markdown/svg 是路径 | 两者服务于各自报告生成器，不是同一数据模型 | 期望函数名列表或报告路径的前端会拿到数字/内容；需要前端分支或只消费自己生成的报告 |
+| `map` | Go 输出 `analyze.Ports{dir,lang,unit,package,cases,changed_upstream}`；rust 是 `port_map` 的 Markdown 数据 | Go map 直接渲染 Markdown，没有 rust 的 map 行模型 | 读 rust map JSON 的 UI 无法直接解析；Markdown 文本可以复用 |
+| `package` | Go `PackageResult{port,target,host,lib,wrapper,files,abi,replay}`；rust `Outcome{kind,name,version,out,module,platforms,bin,original,files,dry_run,notes}` | Go package 是“装进宿主项目”，rust 是“生成 npm/PyPI/wasm 包布局”；目标不同 | 期望 npm/PyPI 包元数据的发布前端读不到 kind/platforms/bin/original；只能用于 Go 宿主安装工具 |
+## 9. 已知平台差异：字符串大小写折叠
+
+JS 的 `toLowerCase()` 与 Go 的 `strings.ToLower` 不是同一件事，移植任何做 Unicode 小写的 TS 端口都要注意：
+
+- `İ`（U+0130）：JS 得到 `i` + `U+0307`（combining dot），Go 得到 `i`（丢 combining dot）；`TESTSET` 里已按 JS 修正，但这是端口层的特判，不是 `strings.ToLower` 本身。
+- 希腊词尾 sigma：`ΑΣ` 在 JS 里是 `ας`，Go 的逐 rune `ToLower` 得到 `ασ`（没有 context-sensitive Final_Sigma 规则）。
+- gate 的 held-out 输入来自固定字符串池与 fuzz 字母表，探不到这两类；端口必须自己覆盖，或把这类函数保留在原语言。
+
+`SELFTEST_MATRIX.md` 的 İ 修复只覆盖测试 fixture；希腊 sigma 仍未在 fixture 覆盖。
+
+另外两处已知、会按平台 skip 的差异：
+
+- effects 的数据库测试用 `sh` 和 `sleep`；没有 `sh`/`sleep` 的 Windows runner 上这两个测试 skip，
+  因此 Windows 上不验证这两类 shell 行为。
+- “Rust and Go format Windows launch errors differently”：Windows 启动失败的错误文本两边不同；
+  该测试在 Windows 上 skip，录制的错误文本比较不覆盖它。
+
+
+## 10. CodeGraph 配置与索引（v1.6.4）
 
 | 项目 | 结果 |
 | --- | --- |
@@ -310,7 +359,7 @@ codegraph callers <symbol> --file <path>       # 谁调用了它
 当前会话的 MCP 工具可能仍显示为早期连接失败；CLI 与索引已可用，重启会话后
 `mcp__codegraph__*` 工具会重新注册。
 
-## 9. CodeGraph 符号矩阵
+## 11. CodeGraph 符号矩阵
 
 ### 9.1 CLI 入口
 
@@ -337,7 +386,7 @@ codegraph callers <symbol> --file <path>       # 谁调用了它
 | Manifest | `Manifest` @ `src/bridge.rs:71`（`load`/`save`/`lib_name`） | `Manifest` @ `internal/model/model.go:78` + `ReadManifest`/`WriteManifest` @ `codegen.go:42/53` | 🟡 方法拆到 gotarget |
 | 检查结果 | `Check` @ `src/gate.rs:17` | `Check` @ `internal/gotarget/gate.go:27` | ✅ |
 | 风险目录 | `Risk` @ `src/risks.rs:8`，34 个成员 | `Risk` @ `internal/model/model.go:46`（数据）+ 各语言 `riskPattern` 与 `internal/risks` | 🟡 目录未收敛；可测启发式已补齐 |
-| 用例行 | `Recorded` @ `src/app.rs:1752`（CLI 录制结构） | `Recorded` @ `internal/cases/gen.go:177`（cases.jsonl 行） | ⚠️ 同名不同义，见 §11 |
+| 用例行 | `Recorded` @ `src/app.rs:1752`（CLI 录制结构） | `Recorded` @ `internal/cases/gen.go:177`（cases.jsonl 行） | ⚠️ 同名不同义，见 §13 |
 | 类型方言 | `ts`/`lang` 的类型映射 | `Type` @ `internal/model/types.go:40`（8 个方法） | 🟡 子集 |
 | 参数/函数 | `ts::exports::Param`/`Func` | `model.Param`/`Func` | ✅ 概念对齐 |
 | 单元/报告 | `analyze::UnitReport`、`port_map::Port` | `analyze.UnitReport`、`analyze.Port` | ✅ 概念对齐 |
@@ -347,18 +396,18 @@ codegraph callers <symbol> --file <path>       # 谁调用了它
 | 端口清单 | `port_map::map` @ `src/port_map.rs` | `Ports` @ `internal/analyze/analyze.go` | 🟡 输出形状不同 |
 | Java 发现 | `harness_java` 的编译/运行 | `FindJava` @ `internal/proc/proc.go` | 🟡 概念对应 |
 
-## 10. CodeGraph 调用路径矩阵
+## 12. CodeGraph 调用路径矩阵
 
 | 能力 | rust-anything 的 callees | golang-anything 的 callees | 差异 |
 | --- | --- | --- | --- |
 | 入口 | `run` → `run_app` → `AppCmd::*` | `Run` → `cmdAnalyze`…`cmdDoctor` | Go 少 16 个命令 |
 | 分析 | `analyze` → `analyze_opts`、`Report` | `Analyze` → `Parse`（Python/Java）、`summarize`、`Report` | 语义一致；Go 只有两种源语言 |
-| 桥接 | `bridge` → `default_crate_name`、`exported_classes`、`class_reason`、`js_lib_rs`、`with_rayon`、`bridge_c`、`use_typedefs`、`check_keep`、`parse_batches` | `WritePort` → `portSource`、`portGoMod`、`WriteManifest` | 缺导出发现、`--keep`、`--batch`、README |
+| 桥接 | `bridge` → `default_crate_name`、`exported_classes`、`class_reason`、`js_lib_rs`、`with_rayon`、`bridge_c`、`use_typedefs`、`check_keep`、`parse_batches` | `WritePort` → `portSource`、`portGoMod`、`WriteManifest` | 导出发现/`--keep`/`--batch` 已对齐；README 不生成 |
 | 录制 | `record` → `generate_cases`、`save_fingerprint`、`node_coverage`、`pin::*`、`RecordOptions` | `Record` → `Generate`、`WriteCalls`、`CasesHash`、`SourceHash`、`runDriver`、`sameRun`、`resolveRecordPin`、`ReadRecorded`、`Encode`、`Normalize` | 缺 coverage；pin 覆盖 Python 与 Node/JS/TS |
 | 回放 | `diff` → `diff_full`、`DiffOutcome`、`DiffOptions` | `Diff` → `diffMain`、`Run`、`countCases`、`ReadManifest`、`SourceHash` | 缺 path/聚类/redact |
 | 门禁 | `gate` → `tests_check`、`coverage_line`、`saved_coverage`、`lockfile_check`、`cases_tampered`、`literals_check`、`diff` | `Gate` → `sizeCheck`、`recordingCheck`、`Diff`、`apiCheck`、`literalsCheck`、`panicCheck`、`unsafeCheck`、`testsCheck` | 缺 coverage、lockfile（Cargo 专属） |
 
-## 11. CodeGraph 发现的名称冲突与更正
+## 13. CodeGraph 发现的名称冲突与更正
 
 CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下文理解，不能只按名字对齐：
 
@@ -373,27 +422,27 @@ CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下�
 | `Manifest` | Rust 的 `load`/`save`/`lib_name` 在 `bridge.rs` | Go 的读写拆到 `gotarget.ReadManifest`/`WriteManifest` |
 | `Equal` | Rust 没有同名函数；比较在 `mismatch`/`tolerance` | Go `cases.Equal` 是概念替代，不是逐函数移植 |
 
-## 12. CodeGraph 结论
+## 14. CodeGraph 结论
 
 - **索引健康**：CodeGraph 已覆盖 Rust 与 Go 两侧，MCP 已连接；CLI 可独立于 MCP 使用。
 - **核心闭环**：`analyze`/`bridge`/`record`/`diff`/`gate` 在两侧都有符号，且调用路径可追踪；
-  语义对齐已确认，但 Go 侧 `pin` 只实现了 Python/Node 单元的部分符号，仍缺 `coverage`、`path/聚类/redact`、`--keep`/`--batch`。
+  语义对齐已确认，但 Go 侧 `pin` 只实现了 Python/Node 单元的部分符号，`coverage`、`path/聚类/redact` 已实现；`--keep`/`--batch` 已实现。
 - **CLI 表面**：Rust 23 个顶层命令 + 7 个 `app` 子命令；Go 7 个顶层命令 + `version/help`。
   “完全对齐”还差 16 个顶层命令和 7 个 `app` 子命令。
 - **名称陷阱**：`Recorded`、`Risk`、`Report`、`Port`、`Check`、`Equal` 不能按名字直接配对；
-  本文件的 §11 是回归检查时必须先看的表。
+  本文件的 §13 是回归检查时必须先看的表。
 - **下一步**：先做 §6 的 P0（CLI 契约）和 P1（mismatch/risks/crates/bench），再用 CodeGraph
-  的 `callees` 对比逐项验收；每次新增函数时同时更新 §9–§11。
+  的 `callees` 对比逐项验收；每次新增函数时同时更新 §11–§13。
 
 
-## 9. 语言适配器进展（2026-11-28）
+## 15. 语言适配器进展（2026-11-28）
 
 | 语言 | 状态 | 证据 |
 | --- | --- | --- |
-| TypeScript/JavaScript | ✅ 86/86 | `internal/lang/ts.go`、`internal/drivers/ts.go`、`TestTSLoop` |
-| Python | ✅ 91/91 | `internal/pyparse`、`TestPythonLoop` |
-| Ruby | ✅ 90/90 | `internal/lang/ruby.go`、`internal/drivers/ruby.go`、`TestRubyLoop` |
-| Java | ✅ 105/105 | `internal/javaparse`、`TestJavaLoop` |
+| TypeScript/JavaScript | ✅ 246/246 | `internal/lang/ts.go`、`internal/drivers/ts.go`、`TestTSLoop` |
+| Python | ✅ 252/252 | `internal/pyparse`、`TestPythonLoop` |
+| Ruby | ✅ 251/251 | `internal/lang/ruby.go`、`internal/drivers/ruby.go`、`TestRubyLoop` |
+| Java | ✅ 299/299 | `internal/javaparse`、`TestJavaLoop` |
 | C | ❌ 待实现 | `--lang c` 明确报“尚不支持” |
 | Kotlin | ❌ 待实现 | 同上 |
 | PHP | ❌ 待实现 | 同上 |
@@ -406,14 +455,14 @@ CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下�
 和 gate 尚未实现。
 
 
-## 10. 官方案例验证（当前目标）
+## 16. 官方案例验证（当前目标）
 
 | 语言 | 官方案例 | 来源 | 记录用例 | 结果 |
 | --- | --- | --- | ---: | --- |
-| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 214 | 214/214，gate 通过 |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 240 | 240/240，gate 通过 |
 | TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
-| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
+| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 392 | 392/392，gate 通过 |
 
 测试：`TestOfficialVercelMS`、`TestOfficialFuse`、`TestOfficialColorsys`、`TestOfficialJDK`（无运行时则跳过）。
 源码、Go 端口、许可证说明和复现命令见 `testdata/real/README.md`。

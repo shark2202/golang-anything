@@ -7,8 +7,8 @@
 | 语言 | 发现/分析 | bridge | record | diff | gate | 官方/真实案例 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Python | ✅ | ✅ | ✅ | ✅ | ✅ | CPython `colorsys` 246/246；WikiSkill 96/96、54/54 |
-| Java | ✅ | ✅ | ✅ | ✅ | ✅ | JDK facade 229/229 |
-| JS/TS | ✅ | ✅ | ✅ | ✅ | ✅ | vercel/ms 207/207；Fuse 3,414/3,414 |
+| Java | ✅ | ✅ | ✅ | ✅ | ✅ | JDK facade 392/392 |
+| JS/TS | ✅ | ✅ | ✅ | ✅ | ✅ | vercel/ms 240/240；Fuse 3,414/3,414 |
 
 ## 已验证行为
 
@@ -30,8 +30,13 @@ TestOfficialFuse            PASS
   默认参数只展开自包含表达式（字面量、运算、数组/对象、确定性内置调用）；依赖原模块
   运行时的默认值需显式传参。WASM 后端的 enable/disable/单元 shadow 与 c-shared 一致。
 - 三语言都要求 original runtime 可用；缺失时对应测试跳过。
+- 端口做 Unicode 大小写时用 `golang.org/x/text/cases`（`cases.Lower/Upper(language.Und)`）：
+  Go 标准库的 `strings.ToLower/ToUpper` 不做 final sigma（`ΣΊΣΥΦΟΣ` -> `σίσυφος`）和
+  `ß -> SS` 的上下文映射；本仓库的 fixture 端口因此固定依赖 x/text v0.22.0。
+- 浮点移植要按原语言的结合顺序写（`2.0+rc-bc` 是 `(2.0+rc)-bc`）；`fuzz` 用新种子
+  抓到了 colorsys 的 1 ULP 差异。
 - 行为等价只覆盖录制域；不等于任意输入等价。
-- `go` 是引导式；`profile` 为 Python/Node（JS）；Java profile 未覆盖。
+- `go` 是引导式；`profile` 为 Python/Node/Java（Java 用 JFR，且 JFR 不归属子进程等待）。
 
 ## 验收命令
 
@@ -55,13 +60,12 @@ go test ./internal/cli -run 'TestTSLoop|TestPythonLoop|TestJavaLoop|TestOfficial
 3. 官方案例通过：vercel/ms、Fuse、colorsys、JDK。
 4. 类型方言、保留原因、错误形状、录制/回放/gate 语义一致。
 5. CLI 命令入口 parity：`missing=0`。
-6. 流程图/序列图 31 个入口同步。
+6. 流程图/序列图 35 个入口同步。
 
 ## 范围外（不计入本目标）
 
 以下属于全工具全维度对齐，不是“当前语言覆盖”的验收项：
 
-- Java profile（当前 profile 为 Python/Node）
 - SMTP/DB sink、effects 全量
 - rust-anything 全部参数/JSON schema
 - 内部模块 AST 自动映射

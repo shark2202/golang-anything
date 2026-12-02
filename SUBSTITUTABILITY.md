@@ -59,6 +59,49 @@ WASM 作为 JS 的第二后端；进程/RPC 作为 fallback。
 - `GoCall`/`GoFree` 是 WASM 实例的全局名，同一 Node 进程只应加载一个 WASM 端口；
   多端口需要分开进程。
 
+### 2.2 不透明句柄协议（S6，类/实例方法/枚举/复杂容器）
+
+c-shared 与 WASM 共用同一套句柄协议；宿主 wrapper 通过同一 `GoCall`
+JSON wire 调用保留入口：
+
+| 入口 | 参数 | 结果 |
+| --- | --- | --- |
+| `__ga_new` | `[class, ...ctorArgs]` | `{"$handle": id, "$class": name}` |
+| `__ga_method` | `[handle, method, ...args]` | 方法结果（对象结果再变成句柄） |
+| `__ga_get` | `[handle, field]` | 字段值 |
+| `__ga_set` | `[handle, field, value]` | `null` |
+| `__ga_retain` | `[handle]` | 引用计数 |
+| `__ga_release` | `[handle]` | 引用计数；归零时删除注册表项 |
+| `__ga_info` | `[handle]` | `{id, class, refs}` |
+| `__ga_stats` | `[]` | `{handles, next}` |
+
+规则（实现于 `cabi/handles.go` 生成的 Go 运行时与三个宿主 wrapper）：
+
+- **创建/销毁**：构造成功即获得 1 个引用；`release` 减少引用，归零后句柄
+  失效。释放后的调用返回 `ReferenceError: 句柄 N 已释放或不存在`，不是
+  未定义行为，句柄 id 永不复用。
+- **GC rooting**：注册表强引用 Go 对象，因此 Go GC 不会回收宿主仍持有的
+  实例；宿主 finalizer（Python `__del__`/`close`、Node
+  `FinalizationRegistry`/`dispose`、Java `Cleaner`/`close`）只是兜底，
+  显式 release 才是确定性释放。`__ga_stats` 可用于验证没有泄漏。
+- **线程亲和**：句柄是进程级、不绑定宿主线程；任意线程可调用。同一句柄
+  上的方法在 Go 入口按句柄互斥串行化，不同句柄可并发。WASM 实例单线程，
+  同一 Node 进程只加载一个 WASM 端口。
+- **身份 vs 相等**：同一 Go 指针只生成一个 id；宿主按 id 缓存代理，因此
+  `a is b` / `a === b` / Java 的 `fromHandle` 缓存保持原语言的身份语义。
+  容器按原语言的值相等语义还原（Python list/dict、JS Array/Map、Java
+  List/Map），容器里的对象元素仍是句柄而不是快照。
+- **自定义枚举**：Go 端口用字符串底层命名类型；wire 上是
+  `{"$enum":{"type","member","value"}}`。Python 还原为 `enum.Enum` 成员，
+  Java 还原为枚举常量，Node/TS 字符串枚举还原为原运行时字符串值。
+- **字段**：Python/Node 用 property/getter 保持 `obj.field` 调用点；Java
+  的 public 字段无法拦截，带 public 实例字段的类留在 Java（manifest 的
+  `kept` 给出原因），不生成会静默漂移的快照。
+- **不完整支持**：继承、重载、静态方法、访问器、可变参数、异步/生成器
+  成员会让整个类带 `kept` 原因；Python 退回复用原模块，Node/TS 导出
+  一个调用即抛错的桩，Java 原样复制源文件。不会把不支持的行为伪装成
+  已桥接。
+
 ## 3. 需要新增的模块
 
 - `bridge --kind c-shared`
@@ -125,6 +168,8 @@ WASM 作为 JS 的第二后端；进程/RPC 作为 fallback。
 | S3 | enable/disable + shadow | 已验证：Python（`TestSubstitutabilityS3EnableDisable`/`S3UnitShadow`）、Java（`TestSubstitutabilityS3JavaEnableDisable`/`S3JavaUnitShadow`）、Node（`TestSubstitutabilityS3NodeEnableDisable`/`S3NodeUnitShadow`）；`scripts/verify_substitutability.py` 的 SUB4/SUB5/SUB6 与 SUB4/SUB5/SUB6-JAVA/NODE 均为运行证据（调用点不改、SHA-256 恢复、kill switch、shadow 原实现回答且差异只含形状） |
 | S4 | package + 安装回放 | 已验证：`TestSubstitutabilityS4*`；`scripts/verify_substitutability.py` SUB7（Python/Java/Node 安装、调用点不改、缺库和坏 ABI 非零）与 SUB8（gate `pure`：`port.go` 无 cgo/unsafe，`cabi/` 允许 cgo；污染 `port.go` 后 `pure` FAIL）PASS |
 | S5 | WASM 后端 | 已验证：`TestSubstitutabilityS5WasmHost`/`S5WasmGate`/`S5Package`/`S5WasmEnableDisable`/`S5WasmUnitShadow`；`scripts/verify_substitutability.py` 的 SUB1/2/3/4/5/6/7/8-WASM 全部 PASS（Go WASM + Node wrapper，158 条用例逐行一致，无 ffi-napi；enable/disable/shadow 与 c-shared 同样验收） |
+| S6 | 回调/闭包、async/Promise、生成器 | 已验证：`TestBridgeFeaturesPython`/`Node`/`Wasm`/`Java`；fixture `testdata/bridge/{python,ts,java}`。回调以句柄挂起/恢复（无跨语言函数指针）、异常回到端口、可重入；async 走任务+轮询+取消/超时；生成器是 Go 侧状态机，宿主逐项拉取；diff 用录制的回调轨迹逐次重放并校验调用次数。协议见 [`BRIDGE_PROTOCOL.md`](BRIDGE_PROTOCOL.md) |
+| S6 | 类/实例方法/枚举/复杂容器句柄协议 | 已验证：`TestSubstitutabilityS6PythonClasses`（ctypes：原 `app.py` 不改、枚举、字段 property、`dict[str,list[int]]`、错误映射、显式 release、finalizer、8 线程同句柄 800 次串行存款）、`S6NodeWasmClasses`（WASM：同一调用点、`Map<string,number[]>`、枚举、`dispose`/`__ga_stats`）、`S6NodeCSharedClasses`（ffi-napi）、`S6JavaClasses`（JNA：构造/实例方法/枚举/`List<String>`/Cleaner）；`scripts/verify_substitutability.py` 的 SUB16-SUB19 记录独立运行证据 |
 
 ## 5. 与当前纯 Go 模型的关系
 
@@ -161,6 +206,10 @@ Go 用 C ABI 作为 Rust 原生绑定的等价传输层。
 | SUB13 | 未接线命令/路由必须产生可见 fallback，不能静默走 Go |
 | SUB14 | `lift` 只有在严格回放通过且 fallback 计数 0 时才输 pure |
 | SUB15 | 宿主 wrapper 的错误/panic/空值映射可观察，不得吞错 |
+| SUB16 | 类句柄：原 Python 类调用点不改，构造/方法/字段/枚举/容器结果与原实现一致；显式释放后句柄报错，finalizer 归零，同句柄并发调用串行化 |
+| SUB17 | Node/TS 类句柄：WASM 与 ffi-napi 两条传输都保持原类 API、字符串枚举、`Map<string, T[]>` 容器和身份/`dispose` 语义 |
+| SUB18 | Java 类句柄：JNA wrapper 保持构造器和实例方法签名、枚举常量、`List<T>` 容器与 Cleaner 释放；错误映射可观察 |
+| SUB19 | 不伪装：不可桥接的成员/类带 `kept` 原因，宿主调用失败可见，不再报告“已移植” |
 
 ## 8. 不允许的“近似”
 

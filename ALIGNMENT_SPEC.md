@@ -11,8 +11,8 @@
 | 层级 | 名称 | 要求 | 当前状态 |
 | --- | --- | --- | --- |
 | L0 | 不变条件 | 共享不变量成立；允许差异被明确记录 | 🟡 见 `INVARIANTS.md` |
-| L1 | 功能契约 | CLI 命令、参数、输入/输出、退出码一致 | 🟡 命令入口齐全（缺失 0）；5 个目标不适用；参数/输出仍部分 |
-| L2 | 静态/AST 映射 | 模块、导出、函数、类型、内部包有可追踪映射 | 🟡 CLI 自动；内部映射手工 |
+| L1 | 功能契约 | CLI 命令、参数、输入/输出、退出码一致 | ✅ 基准见 `ALIGNMENT_BASE.md`：对照 rust-anything 5.1.0（`e38671a`）34 入口、缺失命令/参数 0、15 个 JSON 契约 0 缺口（`CLI_PARITY.md`、`SCHEMA_PARITY.md`）；退出码表已有 |
+| L2 | 静态/AST 映射 | 模块、导出、函数、类型、内部包有可追踪映射 | ✅ 对 5.1.0 真实缺口 0、未映射模块 0（N/A 209 有理由），`--check` 在 CI |
 | L3 | 行为等价 | 每个已桥接单元/整应用有录制回放证据 | 🟡 官方 4 案例 + 2 单元 + WikiSkill |
 | L4 | 工程运营 | CI、版本、发布、真实项目回归、文档同步 | 🟡 CI/版本已加，发布链未完成 |
 
@@ -90,7 +90,7 @@ scripts/verify.sh
 
 当前：
 
-- 录制级：vercel/ms 207、Fuse 3,414、colorsys 246、JDK 229；WikiSkill `score_rules` 96、`codex_identity` 54。
+- 录制级：vercel/ms 240、Fuse 3,414、colorsys 246、JDK 392；WikiSkill `score_rules` 96、`codex_identity` 54。
 - 整应用：WikiSkill CLI 3/3；HTTP fixture 3/3。
 - 其余是测试级或未验证，不得称为行为等价。
 

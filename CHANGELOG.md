@@ -1,5 +1,57 @@
 # Changelog
 
+- Java 回桥的 wire 参数改走 UTF-8 字节并显式 NUL 结尾：JNA 的 `String` 映射用
+  平台默认编码，JDK 17 在 POSIX locale（Docker/CI 常见）下是 ASCII，非 ASCII
+  字符串会被替换成 `?`，shadow/record 对 `世界😀` 一类输入出现假差异。
+- Linux `--sandbox` 参数与 rust-anything 对齐：去掉 `--tmpfs /tmp`（仓库或 scratch
+  位于 /tmp 时会被整块 tmpfs 盖住，写入/导入全失败），补 `--unshare-pid`、
+  `--unshare-ipc`、`--new-session`，TMPDIR 指向 scratch。Linux 容器验收抓到，
+  `TestRecordSandboxRunsDriver` 也接受 bwrap 的 EROFS 拒绝文本。
+- `bridge` 的状态外泄分析：Java 方法直接读时钟/默认 locale/单例，或调用别的
+  单元里这样做的函数时，留在 Java；理由沿调用链传播（`StateThroughCallsWith`）。
+  四个 rust 函数（`outside_state*`/`state_through_calls*`）在 AST 契约里从 N/A
+  转为实现映射；Java 的 mutable static 字段读取也按 AST 参数/局部集合排除后识别。
+  Go 的类句柄承载类实例状态，因此类不再因 `uses the class` 阻塞。
+- 未标注的 JS 在 `bridge`/`analyze` 前补类型：先找兄弟 `.d.ts/.d.mts/.d.cts`，
+  再用 JSDoc；两者都没有时保持 `any`。此前只有 `profile` 走这条路径，
+  `bridge` 会把 `.js` 的参数都当成 `any`；`profile` 也走同一路径（`ApplyAnnotations`）。
+- `selftest` 增加 TS/JS 内置 fixture（`shout`/`grade`/`half`）：19 行植入矩阵，
+  其中录制外输入与 legacy 标记由 `gate --held-out` 真正抓住。合计 42 行：
+  caught 30 / known-gap 4 / passed 8（Python 侧仍按 rust 记 Gap）。
+- 录制语料与大小写语义对齐 rust-anything：
+  - `record` 的字符串语料补上 rust `STRINGS` 里的破坏性输入（`straße`、`İstanbul`、
+    `ΣΊΣΥΦΟΣ`、组合字符、BOM、glob、路径等）；数字/日期形状保留为 Go 扩展。
+  - 官方用例/fixture 端口改用 `golang.org/x/text/cases` 做完整 Unicode 大小写
+    （`cases.Lower/Upper(language.Und)`）：Go 的 `strings.ToLower/ToUpper` 不做
+    final sigma（`ΣΊΣΥΦΟΣ` -> `σίσυφος`）和 `ß -> SS` 的上下文映射。
+  - 修 colorsys 端口的浮点结合顺序（`(2.0+rc)-bc`，不是 `2.0+(rc-bc)`），新输入下
+    的 1 ULP 差异消失。
+  - 三个官方案例在 gate 之后跑 `fuzz --cases 40 --seed 1`，固定这次发现的回归。
+  - 实测用例数：fixture TS 246、Python 252、Ruby 251、Java 299；官方 vercel/ms 240、
+    colorsys 246、JDK 392、Fuse 3,414。
+- 对齐 rust-anything 5.1.0 的语言行为：
+  - `record --count` 改为**每个函数**的用例数（与 rust 同义）。旧实现按全局总数截断，
+    参数多的第一个函数会吃掉全部预算，后面的函数一条也录不到；内置 selftest 的
+    三函数 fixture 暴露了这一点，新增 `TestGenerateCountIsPerFunction`。
+  - 比较设置参与录制对账：`record` 把 `--float-tolerance` 写进 manifest 的
+    `float_tolerance`，并把录制时的容差/忽略键顺序存进 `recorded-from.json` 的
+    `loosened`；`gate` 的 `recording` 检查在设置被改过时失败（rust 的
+    `raise-tolerance`），旧录制没有快照时不误判。
+  - 支持 `manifest.legacy_recording`：没有指纹的旧录制按现状使用，`gate` 在 notes
+    写明；删除 `recorded-from.json` 仍默认失败（rust 的 legacy 规则）。
+  - `selftest` 的内置 fixture 扩成 `add`/`shout`/`half`，植入矩阵补上
+    `wrong-error-type`（diff 比较错误类型）与 `raise-tolerance`（recording 对账）；
+    `marked-legacy-recording` 变成可验证的 Gap（gate note），与 rust 对非 TS/JS
+    语言的期望一致。
+  - `fuzz`/`record` 的录制加独占锁（`.golang-anything/recording.lock`：Unix `flock`、
+    Windows 独占 `CreateFile`），两个写者不再互相覆盖；`--keep` 在跑之前保存副本，
+    进程被杀后下一次读录制的命令会把临时用例换回原录制（rust 的 `RecordingLock`/
+    `recover_interrupted`）。
+  - `profile` 的 Java JFR 路径补了端到端测试（`TestProfileJavaCommand`），并改正
+    `LANGUAGE_ALIGNMENT.md` 里“Java profile 未覆盖”的过期说法。
+- `bridge --batch` 与 rust 一样写成 `function:param` 并生成批处理类；旧的“一次
+  bridge 多个单元”改名为 Go 扩展 `--units`（`--end-state` 同时可用）。
+
 ## 未发布
 
 - 采用已批准的 permissive 依赖，并用差异测试锁住输出：

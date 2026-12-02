@@ -142,7 +142,7 @@
 | 源语言 | 10 个：TS/JS、Python、C、Go、Ruby、Java、Kotlin、PHP、C#、PowerShell | 4 个：TS/JS、Python、Java、Ruby |
 | 目标互操作 | 可在原语言里原地替换；`enable`/`disable` 有 kill switch | 纯 Go 包；调用方必须已经是 Go |
 | 验证深度 | record/diff/gate、fuzz、bench、profile、go、shadow、from-tests、pin-clock、whole-app、app shadow/drift、package、rules、report、MCP | record/diff/gate、fuzz、bench、map、doctor、app record/replay/drift/front-door |
-| 真实案例 | ESLint 10,192；Prettier 17,224；ffmpeg 226,447；Fuse 3,414；json-server；C#/PHP/Ruby/C 等 | vercel/ms 207；Fuse 3,414；colorsys 246；JDK 229 |
+| 真实案例 | ESLint 10,192；Prettier 17,224；ffmpeg 226,447；Fuse 3,414；json-server；C#/PHP/Ruby/C 等 | vercel/ms 240；Fuse 3,414；colorsys 246；JDK 392 |
 | 工程设施 | 大量 real-world 报告、pitfalls、CI、发布流程 | 4 份文档、无 CI、无 LICENSE、STATUS 与实现有出入 |
 | 已知缺陷 | 有（Unicode、浮点、延迟 ACK 等），但写进 pitfalls 并有回归 | TS 数组、浅用例、gate 作用域、文档过期 |
 

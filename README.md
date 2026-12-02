@@ -13,10 +13,10 @@ Go 端口保留原始程序的函数、参数和错误形状，因此 `diff` 能
 
 | 源语言 | 状态 | 最近一次运行 | 结果 |
 | --- | --- | --- | --- |
-| TypeScript/JavaScript | 已验证 | `testdata/ts/textkit/slug.ts`（Node 24.21，macOS arm64） | 86/86 条用例，gate 通过 |
-| Python | 已验证 | `testdata/python/textkit/slug.py`（Python 3.9.6，macOS arm64） | 91/91 条用例，gate 通过 |
-| Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`（Ruby 2.6.10，macOS arm64） | 90/90 条用例，gate 通过 |
-| Java | 已验证 | `testdata/java/.../TextKit.java`（OpenJDK 27，macOS arm64） | 105/105 条用例，gate 通过 |
+| TypeScript/JavaScript | 已验证 | `testdata/ts/textkit/slug.ts`（Node 24.21，macOS arm64） | 246/246 条用例，gate 通过 |
+| Python | 已验证 | `testdata/python/textkit/slug.py`（Python 3.9.6，macOS arm64） | 252/252 条用例，gate 通过 |
+| Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`（Ruby 2.6.10，macOS arm64） | 251/251 条用例，gate 通过 |
+| Java | 已验证 | `testdata/java/.../TextKit.java`（OpenJDK 27，macOS arm64） | 299/299 条用例，gate 通过 |
 | Whole-app CLI | 已验证 | 临时 Python CLI fixture | 7/7 录制/回放，Go 前门 7/7，drift 通过 |
 | Whole-app HTTP | 已验证 | 临时 Python HTTP fixture | 3/3 录制/回放、HTTP 前门 3/3、shadow 3 请求 0 差异 |
 
@@ -417,10 +417,10 @@ S3 的 `enable`/`disable`/单元级 `shadow` 同样覆盖 WASM 单元：开关�
 
 | 语言 | 官方案例 | 来源 | 记录用例 | 结果 |
 | --- | --- | --- | ---: | --- |
-| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 214 | 214/214，gate 通过 |
+| TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 240 | 240/240，gate 通过 |
 | TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
-| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 229 | 229/229，gate 通过 |
+| Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 392 | 392/392，gate 通过 |
 
 `bench` 已在 vercel/ms、colorsys、Jdk 和 Ruby fixture 上验证；叶子函数通常比原语言慢，
 这与 rust-anything 对 Go/Java 的结论一致。官方 Fuse 用例未在本地重新录制，因此不参与
