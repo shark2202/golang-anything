@@ -1,6 +1,9 @@
 package profile
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang-anything/internal/model"
@@ -42,5 +45,47 @@ export function shout(text) {
 	}
 	if got[0].Func.Params[0].Type.Kind != model.String {
 		t.Fatalf("param = %+v", got[0].Func.Params[0])
+	}
+}
+
+// profile 的判定也必须沿调用链看到状态：否则会建议移植一个实际不能离开
+// Java 的调用者。
+func TestExportsJudgedJavaStateChain(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("demo/Helper.java", `package demo;
+
+public final class Helper {
+    private Helper() {}
+    public static long now() { return System.currentTimeMillis(); }
+}
+`)
+	app := `package demo;
+
+public final class App {
+    private App() {}
+    public static String stamp() { return Long.toString(Helper.now()); }
+    public static String echo(String s) { return s; }
+}
+`
+	write("demo/App.java", app)
+	got := ExportsJudged(root, model.Java, "demo/App.java", app)
+	byName := map[string]string{}
+	for _, e := range got {
+		byName[e.Func.Name] = e.Blocker
+	}
+	if !strings.Contains(byName["stamp"], "calls `Helper.now`, which reads the clock") {
+		t.Fatalf("stamp blocker = %q", byName["stamp"])
+	}
+	if byName["echo"] != "" {
+		t.Fatalf("echo blocker = %q", byName["echo"])
 	}
 }

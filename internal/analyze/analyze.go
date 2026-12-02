@@ -234,6 +234,8 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		return report, nil
 	}
 	packages := discoverPackages(root, lang)
+	// Java 的状态外泄分析要跨文件；index 在每个 Analyze 里只扫一次。
+	var outsideStateIndex []model.Func
 	var sources []fileData
 	var tests []fileData
 	summary := Summary{}
@@ -293,6 +295,17 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		if unitLang == model.Ts {
 			// 未标注的 .js/.mjs：兄弟 .d.ts 优先，其次 JSDoc；与 bridge 同一路径。
 			langpkg.ApplyAnnotations(root, rel, src, unit.Funcs)
+		}
+		if unitLang == model.Java {
+			// 与 bridge/profile 同一口径：读时钟/locale/单例/static 字段的函数，
+			// 以及调用它们的调用者，都在计划里标成保留。
+			outside := gotarget.OutsideStateCalls(model.Java, root, &outsideStateIndex, unit.Funcs)
+			reasons := gotarget.StateThroughCallsWith(unit.Funcs, outside)
+			for i := range unit.Funcs {
+				if reasons[i] != "" && unit.Funcs[i].Kept == "" {
+					unit.Funcs[i].Kept = reasons[i]
+				}
+			}
 		}
 		info.unit = unit
 		info.lines = physicalLines(text)
