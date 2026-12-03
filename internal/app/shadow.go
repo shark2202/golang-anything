@@ -87,7 +87,7 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 		origConf.Fresh = nil // 原程序保持 live；只对构建使用 fresh 快照
 		cmd, port, work, _, err := startHTTP(repo, config.Run, &origConf, opts.Timeout, nil, nil, false)
 		if err != nil {
-			return ShadowResult{}, err
+			return ShadowResult{}, fmt.Errorf("启动原程序：%w", err)
 		}
 		originalCmd = cmd
 		originalWork = work
@@ -99,7 +99,7 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 	sinks := SinksForShadow(config.Effects)
 	buildCmd, buildPort, buildWork, buildSinks, err := startHTTP(repo, opts.Build, config.HTTP, opts.Timeout, nil, sinks, false)
 	if err != nil {
-		return ShadowResult{}, err
+		return ShadowResult{}, fmt.Errorf("启动构建：%w", err)
 	}
 	defer stopHTTP(buildCmd, buildWork, buildSinks)
 	buildAddr := fmt.Sprintf("127.0.0.1:%d", buildPort)

@@ -223,7 +223,7 @@ func startHTTP(repo string, run []string, conf *HTTPConfig, timeoutSecs int, ext
 		if work != repo {
 			_ = os.RemoveAll(work)
 		}
-		return nil, 0, stderr.String(), nil, readyErr
+		return nil, 0, "", nil, fmt.Errorf("%w（子进程输出：%s）", readyErr, strings.TrimSpace(stderr.String()))
 	}
 	if sinks != nil && conf.ReadyRequest != "" {
 		// 就绪探针也可能打到 sink；它不属于任何用例。

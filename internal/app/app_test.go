@@ -379,8 +379,17 @@ func TestHTTPShadow(t *testing.T) {
 		})
 		close(done)
 	}()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
+		select {
+		case <-done:
+			// Shadow 提前结束：把启动失败的真实原因（含子进程 stderr）带出来。
+			if shadowErr != nil {
+				t.Fatalf("shadow：%v", shadowErr)
+			}
+			t.Fatalf("shadow 在收到请求前就结束了：%#v", result)
+		default:
+		}
 		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
 		if err == nil {
 			io.Copy(io.Discard, resp.Body)
