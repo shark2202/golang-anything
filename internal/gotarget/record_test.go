@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -759,5 +760,114 @@ func TestRecordingCheckAllowsLegacyMark(t *testing.T) {
 	m.LegacyRecording = true
 	if c := recordingCheck(port, m); !c.Passed {
 		t.Fatalf("标了 legacy_recording 仍失败：%s", c.Detail)
+	}
+}
+
+func TestFindRecordedSecrets(t *testing.T) {
+	cases := `{"fn":"token","args":[],"ok":"abc12345"}` + "\n" +
+		`{"fn":"other","args":["abc12345"],"ok":1}` + "\n" +
+		`{"fn":"escaped","ok":"a\u003cbcdefg"}` + "\n"
+	env := []string{
+		"API_TOKEN=abc12345",
+		"SHORT_TOKEN=abc",
+		"PUBLIC_VALUE=abcdefgh",
+		"ESCAPE_SECRET=a<bcdefg",
+	}
+	found := findRecordedSecrets(cases, env)
+	byName := map[string][]string{}
+	for _, f := range found {
+		byName[f.Name] = f.Functions
+	}
+	if !reflect.DeepEqual(byName["API_TOKEN"], []string{"token", "other"}) {
+		t.Fatalf("API_TOKEN = %+v", byName["API_TOKEN"])
+	}
+	if !reflect.DeepEqual(byName["ESCAPE_SECRET"], []string{"escaped"}) {
+		t.Fatalf("ESCAPE_SECRET = %+v", byName["ESCAPE_SECRET"])
+	}
+	if _, ok := byName["SHORT_TOKEN"]; ok {
+		t.Fatal("短值不应算秘密")
+	}
+	if _, ok := byName["PUBLIC_VALUE"]; ok {
+		t.Fatal("名字不像秘密的变量不应被扫描")
+	}
+}
+
+// cases.jsonl 要提交：函数返回秘密环境变量时 record 必须拒绝，且不泄漏值。
+func TestRecordRefusesEnvironmentSecrets(t *testing.T) {
+	python3(t)
+	root := t.TempDir()
+	writeSource(t, root, "envmod.py", `import os
+
+
+def token() -> str:
+    return os.environ.get("API_TOKEN", "")
+`)
+	mk := func() string {
+		return writePortManifest(t, root, model.Python, "envmod", "envmod.py", []model.Func{{
+			Name: "token", GoName: "Token", Results: []model.Type{{Kind: model.String}}, Fallible: true,
+		}})
+	}
+	opts := RecordOptions{Runs: 2, Count: 2, Timeout: 30 * time.Second}
+
+	t.Setenv("API_TOKEN", "")
+	clean := mk()
+	if _, err := Record(clean, opts); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(clean, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 新端口：秘密出现在录制里 → 拒绝并删除新录制。
+	t.Setenv("API_TOKEN", "supersecretvalue123")
+	dirty := mk()
+	_, err = Record(dirty, opts)
+	if err == nil {
+		t.Fatal("record 接受了含秘密的录制")
+	}
+	if strings.Contains(err.Error(), "supersecretvalue123") {
+		t.Fatalf("错误泄漏了秘密值：%v", err)
+	}
+	if !strings.Contains(err.Error(), "API_TOKEN") {
+		t.Fatalf("错误没有点名变量：%v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dirty, "cases.jsonl")); !os.IsNotExist(statErr) {
+		t.Fatalf("含秘密的新录制没有被删除：%v", statErr)
+	}
+
+	// 旧录制不含秘密：拒绝时放回去。
+	if _, err := Record(clean, opts); err == nil {
+		t.Fatal("record 接受了含秘密的录制")
+	}
+	after, err := os.ReadFile(filepath.Join(clean, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("旧录制没有恢复：\n%s", after)
+	}
+}
+
+// fuzz --keep 追加的用例也必须拒绝秘密环境变量；现有录制不动。
+func TestKeepRefusesEnvironmentSecrets(t *testing.T) {
+	dir := t.TempDir()
+	casesPath := filepath.Join(dir, "cases.jsonl")
+	if err := os.WriteFile(casesPath, []byte(`{"fn":"token","args":[],"ok":"old"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("API_TOKEN", "supersecretvalue123")
+	lines := []string{`{"fn":"token","args":[],"ok":"supersecretvalue123"}`}
+	if _, err := appendCaseLines(dir, lines); err == nil {
+		t.Fatal("追加了含秘密的用例")
+	} else if strings.Contains(err.Error(), "supersecretvalue123") {
+		t.Fatalf("错误泄漏了秘密值：%v", err)
+	}
+	body, err := os.ReadFile(casesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"fn":"token","args":[],"ok":"old"}`+"\n" {
+		t.Fatalf("现有录制被改动：%s", body)
 	}
 }

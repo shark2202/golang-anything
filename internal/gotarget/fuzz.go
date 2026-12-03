@@ -271,6 +271,15 @@ func keepAll(portDir, fuzzCases string) (int, error) {
 }
 
 func appendCaseLines(portDir string, lines []string) (int, error) {
+	// 保留的用例也要进要提交的 cases.jsonl：含秘密环境变量的值就不写（rust 的
+	// fuzz::append_kept），现有录制保持不动。
+	if found := findRecordedSecrets(strings.Join(lines, "\n"), os.Environ()); len(found) > 0 {
+		listed := make([]string, len(found))
+		for i, f := range found {
+			listed[i] = fmt.Sprintf("%s (in %s)", f.Name, strings.Join(f.Functions, ", "))
+		}
+		return 0, fmt.Errorf("保留的用例含有环境秘密的值：%s；cases.jsonl 是要提交的，本次没有追加。用 `env -u NAME golang-anything fuzz ...` 重跑，或修改返回这些值的函数/输入", strings.Join(listed, "; "))
+	}
 	f, err := os.OpenFile(filepath.Join(portDir, "cases.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, err

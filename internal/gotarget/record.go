@@ -325,7 +325,13 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		out.WriteByte('\n')
 	}
 	casesPath := filepath.Join(portDir, "cases.jsonl")
+	previousCases, previousErr := os.ReadFile(casesPath)
 	if err := os.WriteFile(casesPath, out.Bytes(), 0o644); err != nil {
+		return res, err
+	}
+	// cases.jsonl 是要提交的：值出现在录制里的秘密环境变量（*TOKEN*、*SECRET* 等）
+	// 必须拒绝录制，并尽量把不含秘密的旧录制放回去（rust 的 refuse_recorded_secrets）。
+	if err := refuseRecordedSecrets(casesPath, previousCases, previousErr == nil, os.Environ()); err != nil {
 		return res, err
 	}
 	res.Cases = len(calls)
