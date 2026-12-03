@@ -39,8 +39,6 @@ type FrontDoorResult struct {
 	Api      []any          `json:"api"`
 	Flags    map[string]any `json:"flags"`
 	Files    []string       `json:"files"`
-	// Notes 是生成前门的说明（rust FrontDoorOutcome.notes）。
-	Notes []string `json:"notes,omitempty"`
 }
 
 // FrontDoor 生成 go/app：CLI 原样转发，HTTP 反向代理到原程序。

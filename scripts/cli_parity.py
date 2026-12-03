@@ -505,6 +505,8 @@ extra_na = {
         "json-events": "Go 已实现 5.1.0 的逐条事件输出；对照 5.0.1 时 rust 还没有它",
     },
     "record": {
+        "messages": "Go 已实现后续版本的 --messages；对照 5.1.0 基线是扩展",
+        "no-messages": "Go 已实现后续版本的 --no-messages；对照 5.1.0 基线是扩展",
         "runs": "Go 扩展：录制稳定性（两次运行去噪）",
         "allow-large-tolerance": "Go 已实现 5.1.0 的容差界；对照 5.0.1 时 rust 还没有它",
         "timeout": "Go 扩展：每次驱动运行的超时",
@@ -520,6 +522,7 @@ extra_na = {
         "dotnet": "Go 扩展：覆盖宿主运行时路径",
     },
     "fuzz": {
+        "generator": "Go 已实现后续版本的 --generator；对照 5.1.0 基线是扩展",
         "python": "Go 扩展：覆盖宿主运行时路径",
         "java": "Go 扩展：覆盖宿主运行时路径",
         "javac": "Go 扩展：覆盖宿主运行时路径",
@@ -569,6 +572,7 @@ extra_na = {
         "json": "Go 扩展：机器可读输出",
     },
     "app record": {
+        "allow-large-tolerance": "Go 已实现后续版本的容差界；对照 5.1.0 基线是扩展",
         "no-docs": "Go 扩展：不扫描 README/docs 示例",
         "pin-clock": "Go 扩展：固定 Python/Node CLI 的时钟与随机种子",
         "no-pin-clock": "Go 扩展：清除已保存的 --pin-clock",
@@ -581,6 +585,7 @@ extra_na = {
     },
     "app front-door": {
         "force": "Go 扩展：覆盖已有 go/app/main.go",
+        "command": "Go 已实现后续版本的 --command；对照 5.1.0 基线是扩展",
     },
 }
 
