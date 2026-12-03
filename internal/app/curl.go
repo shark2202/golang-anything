@@ -34,8 +34,9 @@ type curlFormPart struct {
 
 // parseCurlLine 把一条 `curl ...` 命令解析成 HTTP 请求。返回 false 表示不是
 // 可录制的 curl（含 shell 操作符、指向外部主机、使用了未支持的选项或读不到文件）。
+// 文档里的示例按 Unix shell 语法解析，与录制所在的平台无关。
 func parseCurlLine(line, repo, docDir string) (HTTPRequest, bool) {
-	words := shellWords(line)
+	words := shellWordsAs(line, true)
 	for _, w := range words {
 		if w.op {
 			return HTTPRequest{}, false
@@ -310,7 +311,8 @@ func stripShellInputNoise(raw []byte) []byte {
 
 // readDocFile 只读取仓库内的文件：绝对路径、含 .. 或解析到仓库外的路径都拒绝。
 func readDocFile(repo, docDir, name string) ([]byte, bool) {
-	if name == "" || filepath.IsAbs(name) {
+	// 文档示例按 Unix 语法写：`/x` 即使所在平台的 filepath.IsAbs 不认，也当作绝对路径拒绝。
+	if name == "" || filepath.IsAbs(name) || strings.HasPrefix(name, "/") || strings.HasPrefix(name, `\`) {
 		return nil, false
 	}
 	clean := filepath.Clean(filepath.FromSlash(name))
