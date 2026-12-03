@@ -77,6 +77,21 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 	if len(opts.Build) == 0 {
 		return ShadowResult{}, errors.New("app shadow 需要 --build")
 	}
+	// 先占住监听端口再启动上游：freePort 关掉探测 socket 之后、Shadow 真正
+	// bind 之前有一段窗口，并行测试可能把同一个临时端口抢走（macOS CI 上
+	// 表现为客户端连到别的进程后挂住）。端口一旦被我们 bind，就不会再被抢。
+	listen := opts.Listen
+	var listener net.Listener
+	if listen == 0 {
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+	} else {
+		listener, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", listen))
+	}
+	if err != nil {
+		return ShadowResult{}, err
+	}
+	listen = listener.Addr().(*net.TCPAddr).Port
+
 	upstreamAddr := ""
 	var originalCmd *exec.Cmd
 	var originalWork string
@@ -87,6 +102,7 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 		origConf.Fresh = nil // 原程序保持 live；只对构建使用 fresh 快照
 		cmd, port, work, _, err := startHTTP(repo, config.Run, &origConf, opts.Timeout, nil, nil, false)
 		if err != nil {
+			listener.Close()
 			return ShadowResult{}, fmt.Errorf("启动原程序：%w", err)
 		}
 		originalCmd = cmd
@@ -99,22 +115,12 @@ func Shadow(opts ShadowOptions) (ShadowResult, error) {
 	sinks := SinksForShadow(config.Effects)
 	buildCmd, buildPort, buildWork, buildSinks, err := startHTTP(repo, opts.Build, config.HTTP, opts.Timeout, nil, sinks, false)
 	if err != nil {
+		listener.Close()
 		return ShadowResult{}, fmt.Errorf("启动构建：%w", err)
 	}
 	defer stopHTTP(buildCmd, buildWork, buildSinks)
 	buildAddr := fmt.Sprintf("127.0.0.1:%d", buildPort)
 
-	listen := opts.Listen
-	if listen == 0 {
-		listen, err = freePort()
-		if err != nil {
-			return ShadowResult{}, err
-		}
-	}
-	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", listen))
-	if err != nil {
-		return ShadowResult{}, err
-	}
 	result := ShadowResult{Schema: "golang-anything/app-shadow@1", Repo: repo, Listen: listen,
 		Log: filepath.Join(CasesPath(repo), "http", "shadow", "mismatches.jsonl")}
 	if opts.Keep {

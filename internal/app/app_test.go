@@ -379,7 +379,11 @@ func TestHTTPShadow(t *testing.T) {
 		})
 		close(done)
 	}()
-	deadline := time.Now().Add(30 * time.Second)
+	// Shadow 在启动原程序/构建之前就 bind 了端口，所以连接会先排进 backlog；
+	// 客户端必须带超时，否则 Serve 开始前的那次连接会挂住整个包。
+	client := &http.Client{Timeout: 2 * time.Second}
+	published := false
+	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
 		case <-done:
@@ -390,19 +394,24 @@ func TestHTTPShadow(t *testing.T) {
 			t.Fatalf("shadow 在收到请求前就结束了：%#v", result)
 		default:
 		}
-		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
+		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
 		if err == nil {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
+			published = true
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	if !published {
+		t.Fatal("shadow 的监听端口在期限内没有响应")
+	}
+	client.Timeout = 15 * time.Second
 	for _, req := range []struct{ method, path, body string }{
 		{"GET", "/health", ""}, {"POST", "/echo", "hi"},
 	} {
 		httpReq, _ := http.NewRequest(req.method, fmt.Sprintf("http://127.0.0.1:%d%s", port, req.path), strings.NewReader(req.body))
-		resp, err := http.DefaultClient.Do(httpReq)
+		resp, err := client.Do(httpReq)
 		if err != nil {
 			t.Fatal(err)
 		}
