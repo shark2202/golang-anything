@@ -40,8 +40,11 @@ golang-anything app replay <repo>            # must stay 100%
 `GOLANG_ANYTHING_FALLBACK_LOG` counts what still runs the original;
 `GOLANG_ANYTHING_NO_FALLBACK=1` turns any fallback into a failure.
 `golang-anything obligations <repo> --check` inventories the original's exports, commands,
-flags and routes and lists what no recorded case exercises; waive/attest/bind are the user's
-decisions, not yours.
+flags, routes, environment variables and error paths and lists what no recorded case exercises.
+`app lift` refuses while it is not standing. `obligations fallbacks <journal>...` reads the
+journal a front door writes when `GOLANG_ANYTHING_FALLBACK_JOURNAL` is set; `--write` stores the
+unexplained entries and `--inputs` turns them into `app record --inputs` lines. waive/attest/bind
+are the user's decisions, not yours.
 
 ## 4. Move one unit at a time
 

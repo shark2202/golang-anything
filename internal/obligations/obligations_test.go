@@ -289,3 +289,107 @@ def user(id): return id
 		t.Fatalf("env evidence = %+v", env)
 	}
 }
+
+func TestFallbacksClassifyWriteAndWaive(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/a.py", "def a():\n    return 1\n")
+	write("go/app-cases/golang-anything.json", `{"schema":"golang-anything/app-cases@1","name":"app","run":["python3","app.py"]}`)
+	write("go/app-cases/cases.jsonl", `{"name":"serve","args":["serve"],"expect":{"exit":0}}`+"\n")
+	journal := filepath.Join(t.TempDir(), "journal.jsonl")
+	write(filepath.Base(journal), `{"v":1,"kind":"cli","args":["serve"],"status":0}
+{"v":1,"kind":"cli","args":["unknown"],"status":0}
+{"v":1,"kind":"cli","args":["bad"],"status":2}
+{"v":1,"kind":"skipped","bytes":70000,"fnv":"af63dc4c8601ec8c"}
+`)
+	// The journal lives outside the repo; write it with its absolute path.
+	writePath := func(path, text string) {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePath(journal, `{"v":1,"kind":"cli","args":["serve"],"status":0}
+{"v":1,"kind":"cli","args":["unknown"],"status":0}
+{"v":1,"kind":"cli","args":["bad"],"status":2}
+{"v":1,"kind":"skipped","bytes":70000,"fnv":"af63dc4c8601ec8c"}
+`)
+	report, err := RunFallbacks([]string{journal}, root, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	classes := map[string]string{}
+	for _, e := range report.Entries {
+		classes[e.Summary] = e.Classification
+	}
+	want := map[string]string{
+		"serve":        "recorded",
+		"unknown":      "outside",
+		"bad":          "refused",
+		"(unreadable)": "unreadable",
+	}
+	for summary, class := range want {
+		if classes[summary] != class {
+			t.Errorf("%s = %q, want %q (all %+v)", summary, classes[summary], class, report.Entries)
+		}
+	}
+	ledger, err := Build(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := CollectEvidence(root, ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, err := LoadDecisions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	standing, err := CheckWithFallbacks(root, ledger, ev, dec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fallbackIDs []string
+	for _, b := range standing.Blockers {
+		if b.Kind == "fallback" {
+			fallbackIDs = append(fallbackIDs, b.ID)
+		}
+	}
+	if len(fallbackIDs) != 2 {
+		t.Fatalf("fallback blockers = %+v", standing.Blockers)
+	}
+	if _, err := Waive(root, []string{fallbackIDs[0]}, "kept for later"); err != nil {
+		t.Fatal(err)
+	}
+	dec, err = LoadDecisions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	standing, err = CheckWithFallbacks(root, ledger, ev, dec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range standing.Blockers {
+		if b.Kind == "fallback" && b.ID == fallbackIDs[0] {
+			t.Fatalf("waived fallback still blocks: %+v", b)
+		}
+	}
+	// --inputs creates a new file and never overwrites one.
+	inputs := filepath.Join(t.TempDir(), "inputs.jsonl")
+	if _, err := RunFallbacks([]string{journal}, root, false, inputs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(inputs); err != nil {
+		t.Fatalf("inputs: %v", err)
+	}
+	if _, err := RunFallbacks([]string{journal}, root, false, inputs); err == nil {
+		t.Fatal("--inputs overwrote an existing file")
+	}
+}

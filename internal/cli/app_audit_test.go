@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"golang-anything/internal/audit"
+	"golang-anything/internal/obligations"
 )
 
 // app drift 必须把文档里新增、未录制的示例报成漂移：退出码 1，且 --json 的 new
@@ -49,7 +50,7 @@ func TestAppWireAndLiftWriteAuditLog(t *testing.T) {
 	py := appPython(t)
 	repo := t.TempDir()
 	if err := os.WriteFile(filepath.Join(repo, "cli.py"),
-		[]byte("import sys\nprint(sys.argv[1], *sys.argv[2:])\n"), 0o644); err != nil {
+		[]byte("import argparse\n\nparser = argparse.ArgumentParser()\nsub = parser.add_subparsers(dest='cmd')\nhello = sub.add_parser('hello')\nhello.add_argument('name')\nargs = parser.parse_args()\nprint(args.cmd, args.name)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	inputs := filepath.Join(repo, "inputs.jsonl")
@@ -91,6 +92,7 @@ func HandleHello(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if code := run(t, "app", "wire", repo, "unit", "--command", "hello", "--skip-gate"); code != 0 {
 		t.Fatalf("app wire 退出码 = %d", code)
 	}
+	settleObligations(t, repo)
 	if code := run(t, "app", "lift", repo); code != 0 {
 		t.Fatalf("app lift 退出码 = %d", code)
 	}
@@ -116,5 +118,37 @@ func HandleHello(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if !sawWire || !sawLift {
 		t.Fatalf("审计账本缺少 app wire/app lift：%+v", log.Entries)
+	}
+}
+
+// settleObligations 让 app lift 前义务账本 standing：没有录制的义务绑定，
+// 无法证明完整的家族由人 attest。
+func settleObligations(t *testing.T, repo string) {
+	t.Helper()
+	ledger, err := obligations.Build(repo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := obligations.CollectEvidence(repo, ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range ledger.Obligations {
+		if e := ev.For(o.ID); e != nil && e.Uncovered {
+			if _, err := obligations.Bind(repo, []string{o.ID}, "audit fixture"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ledger, err = obligations.Build(repo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range ledger.Families {
+		if f.Completeness.NeedsAttestation() {
+			if _, err := obligations.Attest(repo, []obligations.Family{f.Family}, "audit fixture"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

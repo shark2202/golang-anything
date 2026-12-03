@@ -557,7 +557,7 @@ JSON 无法表达 NaN、Infinity、-0 或 bytes，所以值使用标记，与 ru
 - **浮点**默认精确匹配；传 `--float-tolerance` 才允许误差；NaN、Infinity 和 -0 按值比较。
 - **性能**：`bench` 的结果依函数、运行时和机器而定；不要预设 Go 一定更快或更慢，以实测为准。
 - **无法建模的值**（自定义类、集合、孤立代理项）录制为 `$repr`，`diff` 跳过。
-- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial，error-path 需要 attest，fallbacks 子命令未实现；C# 支持 record/普通类作为 JSON 对象，但只支持纯 Go 端口，不支持 c-shared 宿主 wrapper、`--batch`、switch/shadow 与 held-out 输入；`go` 是引导式闭环，
+- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial，error-path 需要 attest；前门可写 fallback journal，`obligations fallbacks` 分类并可用 `--write`/`--inputs` 处理，`app lift` 要求义务账本 standing；C# 支持 record/普通类作为 JSON 对象，但只支持纯 Go 端口，不支持 c-shared 宿主 wrapper、`--batch`、switch/shadow 与 held-out 输入；`go` 是引导式闭环，
   port.go 仍需用户/agent 编写；S2 已为 Java/Node 生成 JNA/ffi-napi 原生宿主 wrapper
   并回放（SUB1/2/3-JAVA、SUB1/2/3-NODE），S3 的 `enable`/`disable`/单元级 `shadow`
   已覆盖 Python/Java/Node c-shared 单元（SUB4/5/6 与宿主条目），S4 的 `package`

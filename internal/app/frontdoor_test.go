@@ -2,8 +2,10 @@ package app
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +75,41 @@ func TestFrontDoorReportsInferredCLI(t *testing.T) {
 	}
 	if show["width"].Long != "width" || !show["width"].TakesValue || show["short-v"].Short != "v" {
 		t.Fatalf("show flags = %+v", show)
+	}
+}
+
+func TestFrontDoorWritesFallbackJournal(t *testing.T) {
+	repo := t.TempDir()
+	cases := filepath.Join(repo, "go", "app-cases")
+	if err := os.MkdirAll(cases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cases, "golang-anything.json"), []byte(`{"schema":"golang-anything/app-cases@1","name":"echo","run":["/bin/echo"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := FrontDoor(FrontDoorOptions{Repo: repo, NoCheck: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cases, "cases.jsonl"), []byte(`{"name":"hello","args":["hello"],"expect":{"exit":0}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "build", "-o", filepath.Join(res.Dir, "app"), ".")
+	cmd.Dir = res.Dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	journal := filepath.Join(t.TempDir(), "journal.jsonl")
+	run := exec.Command(filepath.Join(res.Dir, "app"), "hello")
+	run.Env = append(os.Environ(), "GOLANG_ANYTHING_FALLBACK_JOURNAL="+journal)
+	if out, err := run.CombinedOutput(); err != nil {
+		t.Fatalf("front door: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if !strings.Contains(string(b), `"kind":"cli"`) || !strings.Contains(string(b), `"args":["hello"]`) || !strings.Contains(string(b), `"status":0`) {
+		t.Fatalf("journal = %s", b)
 	}
 }

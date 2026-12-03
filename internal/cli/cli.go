@@ -177,6 +177,7 @@ func usage() {
   obligations waive <id|pattern>... --reason R [--repo DIR]
   obligations attest <family>... --reason R [--repo DIR]
   obligations bind <id|pattern>... --reason R [--repo DIR]
+  obligations fallbacks <journal>... [--repo DIR] [--write] [--inputs FILE] [--json]
       自检：go/gofmt、JSON schema、MCP prompts、内置 fixture 的 bridge -> record
       -> diff（正确端口通过、错误端口被拒）。
 
@@ -2050,6 +2051,39 @@ func cmdAppLift(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	// lift 的完成定义包含义务账本：无证据且未 waive/bind 的义务、未 attest 的
+	// 家族、以及没有解释的 fallback 都会挡住纯 Go。
+	ledger, err := obligations.Build(repo, "")
+	if err != nil {
+		return fail("义务账本：%v", err)
+	}
+	ev, err := obligations.CollectEvidence(repo, ledger)
+	if err != nil {
+		return fail("义务证据：%v", err)
+	}
+	dec, err := obligations.LoadDecisions(repo)
+	if err != nil {
+		return fail("义务决策：%v", err)
+	}
+	standing, err := obligations.CheckWithFallbacks(repo, ledger, ev, dec)
+	if err != nil {
+		return fail("义务账本：%v", err)
+	}
+	if !standing.Passed {
+		fmt.Fprintf(os.Stderr, "义务账本未 standing：%d 个阻塞项\n", len(standing.Blockers))
+		for i, b := range standing.Blockers {
+			if i >= 20 {
+				fmt.Fprintf(os.Stderr, "  …还有 %d 项\n", len(standing.Blockers)-i)
+				break
+			}
+			if b.ID != "" {
+				fmt.Fprintf(os.Stderr, "  [%s] %s：%s\n", b.Kind, b.ID, b.Reason)
+			} else {
+				fmt.Fprintf(os.Stderr, "  [%s] %s：%s\n", b.Kind, b.Family, b.Reason)
+			}
+		}
+		return 1
+	}
 	if res.Lifted {
 		audit.Lifted(auditRepo(repo), res.Units, replayCount(res.Replay))
 	}
@@ -2638,7 +2672,7 @@ func cmdObligations(args []string) int {
 		case "bind":
 			return cmdObligationsBind(args[1:])
 		case "fallbacks":
-			return fail("obligations fallbacks：Go 目标的前门目前只写计数日志，没有可核对的 fallback 账本；这个子命令尚未实现")
+			return cmdObligationsFallbacks(args[1:])
 		}
 	}
 	fs := flag.NewFlagSet("obligations", flag.ContinueOnError)
@@ -2680,7 +2714,10 @@ func cmdObligations(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	standing := obligations.Check(ledger, ev, dec)
+	standing, err := obligations.CheckWithFallbacks(repo, ledger, ev, dec)
+	if err != nil {
+		return fail("%v", err)
+	}
 	if *write {
 		path, err := obligations.WriteLedger(repo, ledger)
 		if err != nil {
@@ -2721,6 +2758,43 @@ func cmdObligations(args []string) int {
 	if *check && !standing.Passed {
 		return 1
 	}
+	return 0
+}
+
+func cmdObligationsFallbacks(args []string) int {
+	fs := flag.NewFlagSet("obligations fallbacks", flag.ContinueOnError)
+	repo := fs.String("repo", ".", "仓库根目录")
+	write := fs.Bool("write", false, "把 outside 条目存到 go/obligations-fallbacks.jsonl")
+	inputs := fs.String("inputs", "", "把 outside/registry 条目写成 app record --inputs 文件（不覆盖）")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json", "write")); err != nil {
+		return 2
+	}
+	if fs.NArg() == 0 {
+		return fail("用法：golang-anything obligations fallbacks <journal>... [--repo DIR] [--write] [--inputs FILE] [--json]")
+	}
+	report, err := obligations.RunFallbacks(fs.Args(), *repo, *write, *inputs)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(report)
+	}
+	for _, e := range report.Entries {
+		status := ""
+		if e.Status != nil {
+			status = fmt.Sprintf(" status=%d", *e.Status)
+		}
+		fmt.Printf("%-10s %s%s：%s\n", e.Classification, e.Kind, status, e.Summary)
+	}
+	fmt.Printf("回退 %d 条：", len(report.Entries))
+	var parts []string
+	for _, name := range []string{"refused", "recorded", "registry", "explained", "outside", "unreadable"} {
+		if n := report.Counts[name]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", name, n))
+		}
+	}
+	fmt.Println(strings.Join(parts, "，"))
 	return 0
 }
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	apppkg "golang-anything/internal/app"
 )
 
 // StandingSchema 是 --check 的格式。
@@ -64,6 +66,32 @@ func Check(ledger Ledger, ev Evidence, dec Decisions) Standing {
 	}
 	standing.Passed = len(standing.Blockers) == 0
 	return standing
+}
+
+// CheckWithFallbacks 在 Check 之上读取 go/obligations-fallbacks.jsonl：存下来的
+// outside/unreadable 条目在补用例、被账本解释或被 waive/bind 之前继续阻塞。
+func CheckWithFallbacks(root string, ledger Ledger, ev Evidence, dec Decisions) (Standing, error) {
+	standing := Check(ledger, ev, dec)
+	entries, err := StoredFallbacks(root)
+	if err != nil {
+		return standing, err
+	}
+	if len(entries) == 0 {
+		return standing, nil
+	}
+	cases, _ := apppkg.ReadCases(root)
+	httpCases := readHTTPRoutes(root)
+	for _, entry := range entries {
+		e := classifyFallback(entry, ledger, dec, cases, httpCases)
+		if e.Classification == "outside" || e.Classification == "unreadable" {
+			standing.Blockers = append(standing.Blockers, Blocker{
+				Kind: "fallback", ID: e.ID,
+				Reason: e.Reason + "；补一条 app record 用例，或由人 waive",
+			})
+		}
+	}
+	standing.Passed = len(standing.Blockers) == 0
+	return standing, nil
 }
 
 // WriteLedger 把账本写到 go/OBLIGATIONS.json。

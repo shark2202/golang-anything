@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	apppkg "golang-anything/internal/app"
 )
 
 // WaiveEntry 是一个人放弃的单项义务。
@@ -123,7 +125,11 @@ func Waive(root string, items []string, reason string) ([]string, error) {
 	for _, item := range items {
 		ids, err := expandItems(ledger, ev, dec, item)
 		if err != nil {
-			return nil, err
+			fids, ferr := expandFallbackItems(root, ledger, dec, item)
+			if ferr != nil {
+				return nil, err
+			}
+			ids = fids
 		}
 		for _, id := range ids {
 			if dec.Waived(id) {
@@ -172,7 +178,11 @@ func Bind(root string, items []string, reason string) ([]string, error) {
 	for _, item := range items {
 		ids, err := expandItems(ledger, ev, dec, item)
 		if err != nil {
-			return nil, err
+			fids, ferr := expandFallbackItems(root, ledger, dec, item)
+			if ferr != nil {
+				return nil, err
+			}
+			ids = fids
 		}
 		for _, id := range ids {
 			if dec.Bound(id) {
@@ -247,6 +257,34 @@ func Attest(root string, families []Family, reason string) ([]Family, error) {
 	if err := appendADR(root, "Attest", names, reason); err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// expandFallbackItems 把 fallback:... id 展开成当前阻塞的存储条目；
+// 已有用例/账本解释或已经 waive/bind 的不再接受。
+func expandFallbackItems(root string, ledger Ledger, dec Decisions, item string) ([]string, error) {
+	entries, err := StoredFallbacks(root)
+	if err != nil {
+		return nil, err
+	}
+	cases, _ := apppkg.ReadCases(root)
+	httpCases := readHTTPRoutes(root)
+	var out []string
+	for _, entry := range entries {
+		e := classifyFallback(entry, ledger, dec, cases, httpCases)
+		if e.Classification != "outside" && e.Classification != "unreadable" {
+			continue
+		}
+		if e.ID == item || (strings.Contains(item, "*") && globMatch(item, e.ID)) {
+			if !contains(out, e.ID) {
+				out = append(out, e.ID)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s 不匹配任何当前阻塞的 fallback", item)
+	}
+	sort.Strings(out)
 	return out, nil
 }
 

@@ -103,6 +103,11 @@ func FrontDoor(opts FrontDoorOptions) (FrontDoorResult, error) {
 		return FrontDoorResult{}, err
 	}
 	if !opts.Library {
+		if err := os.WriteFile(filepath.Join(dir, "journal.go"), []byte(journalSource), 0o644); err != nil {
+			return FrontDoorResult{}, err
+		}
+	}
+	if !opts.Library {
 		if err := ensureWired(dir, nil, nil, nil); err != nil {
 			return FrontDoorResult{}, err
 		}
@@ -154,7 +159,8 @@ func FrontDoor(opts FrontDoorOptions) (FrontDoorResult, error) {
 		}
 	}
 	for _, p := range []string{targetPath, filepath.Join(dir, "go.mod"),
-		filepath.Join(dir, "wired.go"), filepath.Join(dir, "wired_impl.go")} {
+		filepath.Join(dir, "wired.go"), filepath.Join(dir, "wired_impl.go"),
+		filepath.Join(dir, "journal.go")} {
 		if _, err := os.Stat(p); err == nil {
 			result.Files = append(result.Files, p)
 		}
@@ -421,6 +427,15 @@ func main() {
 		}
 	}
 	err := cmd.Run()
+	status := 0
+	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			status = exit.ExitCode()
+		} else {
+			status = 1
+		}
+	}
+	gaJournalCLI(os.Args[1:], status)
 	if err == nil {
 		return
 	}
@@ -530,7 +545,13 @@ func main() {
 				_ = f.Close()
 			}
 		}
-		proxy.ServeHTTP(w, r)
+		sw := &gaStatusWriter{ResponseWriter: w}
+		proxy.ServeHTTP(sw, r)
+		status := sw.status
+		if status == 0 {
+			status = 200
+		}
+		gaJournalHTTP(r.Method, r.URL.RequestURI(), status)
 	})
 	srv := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%%d", listen), Handler: handler}
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -538,6 +559,113 @@ func main() {
 		os.Exit(1)
 	}
 }
+`
+
+const journalSource = `// 由 golang-anything app front-door 生成；前门回退时写一条 journal。
+// obligations fallbacks 读取这个文件；没有设置环境变量时不写任何东西。
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+)
+
+const gaJournalMaxFile = 1 << 20
+const gaJournalMaxLine = 64 << 10
+
+func gaJournalPath() string {
+	for _, key := range []string{"GOLANG_ANYTHING_FALLBACK_JOURNAL", "RUST_ANYTHING_FALLBACK_JOURNAL"} {
+		if path := os.Getenv(key); path != "" {
+			return path
+		}
+	}
+	return ""
+}
+
+func gaFNV(data []byte) uint64 {
+	var h uint64 = 0xcbf29ce484222325
+	for _, b := range data {
+		h ^= uint64(b)
+		h *= 0x100000001b3
+	}
+	return h
+}
+
+func gaJournalWrite(line []byte) {
+	path := gaJournalPath()
+	if path == "" {
+		return
+	}
+	if info, err := os.Stat(path); err == nil && info.Size() >= gaJournalMaxFile {
+		return
+	}
+	if len(line) > gaJournalMaxLine {
+		digest := gaFNV(line)
+		line = []byte(fmt.Sprintf("{\"v\":1,\"kind\":\"skipped\",\"bytes\":%d,\"fnv\":\"%016x\"}", len(line), digest))
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
+}
+
+func gaJournalCLI(args []string, status int) {
+	entry := struct {
+		V      int      ` + "`json:\"v\"`" + `
+		Kind   string   ` + "`json:\"kind\"`" + `
+		Args   []string ` + "`json:\"args\"`" + `
+		Status int      ` + "`json:\"status\"`" + `
+	}{1, "cli", args, status}
+	line, err := json.Marshal(entry)
+	if err == nil {
+		gaJournalWrite(line)
+	}
+}
+
+func gaJournalHTTP(method, path string, status int) {
+	entry := struct {
+		V      int    ` + "`json:\"v\"`" + `
+		Kind   string ` + "`json:\"kind\"`" + `
+		Method string ` + "`json:\"method\"`" + `
+		Path   string ` + "`json:\"path\"`" + `
+		Status int    ` + "`json:\"status\"`" + `
+	}{1, "http", method, path, status}
+	line, err := json.Marshal(entry)
+	if err == nil {
+		gaJournalWrite(line)
+	}
+}
+
+type gaStatusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *gaStatusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *gaStatusWriter) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.status = 200
+	}
+	return w.ResponseWriter.Write(body)
+}
+
+func (w *gaStatusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *gaStatusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 `
 
 type wiringConfig struct {

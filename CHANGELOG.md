@@ -1,5 +1,13 @@
 # Changelog
 
+- fallback journal 与 lift 集成：生成的 CLI/HTTP 前门在
+  `GOLANG_ANYTHING_FALLBACK_JOURNAL`/`RUST_ANYTHING_FALLBACK_JOURNAL` 指向的文件里写
+  `{"v":1,"kind":"cli|http",...}` 行（行长/文件大小有界，超长写 skipped）；新增
+  `obligations fallbacks <journal>...`，把每条分成 refused/recorded/registry/outside/unreadable，
+  `--write` 存到 `go/obligations-fallbacks.jsonl`，`--inputs` 用 `create_new` 写 app record 输入。
+  `waive` 现在也接受 `fallback:...` id；`CheckWithFallbacks` 让存下来的 outside/unreadable
+  条目继续阻塞，`app lift` 在义务账本不 standing 时失败。`TestFrontDoorWritesFallbackJournal`、
+  `TestFallbacksClassifyWriteAndWaive` 与更新后的 lift 审计测试覆盖。
 - effects 对齐到所有支持语言：Python/TS/Java/Ruby 的录制驱动也会截获标准输出并在调用后
   重新编码参数，写入 `post`/`stdout`/`args_after`；生成的 Go diff 驱动本来已按 `post`
   比较，因此只返回值、却丢掉打印或原地修改的端口现在在五种语言上都会失败。

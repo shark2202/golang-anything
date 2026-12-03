@@ -27,10 +27,10 @@
 | 其中：未实现模块 | 0 个模块 / 0 个公共函数 |
 | 测试项（忽略） | 2 |
 | Rust 字符串中的代码片段（忽略） | 151 |
-| Go 字符串中的代码片段（忽略） | 11 |
+| Go 字符串中的代码片段（忽略） | 15 |
 | stale 语义别名（必须为 0） | 0 |
-| Go 导出函数/方法（按包，含重名） | 339 |
-| Go 函数/方法（含未导出） | 1576 |
+| Go 导出函数/方法（按包，含重名） | 343 |
+| Go 函数/方法（含未导出） | 1590 |
 
 ## 模块映射
 
@@ -485,7 +485,7 @@ Rust：
 - `state`：`f`
 - `wire`：`MISMATCH`, `Reader`, `Schema`, `Writer`, `bool`, `count`, `f64`, `fn`, `i64`, `list`, `map`, `map16`, `new`, `opt`, `opt_js`, `opt_string`, `read_dyn`, `read_dyn_opt`, `read_value`, `required`, `required_js`, `string`, `string16`, `tag`, `units`, `write_dyn`, `write_value`
 Go：
-- `internal/app`：`Run`
+- `internal/app`：`Flush`, `Run`, `Unwrap`, `Write`, `WriteHeader`
 - `internal/gotarget`：`GoAsyncCancel`, `GoAsyncPoll`, `GoAsyncStart`, `GoCall`, `GoCancel`, `GoFree`, `GoIterClose`, `GoIterNext`, `GoIterStart`, `GoResume`
 
 ## 目标不适用 / 未实现模块
