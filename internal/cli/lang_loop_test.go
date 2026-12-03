@@ -14,6 +14,7 @@ const tsPort = `package slug
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"unicode"
 
@@ -64,7 +65,21 @@ func Truncate(text string, limit float64) (string, error) {
 	if float64(len(runes)) <= limit {
 		return text, nil
 	}
-	return string(runes[:int64(limit)]) + "...", nil
+	// JS Array.slice(0, NaN) 得到空数组，返回 "..."; Go 的 float→int 转换
+	// 在 NaN/越界时是实现相关的（amd64 上是 MinInt64），必须自己定界。
+	n := len(runes)
+	if math.IsNaN(limit) {
+		n = 0
+	} else if limit < float64(len(runes)) {
+		n = int(limit)
+	}
+	if n < 0 {
+		n = 0
+	}
+	if n > len(runes) {
+		n = len(runes)
+	}
+	return string(runes[:n]) + "...", nil
 }
 `
 

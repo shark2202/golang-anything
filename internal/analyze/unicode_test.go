@@ -32,7 +32,9 @@ func TestNormalizedPythonNameMatchesPython(t *testing.T) {
 		}
 		t.Fatal(detail)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	// Windows 的 Python 文本模式写 \r\n。
+	normalized := strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
+	lines := strings.Split(normalized, "\n")
 	if len(lines) != len(names) {
 		t.Fatalf("python returned %d lines for %d names: %q", len(lines), len(names), out)
 	}

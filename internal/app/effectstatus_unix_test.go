@@ -82,7 +82,8 @@ func TestUncommonSignalsInDatabaseErrorsMatchRust(t *testing.T) {
 	for _, c := range cases {
 		sink := &EventSink{config: &EffectsConfig{DBReset: fmt.Sprintf("kill -%d $$", int(c.sig))}}
 		err := sink.Reset(t.TempDir(), t.TempDir())
-		want := fmt.Sprintf("failed (signal: %d (SIG%s)):", int(c.sig), c.name)
+		// Linux 可以在信号后追加 " (core dumped)"；只要求前缀一致。
+		want := fmt.Sprintf("failed (signal: %d (SIG%s)", int(c.sig), c.name)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: error = %v, want text %q", c.name, err, want)
 		}
