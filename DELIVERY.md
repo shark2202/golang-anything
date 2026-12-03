@@ -11,6 +11,7 @@
 | Acceptance A1–A11（2026-12-02，macOS 与 Linux Docker 各重跑） | **11/11 PASS** | `ACCEPTANCE_REPORT.json` |
 | Substitutability SUB*（2026-12-02，macOS 与 Linux Docker 各重跑） | **32/32 PASS** | `SUBSTITUTABILITY_REPORT.json` |
 | Go 测试 | PASS | `go test ./...` |
+| 远端 CI | **Ubuntu / macOS / Windows 全绿**（run `47013876773`，`f25cd28`） | GitHub Actions `test.yml` |
 | 官方案例 | PASS | vercel/ms 240、Fuse 3,414、colorsys 246、JDK 392 |
 | AST | 对 5.1.0 真实缺口 0、未映射模块 0（对 5.0.1 同样 0） | `AST_CONTRACT.md` |
 | 对齐基准 | rust-anything **5.1.0**（`e38671a`）；与 5.0.1（`6617916`）完全对齐 | `ALIGNMENT_BASE.md` |

@@ -259,6 +259,7 @@ python3 scripts/verify_acceptance.py                   11/11 PASS（macOS；Linu
 python3 scripts/verify_substitutability.py             32/32 PASS（macOS；Linux Docker --privileged 亦 32/32）
 RUST_ANYTHING_ROOT=/tmp/ref-e38671a ./scripts/docker-verify.sh
                                                        端到端 rc=0：A1–A11 11/11、SUB* 32/32（Linux 容器）
+GitHub Actions run 47013876773（f25cd28）                 Ubuntu / macOS / Windows 三个 job 全绿
 GOOS=windows GOARCH=amd64 go build ./... / go vet ./...  OK（Windows 锁实现可编译）
 golang-anything selftest --lang python --json           passed=true；caught 14 / known-gap 3 / passed 6
 官方用例数（record --count 120，本轮实测）              240 / 246 / 392；Fuse 3,414（随仓库）

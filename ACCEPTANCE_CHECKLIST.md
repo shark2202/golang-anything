@@ -21,6 +21,7 @@ scripts/alignment_check.py        通过（CLI/AST/schema 缺口全 0）
 selftest                          passed=true，30 caught / 4 known-gap / 8 passed（Python + TS）
 verify_acceptance.py              A1–A11 11/11 PASS（macOS；Linux Docker --privileged 亦 11/11）
 verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker 亦 32/32）
+GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 47013876773，f25cd28）
 ```
 
 ## 1. 功能点清单矩阵
@@ -106,9 +107,9 @@ verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker
 | JSON 输出 | 15 个契约 0 缺口 | ✅ | `schema_parity` |
 | MCP server | initialize/tools/list/tools/call/prompts | 🟡 | 协议测试通过；未接真实 agent 做端到端评分 |
 | 文档 | STATUS/ALIGNMENT/NA_AUDIT/数字与实测一致 | ✅ | `alignment_check`；本轮改正 5 处过期数字 |
-| CI（Ubuntu） | 参考检出 + 对齐门禁 + skip 审计 | 🟡 | 工作流已按 SHA `e38671a` 固定；本会话未实际触发 CI |
-| CI（macOS） | 官方/替换测试 | 🟡 | 本地等价命令全绿；未触发远端 |
-| Windows | 编译与可移植包 | 🟡 | `GOOS=windows go build/vet ./...` 通过；未跑 Windows 运行时测试 |
+| CI（Ubuntu） | 参考检出 + 对齐门禁 + skip 审计 | ✅ | GitHub Actions run `47013876773`（`f25cd28`）通过 |
+| CI（macOS） | 官方/替换测试 | ✅ | 同一 run 通过（含官方与 Substitutability smoke） |
+| Windows | 编译与可移植包 | ✅ | 同一 run 通过：gofmt/vet/compile、portable smoke、官方与替换 smoke |
 | Linux bwrap | `--sandbox` Linux 分支 | ✅ | Docker `--privileged` 内 sandbox 测试通过（默认容器权限会拒绝 user namespace，属运行环境限制） |
 | 打包 | c-shared/wasm/PyPI-napi 类安装 | ✅ | `package` 测试；npm 产物未在本轮验证 |
 | 发布 | GoReleaser / tag / Docker | ⬜ | `release.yml`、`docker/` 存在；未打 tag、未构建 |
@@ -119,7 +120,7 @@ verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker
 ## 4. 当前阻塞与风险
 
 1. **F40**：Fuse held-out 因仓库不含上游源码而 skip（fixture 设计如此）。
-2. **产品面**：Linux Docker（`--privileged`）的 A1–A11、SUB* 与 bwrap 已实跑；Ubuntu/Windows 的远端 CI 仍未触发，GoReleaser/tag 未做。
+2. **产品面**：Linux Docker（`--privileged`）的 A1–A11、SUB* 与 bwrap 已实跑；Ubuntu/macOS/Windows 的远端 CI 已全绿；GoReleaser/tag 未做。
 3. **工作树未提交**：本轮所有改动仍在工作树（未 push、未 commit）。
 
 ## 5. 复现命令
