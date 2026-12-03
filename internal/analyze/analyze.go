@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"golang-anything/internal/crates"
+	"golang-anything/internal/csparse"
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/javaparse"
 	langpkg "golang-anything/internal/lang"
@@ -217,13 +218,13 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		Packages: []PackageReport{}, Dependencies: []DependencyReport{},
 	}
 	if !analyzable(lang) {
-		// 本工具只解析 TS/JS、Python、Java、Ruby。C/Go/Kotlin/PHP/C#/
+		// 本工具解析 TS/JS、Python、Java、Ruby、C#。C/Go/Kotlin/PHP/
 		// PowerShell 能被识别，但不假装有 tree-sitter 解析器：给出空计划和
 		// 明确说明，而不是把每个文件记成 parse error。
-		reason := fmt.Sprintf("%s source files under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java and Ruby",
+		reason := fmt.Sprintf("%s source files under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java, Ruby and C#",
 			rustLangName(lang), root)
 		if lang == model.Go {
-			reason = fmt.Sprintf("Go is the target language of this tool, not a source language; nothing under %s is analyzed. Analyze the TypeScript/JavaScript, Python, Java or Ruby code instead", root)
+			reason = fmt.Sprintf("Go is the target language of this tool, not a source language; nothing under %s is analyzed. Analyze the TypeScript/JavaScript, Python, Java, Ruby or C# code instead", root)
 		}
 		report.Warnings = append(report.Warnings, reason)
 		for _, other := range otherLanguages(counts, lang, analyzable) {
@@ -234,8 +235,27 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		return report, nil
 	}
 	packages := discoverPackages(root, lang)
+	// C# 的 record/普通类形状要跨文件收集一次；bridge 用同一套规则。
+	var csharpShapes map[string]csparse.Shape
+	if lang == model.Csharp {
+		csharpShapes = csparse.CollectShapes(root)
+	}
 	// Java 的状态外泄分析要跨文件；index 在每个 Analyze 里只扫一次。
 	var outsideStateIndex []model.Func
+	// C# 的 bin/obj 等构建目录按语言跳过；bin 在别的项目里常放产品脚本，
+	// 因此不能放进全局名单。
+	skip := func(name string) bool {
+		if skipDir(name) {
+			return true
+		}
+		if lang == model.Csharp {
+			switch name {
+			case "bin", "obj", ".vs", "TestResults", "artifacts":
+				return true
+			}
+		}
+		return false
+	}
 	var sources []fileData
 	var tests []fileData
 	summary := Summary{}
@@ -244,7 +264,7 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 			return walkErr
 		}
 		if d.IsDir() {
-			if filePath != root && skipDirs[d.Name()] {
+			if filePath != root && skip(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -286,7 +306,13 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		default:
 			summary.SourceFiles++
 		}
-		unit, perr := parseUnit(unitLang, rel, src)
+		var unit model.Unit
+		var perr error
+		if unitLang == model.Csharp {
+			unit = csparse.ParseWith(rel, src, csharpShapes)
+		} else {
+			unit, perr = parseUnit(unitLang, rel, src)
+		}
 		if perr != nil {
 			info.parseErr = true
 			summary.ParseErrors++
@@ -296,10 +322,10 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 			// 未标注的 .js/.mjs：兄弟 .d.ts 优先，其次 JSDoc；与 bridge 同一路径。
 			langpkg.ApplyAnnotations(root, rel, src, unit.Funcs)
 		}
-		if unitLang == model.Java {
+		if unitLang == model.Java || unitLang == model.Csharp {
 			// 与 bridge/profile 同一口径：读时钟/locale/单例/static 字段的函数，
 			// 以及调用它们的调用者，都在计划里标成保留。
-			outside := gotarget.OutsideStateCalls(model.Java, root, &outsideStateIndex, unit.Funcs)
+			outside := gotarget.OutsideStateCalls(unitLang, root, &outsideStateIndex, unit.Funcs)
 			reasons := gotarget.StateThroughCallsWith(unit.Funcs, outside)
 			for i := range unit.Funcs {
 				if reasons[i] != "" && unit.Funcs[i].Kept == "" {
@@ -315,7 +341,7 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		sources = append(sources, info)
 		return nil
 	}
-	if err := walkpkg.Walk(root, skipDir, walk); err != nil {
+	if err := walkpkg.Walk(root, skip, walk); err != nil {
 		return Report{}, err
 	}
 
@@ -327,7 +353,7 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 				"no %s source files found; the code here looks like %s",
 				rustLangName(lang), rustLangName(detected))
 		}
-		hidden := walkpkg.IgnoredFiles(root, skipDir, extensionsOf(lang))
+		hidden := walkpkg.IgnoredFiles(root, skip, extensionsOf(lang))
 		compiled := compiledFiles(root)
 		switch {
 		case hidden > 0:
@@ -356,7 +382,7 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 	}
 	for _, other := range unsupportedLanguageList(counts, lang) {
 		report.Warnings = append(report.Warnings, fmt.Sprintf(
-			"%d %s source file(s) under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java and Ruby",
+			"%d %s source file(s) under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java, Ruby and C#",
 			other.count, rustLangName(other.lang), root))
 	}
 
@@ -639,6 +665,8 @@ func parseUnit(lang model.Lang, rel string, src []byte) (model.Unit, error) {
 		return pyparse.Parse(rel, src), nil
 	case model.Java:
 		return javaparse.Parse(rel, src), nil
+	case model.Csharp:
+		return csparse.Parse(rel, src), nil
 	default:
 		return langpkg.Parse(lang, rel, src)
 	}
@@ -908,7 +936,7 @@ func ChangedPorts(ports []Port) int {
 	return n
 }
 
-// CrateFor 是依赖在 Go 目标中的对应物：TS/Python/Java 查各自的表，其余
+// CrateFor 是依赖在 Go 目标中的对应物：TS/Python/Java/C# 查各自的表，其余
 // 语言没有 Go 对照表。
 func CrateFor(lang model.Lang, name string) *crates.CrateMatch {
 	switch lang {
@@ -918,6 +946,8 @@ func CrateFor(lang model.Lang, name string) *crates.CrateMatch {
 		return crates.Find("python", name)
 	case model.Java:
 		return crates.Find("java", name)
+	case model.Csharp:
+		return crates.Find("csharp", name)
 	}
 	return nil
 }
@@ -1008,8 +1038,8 @@ func Detect(unit string) (model.Lang, error) {
 	return "", fmt.Errorf("无法判断 %s 的语言；请传 --lang", unit)
 }
 
-// languageOf 按扩展名识别语言。Go/C/Kotlin/PHP/C#/PowerShell 只能被识别，
-// analyze 目前仍只解析 TS/JS、Python、Java、Ruby。
+// languageOf 按扩展名识别语言。Go/C/Kotlin/PHP/PowerShell 只能被识别，
+// analyze 目前解析 TS/JS、Python、Java、Ruby 和 C#。
 func languageOf(file string) (model.Lang, bool) {
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".py":
@@ -1038,7 +1068,7 @@ func languageOf(file string) (model.Lang, bool) {
 
 // analyzable 是 analyze 真正能解析为单元的语言。
 func analyzable(lang model.Lang) bool {
-	return lang == model.Ts || lang == model.Python || lang == model.Java || lang == model.Ruby
+	return lang == model.Ts || lang == model.Python || lang == model.Java || lang == model.Ruby || lang == model.Csharp
 }
 
 // extensionsOf 是语言的源文件扩展名（不带点），用于统计 ignore 规则隐藏
@@ -1053,6 +1083,8 @@ func extensionsOf(lang model.Lang) []string {
 		return []string{"java"}
 	case model.Ruby:
 		return []string{"rb"}
+	case model.Csharp:
+		return []string{"cs"}
 	case model.C:
 		return []string{"c", "h"}
 	case model.Go:
@@ -1061,8 +1093,6 @@ func extensionsOf(lang model.Lang) []string {
 		return []string{"kt", "kts"}
 	case model.Php:
 		return []string{"php"}
-	case model.Csharp:
-		return []string{"cs"}
 	case model.Powershell:
 		return []string{"ps1", "psm1", "psd1"}
 	}

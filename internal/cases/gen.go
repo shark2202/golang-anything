@@ -231,6 +231,11 @@ type Recorded struct {
 	OK        json.RawMessage    `json:"ok"`
 	Err       *string            `json:"err,omitempty"`
 	Callbacks map[string][]Trace `json:"callbacks,omitempty"`
+	// Post marks a case whose driver observed the call's effects: stdout and
+	// the arguments after the call. diff compares both when it is set.
+	Post      bool    `json:"post,omitempty"`
+	ArgsAfter []any   `json:"args_after,omitempty"`
+	Stdout    *string `json:"stdout,omitempty"`
 }
 
 // HasOK 表示该用例是否记录了结果。

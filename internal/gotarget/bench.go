@@ -60,6 +60,7 @@ type BenchOptions struct {
 	Java    string
 	Node    string
 	Ruby    string
+	Dotnet  string
 	// ResolveFrom 与 NodeArgs 只用于 TypeScript/JavaScript 原程序：前者让
 	// Node 从该目录的 node_modules 解析 npm 包，后者把额外参数传给 node。
 	// 其他语言明确报错。
@@ -229,6 +230,21 @@ func benchOriginal(portDir string, m model.Manifest, casesPath string, minMs int
 		}
 		cmd = exec.Command(ruby, driver, "--bench", m.SourceRoot, m.Unit, casesPath, strconv.Itoa(minMs), m.Module)
 		cmd.Env = append(os.Environ(), "CI=1")
+	case model.Csharp:
+		dotnet, err := csharpDotnet(opts.Dotnet)
+		if err != nil {
+			return nil, err
+		}
+		dll, err := prepareCsharpDriver(m, work, dotnet, opts.Timeout)
+		if err != nil {
+			return nil, err
+		}
+		targets := filepath.Join(work, "csharp", "targets.json")
+		if err := writeCsharpTargets(m, targets); err != nil {
+			return nil, err
+		}
+		cmd = exec.Command(dotnet, dll, "--bench", targets, casesPath, strconv.Itoa(minMs))
+		cmd.Env = csharpEnv()
 	case model.Java:
 		java, _, ok := proc.FindJava()
 		if opts.Java != "" {

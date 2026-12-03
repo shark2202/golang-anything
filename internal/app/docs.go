@@ -422,6 +422,9 @@ func unrecordedExamples(repo string, config Config) ([]string, error) {
 	return out, nil
 }
 
+// CLIPath 把提示里的路径写成可以直接粘回 shell 的写法（rust 的 app::cli_path）。
+func CLIPath(path string) string { return shellQuote(path) }
+
 // shellQuote 把一段参数变成可以直接粘回 shell 的写法：只放行常见的无歧义字符，
 // 其余用单引号包住；参数里的单引号按 POSIX 规则拆开并转义。
 func shellQuote(s string) string {

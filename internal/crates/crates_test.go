@@ -18,6 +18,17 @@ func TestFind(t *testing.T) {
 	if m := Find("ruby", "sinatra"); m != nil {
 		t.Fatalf("ruby has no Go table: %+v", m)
 	}
+	for name, crates := range map[string]string{
+		"Newtonsoft.Json":              "encoding/json",
+		"Serilog":                      "log/slog",
+		"Dapper":                       "database/sql",
+		"StackExchange.Redis":          "github.com/redis/go-redis/v9",
+		"Microsoft.Extensions.Logging": "log/slog",
+	} {
+		if m := Find("csharp", name); m == nil || m.Crates != crates {
+			t.Fatalf("csharp %s = %+v, want %s", name, m, crates)
+		}
+	}
 }
 
 func TestLongestPrefix(t *testing.T) {

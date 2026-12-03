@@ -16,6 +16,12 @@ import (
 // Wildcard 匹配任意值。record 在原始程序两次运行不一致时使用它。
 type Wildcard struct{}
 
+// UTF16 是一个无法放进 Go string 的 UTF-16 值（例如孤立代理项）。
+// 它与任何 Go 字符串都不相等，因此 diff 会报差异，known-diffs 是唯一的出路。
+type UTF16 struct {
+	Units []uint16
+}
+
 // Opaque 是源语言能产生但桥接无法建模的值。期望结果是
 // 期望结果是 opaque 的用例会被跳过，而不是判失败。
 type Opaque struct {
@@ -151,6 +157,18 @@ func marker(m map[string]any) (any, bool) {
 			return b, true
 		}
 	}
+	if v, ok := m["$utf16"]; ok {
+		list, _ := v.([]any)
+		units := make([]uint16, 0, len(list))
+		for _, x := range list {
+			n, ok := asInt(x)
+			if !ok {
+				return nil, false
+			}
+			units = append(units, uint16(n))
+		}
+		return UTF16{Units: units}, true
+	}
 	if v, ok := m["$repr"]; ok {
 		s, _ := v.(string)
 		return Opaque{S: s}, true
@@ -168,6 +186,12 @@ func IsOpaque(v any) bool {
 func Equal(want, got any, tol float64) (bool, string) {
 	if _, ok := want.(Wildcard); ok {
 		return true, ""
+	}
+	if w, ok := want.(UTF16); ok {
+		if g, ok := got.(UTF16); ok && reflect.DeepEqual(w.Units, g.Units) {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 UTF-16 %v，实际 %s", w.Units, show(got))
 	}
 	if o, ok := want.(Opaque); ok {
 		if g, ok := got.(Opaque); ok {
@@ -298,6 +322,13 @@ func asFloat(v any) (float64, bool) {
 
 func asInt(v any) (int64, bool) {
 	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := x.Float64(); err == nil && math.Trunc(f) == f {
+			return int64(f), true
+		}
 	case int:
 		return int64(x), true
 	case int8:
@@ -324,9 +355,6 @@ func asInt(v any) (int64, bool) {
 		if math.Trunc(x) == x && x >= math.MinInt64 && x <= math.MaxInt64 {
 			return int64(x), true
 		}
-	case json.Number:
-		i, err := x.Int64()
-		return i, err == nil
 	}
 	return 0, false
 }

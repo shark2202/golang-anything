@@ -85,6 +85,14 @@ func ReadManifest(dir string) (model.Manifest, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return m, fmt.Errorf("%s: %w", ManifestFile, err)
 	}
+	// 旧 manifest 可能保存相对 root；按端口目录解析成绝对路径（rust 的
+	// Manifest::parse），后续命令都在别的目录里运行。
+	if m.Root != "" && !filepath.IsAbs(m.Root) {
+		m.Root = filepath.Join(dir, filepath.FromSlash(m.Root))
+		if abs, err := filepath.Abs(m.Root); err == nil {
+			m.Root = abs
+		}
+	}
 	return m, nil
 }
 

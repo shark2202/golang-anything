@@ -54,6 +54,8 @@ type RecordOptions struct {
 	Pwsh           string
 	Kotlin         string
 	Dotnet         string
+	// ErrorMessages 是 record --messages/--no-messages 的选择；nil 表示不改。
+	ErrorMessages *bool
 	// Module 是 TypeScript/JavaScript 单元要导入的替代模块（如构建产物），
 	// 而不是源文件。其他语言明确报错。
 	Module string
@@ -112,6 +114,12 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 	m, err := ReadManifest(portDir)
 	if err != nil {
 		return res, err
+	}
+	if opts.ErrorMessages != nil && m.ErrorMessages != *opts.ErrorMessages {
+		m.ErrorMessages = *opts.ErrorMessages
+		if err := WriteManifest(portDir, m); err != nil {
+			return res, err
+		}
 	}
 	// rust-anything 把比较设置写在 manifest 里，record 会把这次的
 	// --float-tolerance 记下来；gate 再和 recorded-from.json 的快照对账。
@@ -309,6 +317,19 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 			})
 		} else {
 			entry := map[string]any{"fn": call.Fn, "args": cases.Encode(args)}
+			if base.Post {
+				entry["post"] = true
+				if base.Stdout != nil {
+					entry["stdout"] = *base.Stdout
+				}
+				if len(base.ArgsAfter) > 0 {
+					after := make([]any, len(base.ArgsAfter))
+					for j, a := range base.ArgsAfter {
+						after[j] = cases.Normalize(a)
+					}
+					entry["args_after"] = cases.Encode(after)
+				}
+			}
 			if base.Err != nil {
 				entry["err"] = *base.Err
 			} else {
@@ -540,6 +561,13 @@ func callKey(c cases.Call) string {
 	return string(b)
 }
 
+func sameStringPtr(a, b *string) bool {
+	if (a == nil) != (b == nil) {
+		return false
+	}
+	return a == nil || *a == *b
+}
+
 func sameRun(a, b cases.Recorded) bool {
 	if (a.Err == nil) != (b.Err == nil) {
 		return false
@@ -551,6 +579,9 @@ func sameRun(a, b cases.Recorded) bool {
 		return false
 	}
 	if !reflect.DeepEqual(a.Callbacks, b.Callbacks) {
+		return false
+	}
+	if a.Post != b.Post || !reflect.DeepEqual(a.ArgsAfter, b.ArgsAfter) || !sameStringPtr(a.Stdout, b.Stdout) {
 		return false
 	}
 	ok, _ := cases.Equal(a.Result(), b.Result(), 0)
@@ -627,6 +658,33 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		output, err = proc.Run(cmd, opts.Timeout)
 		if err != nil {
 			return fmt.Errorf("Java 驱动失败：%w\n%s", err, tail(output, 30))
+		}
+		return nil
+	case model.Csharp:
+		dotnet, err := csharpDotnet(opts.Dotnet)
+		if err != nil {
+			return err
+		}
+		dll, err := prepareCsharpDriver(m, work, dotnet, opts.Timeout)
+		if err != nil {
+			return err
+		}
+		driverDir := filepath.Join(work, "csharp")
+		targets := filepath.Join(driverDir, "targets.json")
+		if err := writeCsharpTargets(m, targets); err != nil {
+			return err
+		}
+		cmd := exec.Command(dotnet, dll, targets, casesIn, out)
+		cmd.Dir = work
+		cmd.Env = csharpEnv()
+		wrapped, err := sandboxCommand(cmd, m, work, opts)
+		if err != nil {
+			return err
+		}
+		cmd = wrapped
+		output, err := proc.Run(cmd, opts.Timeout)
+		if err != nil {
+			return fmt.Errorf("C# 驱动失败：%w\n%s", err, tail(output, 30))
 		}
 		return nil
 	}
@@ -715,6 +773,8 @@ func sourceExt(l model.Lang, ext string) bool {
 		}
 	case model.Ruby:
 		return ext == ".rb"
+	case model.Csharp:
+		return ext == ".cs"
 	}
 	return false
 }
@@ -730,19 +790,29 @@ func tail(s string, n int) string {
 // SourceHash 计算单元所在目录中原始文件的指纹。
 func SourceHash(m model.Manifest) (string, error) {
 	unit := filepath.Join(m.Root, filepath.FromSlash(m.Unit))
-	dir := filepath.Dir(unit)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
 	var files []string
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	if m.Lang == model.Csharp {
+		// C# 单元依赖同项目的其他文件；只按单元目录取指纹会漏掉它们。
+		projectDir, _ := csharpUnitProject(m)
+		all, err := csharpSources(m, projectDir)
+		if err != nil {
+			return "", err
 		}
-		ext := filepath.Ext(e.Name())
-		if sourceExt(m.Lang, ext) {
-			files = append(files, filepath.Join(dir, e.Name()))
+		files = all
+	} else {
+		dir := filepath.Dir(unit)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", err
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			ext := filepath.Ext(e.Name())
+			if sourceExt(m.Lang, ext) {
+				files = append(files, filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 	sort.Strings(files)

@@ -120,7 +120,8 @@
 
 ### 4.7 语言与命令覆盖仍很窄
 
-- C、Kotlin、PHP、C#、PowerShell 只接受 `--lang` 名字然后报“尚不支持”。
+- C、Kotlin、PHP、PowerShell 只接受 `--lang` 名字然后报“尚不支持”；C# 已支持
+  public static 方法的 analyze/bridge/record/diff/gate。
 - 实测基线时 `app` 只有 CLI 的 record/replay/drift/front-door；写作期间工作树新增
   `app shadow` 和 whole-app（`analyze --whole-app`、`internal/wholeapp`）。
 - 仍未实现：`shadow`（单元级）、`wire`、`lift`、`enable`/`disable`、`package`、
@@ -139,10 +140,10 @@
 | 定位 | 把多语言代码移植为 Rust，并通过 napi/PyO3/wasm/JNI 等桥回原语言 | 把代码移植为纯 Go，无回桥 |
 | 规模 | 约 76,862 行 Rust，705 提交 | 约 10,700 行 Go，12 提交 |
 | 命令面 | 16 个顶层命令 + 7 个 `app` 子命令 | 10 个顶层命令 + 4 个 `app` 子命令 |
-| 源语言 | 10 个：TS/JS、Python、C、Go、Ruby、Java、Kotlin、PHP、C#、PowerShell | 4 个：TS/JS、Python、Java、Ruby |
+| 源语言 | 10 个：TS/JS、Python、C、Go、Ruby、Java、Kotlin、PHP、C#、PowerShell | 5 个：TS/JS、Python、Java、Ruby、C# |
 | 目标互操作 | 可在原语言里原地替换；`enable`/`disable` 有 kill switch | 纯 Go 包；调用方必须已经是 Go |
 | 验证深度 | record/diff/gate、fuzz、bench、profile、go、shadow、from-tests、pin-clock、whole-app、app shadow/drift、package、rules、report、MCP | record/diff/gate、fuzz、bench、map、doctor、app record/replay/drift/front-door |
-| 真实案例 | ESLint 10,192；Prettier 17,224；ffmpeg 226,447；Fuse 3,414；json-server；C#/PHP/Ruby/C 等 | vercel/ms 240；Fuse 3,414；colorsys 246；JDK 392 |
+| 真实案例 | ESLint 10,192；Prettier 17,224；ffmpeg 226,447；Fuse 3,414；json-server；C#/PHP/Ruby/C 等 | vercel/ms 240；Fuse 3,414；colorsys 246；JDK 392；C# fixture 406 |
 | 工程设施 | 大量 real-world 报告、pitfalls、CI、发布流程 | 4 份文档、无 CI、无 LICENSE、STATUS 与实现有出入 |
 | 已知缺陷 | 有（Unicode、浮点、延迟 ACK 等），但写进 pitfalls 并有回归 | TS 数组、浅用例、gate 作用域、文档过期 |
 

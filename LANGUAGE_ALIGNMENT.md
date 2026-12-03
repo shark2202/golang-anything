@@ -1,6 +1,6 @@
 # 当前语言覆盖对齐
 
-范围：**Python、Java、JavaScript/TypeScript**。Ruby 作为额外适配器保留；C、Kotlin、PHP、C#、PowerShell 不在当前目标。
+范围：**Python、Java、JavaScript/TypeScript、C#**。Ruby 作为额外适配器保留；C、Kotlin、PHP、PowerShell 不在当前目标。
 
 ## 状态
 
@@ -9,6 +9,7 @@
 | Python | ✅ | ✅ | ✅ | ✅ | ✅ | CPython `colorsys` 246/246；WikiSkill 96/96、54/54 |
 | Java | ✅ | ✅ | ✅ | ✅ | ✅ | JDK facade 392/392 |
 | JS/TS | ✅ | ✅ | ✅ | ✅ | ✅ | vercel/ms 240/240；Fuse 3,414/3,414 |
+| C# | ✅ | ✅（纯 Go） | ✅ | ✅ | ✅ | `testdata/csharp` 406/406 |
 
 ## 已验证行为
 
@@ -16,6 +17,7 @@
 TestTSLoop                  PASS
 TestPythonLoop              PASS
 TestJavaLoop                PASS
+TestCSharpLoop              PASS
 TestOfficialVercelMS        PASS
 TestOfficialColorsys        PASS
 TestOfficialJDK             PASS
@@ -29,7 +31,10 @@ TestOfficialFuse            PASS
 - JS/TS：`T[]` 与 `Array<T>` 均可桥接；异步/生成器/泛型/可变参数按规则保留。
   默认参数只展开自包含表达式（字面量、运算、数组/对象、确定性内置调用）；依赖原模块
   运行时的默认值需显式传参。WASM 后端的 enable/disable/单元 shadow 与 c-shared 一致。
-- 三语言都要求 original runtime 可用；缺失时对应测试跳过。
+- C#：只有 public 类的 public static 方法进入单元；实例方法、泛型、async、`ref`/`out`/`in`、
+  `params`、委托、元组、`decimal`、`char` 和自定义 record/class 类型保留。只支持纯 Go 端口
+  （`--kind c-shared`、`enable`/`disable`/`shadow`、`package`、held-out 不适用）。
+- 四种语言都要求 original runtime 可用；缺失时对应测试跳过（C# 需要 .NET SDK）。
 - 端口做 Unicode 大小写时用 `golang.org/x/text/cases`（`cases.Lower/Upper(language.Und)`）：
   Go 标准库的 `strings.ToLower/ToUpper` 不做 final sigma（`ΣΊΣΥΦΟΣ` -> `σίσυφος`）和
   `ß -> SS` 的上下文映射；本仓库的 fixture 端口因此固定依赖 x/text v0.22.0。
@@ -42,21 +47,21 @@ TestOfficialFuse            PASS
 
 ```sh
 cd /Users/mac/rust-anything/golang-anything
-go test ./internal/cli -run 'TestTSLoop|TestPythonLoop|TestJavaLoop|TestOfficial' -count=1 -v
+go test ./internal/cli -run 'TestTSLoop|TestPythonLoop|TestJavaLoop|TestCSharpLoop|TestOfficial' -count=1 -v
 ```
 
 ## 与 rust-anything 的对应
 
-- 三语言的核心闭环 `analyze → bridge → record → diff → gate` 已对齐。
+- 四种语言的核心闭环 `analyze → bridge → record → diff → gate` 已对齐。
 - 目标模型差异（Go 纯包 vs Rust 原生回桥）仍保留。
 - 完整参数/schema、effects、wire/lift、内部 AST 自动映射不在本文件宣称完成。
 
 ## 当前目标完成定义
 
-本目标限定为“当前语言覆盖（Python、Java、JS/TS）的核心移植闭环对齐”，验收项如下，全部通过：
+本目标限定为“当前语言覆盖（Python、Java、JS/TS、C#）的核心移植闭环对齐”，验收项如下，全部通过：
 
-1. 三语言都能 `analyze → bridge → record → diff → gate`。
-2. 三语言 fixture 闭环通过：`TestPythonLoop`、`TestJavaLoop`、`TestTSLoop`。
+1. 四种语言都能 `analyze → bridge → record → diff → gate`。
+2. 四种语言 fixture 闭环通过：`TestPythonLoop`、`TestJavaLoop`、`TestTSLoop`、`TestCSharpLoop`。
 3. 官方案例通过：vercel/ms、Fuse、colorsys、JDK。
 4. 类型方言、保留原因、错误形状、录制/回放/gate 语义一致。
 5. CLI 命令入口 parity：`missing=0`。
@@ -69,5 +74,5 @@ go test ./internal/cli -run 'TestTSLoop|TestPythonLoop|TestJavaLoop|TestOfficial
 - SMTP/DB sink、effects 全量
 - rust-anything 全部参数/JSON schema
 - 内部模块 AST 自动映射
-- C/Kotlin/PHP/C#/PowerShell
+- C/Kotlin/PHP/PowerShell
 - `go` 自动编写 port.go

@@ -206,6 +206,7 @@ func mcpArgv(name string, a map[string]any) ([]string, error) {
 		argv = addNum(argv, a, "time", "--time")
 		argv = addStr(argv, a, "keep", "--keep")
 		argv = addStr(argv, a, "resolve_from", "--resolve-from")
+		argv = addStr(argv, a, "generator", "--generator")
 		if mbool(a, "sandbox") {
 			argv = append(argv, "--sandbox")
 		}

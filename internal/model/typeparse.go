@@ -264,6 +264,104 @@ func ParseJavaType(expr string) Type {
 	return Type{Kind: Any, Opaque: s}
 }
 
+// ParseCsharpType 把 C# 类型映射到方言。桥接无法承载的类型会变成
+// opaque，并保留原拼写作为原因。
+func ParseCsharpType(expr string) Type {
+	s := strings.TrimSpace(expr)
+	if s == "" {
+		return Type{Kind: Any}
+	}
+	// ref/out/in 修饰与 params 不属于类型本身。
+	for {
+		trimmed := s
+		for _, prefix := range []string{"global::", "ref ", "out ", "in ", "params "} {
+			trimmed = strings.TrimPrefix(trimmed, prefix)
+		}
+		trimmed = strings.TrimSpace(trimmed)
+		if trimmed == s {
+			break
+		}
+		s = trimmed
+	}
+	if s == "" {
+		return Type{Kind: Any}
+	}
+	// 值元组在 Go 方言中没有对应物；端口不能静默把它当成对象。
+	if strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") {
+		return Type{Kind: Any, Opaque: s}
+	}
+	if strings.HasSuffix(s, "?") && !strings.HasSuffix(s, "??") {
+		e := ParseCsharpType(strings.TrimSuffix(s, "?"))
+		return Type{Kind: Optional, Elem: &e}
+	}
+	if strings.HasSuffix(s, "[]") {
+		elem := strings.TrimSpace(strings.TrimSuffix(s, "[]"))
+		if elem == "byte" || elem == "Byte" {
+			return Type{Kind: Bytes}
+		}
+		e := ParseCsharpType(elem)
+		if e.Kind == Void {
+			return Type{Kind: Any, Opaque: s}
+		}
+		return Type{Kind: List, Elem: &e}
+	}
+	name, args := SplitGeneric(s)
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.TrimSpace(name)
+	switch name {
+	case "void", "Void":
+		return Type{Kind: Void}
+	case "string", "String":
+		return Type{Kind: String}
+	case "byte", "Byte", "sbyte", "SByte", "short", "Int16", "ushort", "UInt16", "int", "Int32":
+		return Type{Kind: Int32}
+	case "uint", "UInt32", "long", "Int64":
+		return Type{Kind: Int64}
+	case "double", "Double":
+		return Type{Kind: Float64}
+	case "float", "Single":
+		return Type{Kind: Float32}
+	case "bool", "Boolean":
+		return Type{Kind: Bool}
+	case "ulong", "UInt64", "nint", "nuint", "IntPtr", "UIntPtr", "decimal", "Decimal":
+		// 宽于 JSON 安全整数或无法精确往返的数值，桥不承载。
+		return Type{Kind: Any, Opaque: s}
+	case "char", "Char":
+		return Type{Kind: Any, Opaque: s}
+	case "object", "Object", "dynamic":
+		return Type{Kind: Any, Opaque: s}
+	case "List", "IList", "IReadOnlyList", "ICollection", "IReadOnlyCollection", "IEnumerable", "HashSet", "ISet":
+		if len(args) == 0 {
+			return Type{Kind: List, Elem: &Type{Kind: Any}}
+		}
+		e := ParseCsharpType(args[0])
+		return Type{Kind: List, Elem: &e}
+	case "Dictionary", "IDictionary", "IReadOnlyDictionary", "SortedDictionary":
+		if len(args) < 2 {
+			return Type{Kind: Map, Key: &Type{Kind: String}, Elem: &Type{Kind: Any}}
+		}
+		k := ParseCsharpType(args[0])
+		v := ParseCsharpType(args[1])
+		if k.Kind != String {
+			return Type{Kind: Any, Opaque: s}
+		}
+		return Type{Kind: Map, Key: &k, Elem: &v}
+	case "Nullable":
+		if len(args) == 1 {
+			e := ParseCsharpType(args[0])
+			return Type{Kind: Optional, Elem: &e}
+		}
+		return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+	case "Func", "Action", "Predicate", "Comparison", "Converter", "EventHandler", "Delegate":
+		return Type{Kind: Any, Opaque: s}
+	case "Task", "ValueTask", "IAsyncEnumerable", "IEnumerator", "Span", "ReadOnlySpan", "Memory":
+		return Type{Kind: Any, Opaque: s}
+	}
+	return Type{Kind: Any, Opaque: s}
+}
+
 func javaCallback(host string, params []Type, result Type) Type {
 	sig := CallbackSig{Params: params}
 	if result.Kind != Void {

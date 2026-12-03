@@ -60,9 +60,9 @@ python3 scripts/alignment_check.py --write
 - Windows 运行时证据需 CI 首次执行（本机仅交叉编译）
 - 参数/schema、risk/AST 仍有启发式边界：TS/JS 仅展开自包含默认表达式，依赖原模块
   运行时的默认值仍需调用方显式传参；不要宣称任意参数/schema 完全等价
-- C/Kotlin/PHP/C#/PowerShell、Android、发布产物不在当前范围
+- C/Kotlin/PHP/PowerShell、Android、发布产物不在当前范围；C# 已支持纯 Go 端口（无宿主 wrapper）
 - 发布产物：已提供 GoReleaser + tag 工作流；尚未实际打 tag
 
 ## 结论
 
-> 当前 Python/Java/JS-TS 的核心闭环与 Substitutability 主路径已通过独立检查器；不是“所有平台、所有语言、所有启发式完全等价”。
+> 当前 Python/Java/JS-TS/C# 的核心闭环与 Substitutability 主路径已通过独立检查器；不是“所有平台、所有语言、所有启发式完全等价”。C# 只支持纯 Go 端口，范围见 README。

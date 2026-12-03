@@ -16,12 +16,14 @@ import (
 	"golang-anything/internal/analyze"
 	apppkg "golang-anything/internal/app"
 	"golang-anything/internal/audit"
+	"golang-anything/internal/csparse"
 	"golang-anything/internal/goflow"
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/javaparse"
 	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/mcp"
 	"golang-anything/internal/model"
+	"golang-anything/internal/obligations"
 	"golang-anything/internal/proc"
 	"golang-anything/internal/profile"
 	"golang-anything/internal/pyparse"
@@ -65,6 +67,8 @@ func Run(args []string) int {
 		return cmdLog(args[1:])
 	case "selftest":
 		return cmdSelftest(args[1:])
+	case "obligations":
+		return cmdObligations(args[1:])
 	case "new":
 		return cmdNew(args[1:])
 	case "spec":
@@ -111,7 +115,7 @@ func Run(args []string) int {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `golang-anything：把 Python 和 Java 翻译成 Go，并用录制行为证明端口一致。
+	fmt.Fprint(os.Stderr, `golang-anything：把 TypeScript/JavaScript、Python、Java、Ruby 和 C# 翻译成 Go，并用录制行为证明端口一致。
 
 用法：golang-anything <命令> [参数]
 
@@ -145,7 +149,7 @@ func usage() {
   bench <port-dir> [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--json]
       在原始运行时和 Go 端口进程内计时，报告每条函数的 ns/call 和加速比。
 
-  fuzz <port-dir> [--cases 200] [--seed N] [--time SECS] [--keep[=all]] [--resolve-from DIR] [--node-arg ARG] [--json]
+  fuzz <port-dir> [--cases 200] [--seed N] [--time SECS] [--keep[=all]] [--generator CMD] [--resolve-from DIR] [--node-arg ARG] [--json]
       生成新种子输入，跑原始程序并用 Go 端口比较；--keep 追加失败用例，--keep=all 追加全部。
       --resolve-from/--node-arg 只用于 TypeScript/JavaScript 原程序。
 
@@ -165,6 +169,14 @@ func usage() {
       没有未决问题才算 done。
 
   selftest [--lang L]... [--only ID]... [--keep] [--strict] [--json]
+
+  obligations [repo] [--lang L] [--check] [--write] [--json] [--evidence]
+      建立义务账本：原程序的导出/命令/flag/路由/环境变量/错误路径，哪些有录制证据。
+      --check 在还有无证据、未 waive/bind 的义务或未 attest 的家族时退出 1；
+      --write 写 go/OBLIGATIONS.json，--evidence 打印证据（与 --write 一起写文件）。
+  obligations waive <id|pattern>... --reason R [--repo DIR]
+  obligations attest <family>... --reason R [--repo DIR]
+  obligations bind <id|pattern>... --reason R [--repo DIR]
       自检：go/gofmt、JSON schema、MCP prompts、内置 fixture 的 bridge -> record
       -> diff（正确端口通过、错误端口被拒）。
 
@@ -571,12 +583,21 @@ func cmdBridge(args []string) int {
 	if kind == "wasm" && lang != model.Ts {
 		return fail("--kind wasm 只支持 TypeScript/JavaScript 单元；%s 是 %s", unitPath, lang)
 	}
+	if lang == model.Csharp && kind == "c-shared" {
+		return fail("C# 单元不支持 --kind c-shared：Go 目标是直接 import 生成的 Go 代码，不生成 C# P/Invoke 宿主 wrapper；去掉 --kind 使用纯 Go 端口")
+	}
 	var unit model.Unit
+	var csharpShapes map[string]csparse.Shape
+	if lang == model.Csharp {
+		csharpShapes = csparse.CollectShapes(root)
+	}
 	switch lang {
 	case model.Python:
 		unit = pyparse.Parse(unitPath, src)
 	case model.Java:
 		unit = javaparse.Parse(unitPath, src)
+	case model.Csharp:
+		unit = csparse.ParseWith(unitPath, src, csharpShapes)
 	default:
 		u, err := langpkg.Parse(lang, unitPath, src)
 		if err != nil {
@@ -594,8 +615,8 @@ func cmdBridge(args []string) int {
 	// 状态外泄分析（rust-anything 的 bridge::state_through_calls_with）：函数读
 	// 时钟/默认 locale/单例，或者调用别的单元里这样做过的函数时，端口无法携带
 	// 那份状态；理由沿调用链传给调用者，函数留在源语言。
-	if lang == model.Java {
-		// 目前只有 Java 插件会产出状态读取的理由；Python/TS 的类状态由句柄承载，
+	if lang == model.Java || lang == model.Csharp {
+		// Java 与 C# 插件会产出状态读取的理由；Python/TS 的类状态由句柄承载，
 		// 扫描整个仓库只会白跑，也会让大仓库的 bridge 变慢。
 		var outsideIndex []model.Func
 		outside := gotarget.OutsideStateCalls(lang, root, &outsideIndex, unit.Funcs)
@@ -699,6 +720,8 @@ func cmdBridge(args []string) int {
 		sourceRoot = pyparse.SourceRoot(root, unitPath)
 	case model.Java:
 		sourceRoot = javaparse.SourceRoot(root, unitPath)
+	case model.Csharp:
+		sourceRoot = csparse.SourceRoot(root, unitPath)
 	default:
 		sourceRoot = langpkg.SourceRoot(lang, root, unitPath)
 	}
@@ -741,6 +764,9 @@ func cmdBridge(args []string) int {
 		}
 		keptSeen[class.Name+"\x00"+reason] = true
 		m.Kept = append(m.Kept, model.Kept{Name: class.Name, Reason: "class: " + reason, Line: class.Line})
+	}
+	if lang == model.Csharp && len(batchSpecs) > 0 {
+		return fail("--batch 不支持 C# 单元（与 rust-anything 的 C# 插件相同）；批量处理请在 Go 侧按普通函数组合")
 	}
 	seenBatch := map[string]bool{}
 	for _, spec := range batchSpecs {
@@ -1049,6 +1075,8 @@ func cmdRecord(args []string) int {
 	sandbox := fs.Bool("sandbox", false, "把原程序放进沙箱：无网络、仓库只读、CPU 限制")
 	pinClock := fs.Bool("pin-clock", false, "固定 Python 或 Node/JS/TS 单元的挂钟与随机种子")
 	noPinClock := fs.Bool("no-pin-clock", false, "清除已保存的 --pin-clock")
+	messages := fs.Bool("messages", false, "比较完整错误消息（写入 manifest）")
+	noMessages := fs.Bool("no-messages", false, "只比较错误类型（清除 manifest 的 errorMessages）")
 	profile := fs.String("profile", "host", "目标 profile（Go 目标只支持 host）")
 	device := fs.String("device", "", "Android 设备序列号（Go 目标不支持）")
 	floatTolerance := fs.Float64("float-tolerance", 0, "浮点结果的相对容差，保存在 recorded-from.json")
@@ -1070,11 +1098,11 @@ func cmdRecord(args []string) int {
 	pwsh := fs.String("pwsh", "", "pwsh 可执行文件")
 	kotlin := fs.String("kotlin", "", "kotlin 可执行文件")
 	dotnet := fs.String("dotnet", "", "dotnet 可执行文件")
-	if err := fs.Parse(reorder(left, "json", "force", "from-tests", "pin-clock", "no-pin-clock", "ignore-key-order", "no-ignore-key-order", "sandbox")); err != nil {
+	if err := fs.Parse(reorder(left, "json", "force", "from-tests", "pin-clock", "no-pin-clock", "messages", "no-messages", "ignore-key-order", "no-ignore-key-order", "sandbox")); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--from-tests [-- TEST-COMMAND...]] [--pin-clock|--no-pin-clock] [--float-tolerance 0] [--ignore-key-order] [--module FILE] [--resolve-from DIR] [--node-arg ARG] [--profile host] [--runs 2] [--timeout 10m]")
+		return fail("用法：golang-anything record [port-dir] [--count 200] [--inputs FILE] [--from-tests [-- TEST-COMMAND...]] [--pin-clock|--no-pin-clock] [--float-tolerance 0] [--messages|--no-messages] [--ignore-key-order] [--module FILE] [--resolve-from DIR] [--node-arg ARG] [--profile host] [--runs 2] [--timeout 10m]")
 	}
 	if len(testCommand) > 0 && !*fromTests {
 		return fail("`--` 之后的命令是 --from-tests 的测试命令；请同时给出 --from-tests")
@@ -1084,6 +1112,9 @@ func cmdRecord(args []string) int {
 	}
 	if *pinClock && *noPinClock {
 		return fail("--pin-clock 与 --no-pin-clock 不能同时使用")
+	}
+	if *messages && *noMessages {
+		return fail("--messages 与 --no-messages 不能同时使用")
 	}
 	if err := rejectAndroidFlags("record", *profile, *device, nil, 0, "", ""); err != nil {
 		return fail("%v", err)
@@ -1111,9 +1142,18 @@ func cmdRecord(args []string) int {
 			return fail("%v", err)
 		}
 	}
+	var errorMessages *bool
+	if *messages {
+		yes := true
+		errorMessages = &yes
+	} else if *noMessages {
+		no := false
+		errorMessages = &no
+	}
 	res, err := gotarget.Record(portDir, gotarget.RecordOptions{
 		Runs: *runs, Count: *count, Inputs: *inputs, FromTests: *fromTests, TestCommand: testCommand,
-		AllowDropped: *allowDropped, Sandbox: *sandbox,
+		ErrorMessages: errorMessages,
+		AllowDropped:  *allowDropped, Sandbox: *sandbox,
 		PinClock: *pinClock, NoPinClock: *noPinClock,
 		FloatTolerance: *floatTolerance,
 		Module:         *module, ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
@@ -1355,6 +1395,7 @@ func cmdFuzz(args []string) int {
 	secs := fs.Float64("time", 0, "持续运行的秒数；0 表示只跑一轮")
 	keep := &keepModeFlag{}
 	fs.Var(keep, "keep", "把失败用例追加到 cases.jsonl（--keep=all 追加全部）")
+	generator := fs.String("generator", "", "每轮打印 --inputs 格式用例的命令（拿到 SEED/CASES 环境变量）")
 	sandbox := fs.Bool("sandbox", false, "每轮都用 record 的沙箱运行原程序")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	resolveFrom := fs.String("resolve-from", "", "从该文件夹的 node_modules 解析 npm 包（TS/JS）")
@@ -1377,6 +1418,7 @@ func cmdFuzz(args []string) int {
 	}
 	res, err := gotarget.Fuzz(portDir, gotarget.FuzzOptions{
 		Cases: *casesN, Seed: *seed, Time: time.Duration(*secs * float64(time.Second)), Keep: keep.mode,
+		Generator: *generator,
 		Record: gotarget.RecordOptions{
 			Timeout: 10 * time.Minute, Python: *python, Java: *java, Javac: *javac, Node: *node, Ruby: *ruby,
 			ResolveFrom: *resolveFrom, NodeArgs: nodeArgs, Sandbox: *sandbox,
@@ -1420,11 +1462,12 @@ func cmdBench(args []string) int {
 	java := fs.String("java", "", "java 可执行文件")
 	node := fs.String("node", "", "node 可执行文件")
 	ruby := fs.String("ruby", "", "ruby 可执行文件")
+	dotnet := fs.String("dotnet", "", "dotnet 可执行文件（C# 原程序）")
 	if err := fs.Parse(reorder(args, "json", "force")); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything bench [port-dir] [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--json]")
+		return fail("用法：golang-anything bench [port-dir] [--min-ms 200] [--resolve-from DIR] [--node-arg ARG] [--dotnet PATH] [--json]")
 	}
 	portDir := fs.Arg(0)
 	if portDir == "" {
@@ -1432,7 +1475,7 @@ func cmdBench(args []string) int {
 	}
 	res, err := gotarget.Bench(portDir, *minMs, gotarget.BenchOptions{
 		Timeout: 10 * time.Minute, Python: *python, Java: *java, Node: *node, Ruby: *ruby,
-		ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
+		Dotnet: *dotnet, ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
 	})
 	if err != nil {
 		return fail("%v", err)
@@ -1738,6 +1781,7 @@ func cmdAppRecord(args []string) int {
 	dbDump := fs.String("db-dump", "", "每个用例/请求后运行的数据库导出命令")
 	var floatTolerance optionalFloat
 	fs.Var(&floatTolerance, "float-tolerance", "浮点结果的相对容差；0 表示移除")
+	allowLargeTolerance := fs.Bool("allow-large-tolerance", false, "接受高于 1e-6 的 --float-tolerance")
 	var effectKinds, effectEnv, effectResponse multiFlag
 	fs.Var(&effectKinds, "effects", "出站副作用 sink：http、smtp、smtp-raw，可逗号分隔或重复")
 	fs.Var(&effectEnv, "effect-env", "把应用自己的变量指向 sink：VAR=http-url|smtp-host|smtp-port|smtp-url")
@@ -1773,6 +1817,9 @@ func cmdAppRecord(args []string) int {
 	var tolerance *float64
 	if floatTolerance.set {
 		tolerance = &floatTolerance.value
+		if err := gotarget.CheckBoundedTolerance(*tolerance, *allowLargeTolerance); err != nil {
+			return fail("%v", err)
+		}
 	}
 	res, err := apppkg.Record(apppkg.RecordOptions{
 		Repo: repo, Run: run, Inputs: *inputs, Normalize: normalize, Name: *name,
@@ -1911,18 +1958,20 @@ func cmdAppFrontDoor(args []string) int {
 	noCheck := fs.Bool("no-check", false, "只写文件，不构建/回放")
 	force := fs.Bool("force", false, "覆盖内容不同的 go/app/main.go")
 	library := fs.Bool("library", false, "生成可导入的 Go 包而不是可执行文件")
+	var commands multiFlag
+	fs.Var(&commands, "command", "前门子命令；给出时跳过推断，可重复或逗号分隔")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	if err := fs.Parse(reorder(args, "no-check", "json", "force", "library")); err != nil {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		return fail("用法：golang-anything app front-door [repo] [--library] [--no-check] [--json]")
+		return fail("用法：golang-anything app front-door [repo] [--library] [--no-check] [--command NAME] [--json]")
 	}
 	repo := fs.Arg(0)
 	if repo == "" {
 		repo = "."
 	}
-	res, err := apppkg.FrontDoor(apppkg.FrontDoorOptions{Repo: repo, NoCheck: *noCheck, Force: *force, Library: *library})
+	res, err := apppkg.FrontDoor(apppkg.FrontDoorOptions{Repo: repo, NoCheck: *noCheck, Force: *force, Library: *library, Commands: commands})
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -2577,4 +2626,229 @@ func batchScalar(k model.Kind) bool {
 		return true
 	}
 	return false
+}
+
+func cmdObligations(args []string) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "waive":
+			return cmdObligationsWaive(args[1:])
+		case "attest":
+			return cmdObligationsAttest(args[1:])
+		case "bind":
+			return cmdObligationsBind(args[1:])
+		case "fallbacks":
+			return fail("obligations fallbacks：Go 目标的前门目前只写计数日志，没有可核对的 fallback 账本；这个子命令尚未实现")
+		}
+	}
+	fs := flag.NewFlagSet("obligations", flag.ContinueOnError)
+	langFlag := fs.String("lang", "", "源语言；默认检测")
+	check := fs.Bool("check", false, "有阻塞项时退出 1")
+	write := fs.Bool("write", false, "写 go/OBLIGATIONS.json")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	evidence := fs.Bool("evidence", false, "显示证据；与 --write 一起写 go/OBLIGATIONS.evidence.json")
+	if err := fs.Parse(reorder(args, "check", "write", "json", "evidence")); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		return fail("用法：golang-anything obligations [repo] [--lang L] [--check] [--write] [--json] [--evidence]")
+	}
+	if *check && (*write || *evidence) {
+		return fail("--check 不能与 --write/--evidence 同时使用")
+	}
+	repo := fs.Arg(0)
+	if repo == "" {
+		repo = "."
+	}
+	var lang model.Lang
+	if *langFlag != "" {
+		var err error
+		lang, err = parseLang(*langFlag)
+		if err != nil {
+			return fail("%v", err)
+		}
+	}
+	ledger, err := obligations.Build(repo, lang)
+	if err != nil {
+		return fail("%v", err)
+	}
+	ev, err := obligations.CollectEvidence(repo, ledger)
+	if err != nil {
+		return fail("%v", err)
+	}
+	dec, err := obligations.LoadDecisions(repo)
+	if err != nil {
+		return fail("%v", err)
+	}
+	standing := obligations.Check(ledger, ev, dec)
+	if *write {
+		path, err := obligations.WriteLedger(repo, ledger)
+		if err != nil {
+			return fail("%v", err)
+		}
+		if *evidence {
+			if _, err := obligations.WriteEvidence(repo, ev); err != nil {
+				return fail("%v", err)
+			}
+		}
+		if !*asJSON {
+			fmt.Printf("已写入 %s\n", path)
+		}
+	}
+	if *asJSON {
+		var code int
+		switch {
+		case *check:
+			code = printJSON(standing)
+		case *evidence:
+			code = printJSON(ev)
+		default:
+			code = printJSON(ledger)
+		}
+		if *check && !standing.Passed {
+			return 1
+		}
+		return code
+	}
+	if *evidence {
+		printEvidence(ev)
+		if *check && !standing.Passed {
+			return 1
+		}
+		return 0
+	}
+	printLedger(ledger, ev, standing)
+	if *check && !standing.Passed {
+		return 1
+	}
+	return 0
+}
+
+func cmdObligationsWaive(args []string) int {
+	fs := flag.NewFlagSet("obligations waive", flag.ContinueOnError)
+	reason := fs.String("reason", "", "为什么这些义务不需要录制用例")
+	repo := fs.String("repo", ".", "仓库根目录")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() == 0 {
+		return fail("用法：golang-anything obligations waive <id|pattern>... --reason R [--repo DIR]")
+	}
+	ids, err := obligations.Waive(*repo, fs.Args(), *reason)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(map[string]any{"waived": ids, "reason": *reason})
+	}
+	fmt.Printf("已放弃 %d 项：%s\n", len(ids), strings.Join(ids, ", "))
+	return 0
+}
+
+func cmdObligationsAttest(args []string) int {
+	fs := flag.NewFlagSet("obligations attest", flag.ContinueOnError)
+	reason := fs.String("reason", "", "为什么这个家族可以这样相信")
+	repo := fs.String("repo", ".", "仓库根目录")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() == 0 {
+		return fail("用法：golang-anything obligations attest <family>... --reason R [--repo DIR]")
+	}
+	var families []obligations.Family
+	for _, name := range fs.Args() {
+		f, err := obligations.ParseFamily(name)
+		if err != nil {
+			return fail("%v", err)
+		}
+		families = append(families, f)
+	}
+	out, err := obligations.Attest(*repo, families, *reason)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(map[string]any{"attested": out, "reason": *reason})
+	}
+	fmt.Printf("已 attest：%s\n", familyList(out))
+	return 0
+}
+
+func cmdObligationsBind(args []string) int {
+	fs := flag.NewFlagSet("obligations bind", flag.ContinueOnError)
+	reason := fs.String("reason", "", "这项义务由哪个已有实现承担")
+	repo := fs.String("repo", ".", "仓库根目录")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	if err := fs.Parse(reorder(args, "json")); err != nil {
+		return 2
+	}
+	if fs.NArg() == 0 {
+		return fail("用法：golang-anything obligations bind <id|pattern>... --reason R [--repo DIR]")
+	}
+	ids, err := obligations.Bind(*repo, fs.Args(), *reason)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if *asJSON {
+		return printJSON(map[string]any{"bound": ids, "reason": *reason})
+	}
+	fmt.Printf("已绑定 %d 项：%s\n", len(ids), strings.Join(ids, ", "))
+	return 0
+}
+
+func familyList(families []obligations.Family) string {
+	out := make([]string, len(families))
+	for i, f := range families {
+		out[i] = string(f)
+	}
+	return strings.Join(out, ", ")
+}
+
+func printLedger(ledger obligations.Ledger, ev obligations.Evidence, standing obligations.Standing) {
+	fmt.Printf("语言 %s，形态 %s\n", ledger.Language, ledger.Shape)
+	for _, f := range ledger.Families {
+		line := fmt.Sprintf("  %-11s %-12s %d 项", f.Family, f.Completeness, f.Count)
+		if f.Reason != "" {
+			line += "（" + f.Reason + "）"
+		}
+		fmt.Println(line)
+	}
+	uncovered := 0
+	for _, entry := range ev.Obligations {
+		if entry.Uncovered {
+			uncovered++
+		}
+	}
+	fmt.Printf("义务 %d 项，其中没有录制证据的 %d 项\n", len(ledger.Obligations), uncovered)
+	if len(standing.Blockers) == 0 {
+		fmt.Println("standing：通过")
+		return
+	}
+	fmt.Printf("standing：未通过，%d 个阻塞项\n", len(standing.Blockers))
+	for i, b := range standing.Blockers {
+		if i >= 50 {
+			fmt.Printf("  …还有 %d 项\n", len(standing.Blockers)-i)
+			break
+		}
+		if b.ID != "" {
+			fmt.Printf("  [%s] %s：%s\n", b.Kind, b.ID, b.Reason)
+		} else {
+			fmt.Printf("  [%s] %s：%s\n", b.Kind, b.Family, b.Reason)
+		}
+	}
+}
+
+func printEvidence(ev obligations.Evidence) {
+	uncovered := 0
+	for _, entry := range ev.Obligations {
+		if entry.Uncovered {
+			uncovered++
+			fmt.Printf("无证据 %s：%s\n", entry.ID, entry.Candidate)
+			continue
+		}
+		fmt.Printf("有证据 %s：%s\n", entry.ID, strings.Join(entry.Covered, ", "))
+	}
+	fmt.Printf("证据：%d 项义务，%d 项没有证据\n", len(ev.Obligations), uncovered)
 }

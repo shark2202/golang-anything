@@ -2,9 +2,11 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang-anything/internal/analyze"
 	"golang-anything/internal/audit"
@@ -803,5 +805,31 @@ public final class App {
 	}
 	if !strings.HasPrefix(kept["bump"], "reads app state (the static field `hits`)") {
 		t.Fatalf("bump kept = %q", kept["bump"])
+	}
+}
+
+// fuzz --generator takes each round's inputs from the command's stdout and
+// passes SEED/CASES; a failing generator stops the run.
+func TestFuzzGenerator(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	_, port := setupPython(t)
+	res, err := gotarget.Fuzz(port, gotarget.FuzzOptions{
+		Cases: 1, Seed: 1,
+		Generator: `printf '{"fn":"slugify","args":["Hello",5]}\n'`,
+		Record:    gotarget.RecordOptions{Timeout: 2 * time.Minute},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Cases != 1 || res.Failed != 0 {
+		t.Fatalf("generator round = %+v", res)
+	}
+	if _, err := gotarget.Fuzz(port, gotarget.FuzzOptions{
+		Cases: 1, Seed: 2, Generator: "exit 3",
+		Record: gotarget.RecordOptions{Timeout: time.Minute},
+	}); err == nil {
+		t.Fatal("a failing generator was accepted")
 	}
 }

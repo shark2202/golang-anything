@@ -120,6 +120,8 @@ func isManifestFor(lang model.Lang, name string) bool {
 		return name == "pom.xml" || name == "build.gradle" || name == "build.gradle.kts"
 	case model.Ruby:
 		return name == "Gemfile" || strings.HasSuffix(name, ".gemspec")
+	case model.Csharp:
+		return strings.HasSuffix(strings.ToLower(name), ".csproj")
 	}
 	return false
 }
@@ -152,6 +154,9 @@ func defaultSrcRoot(root, dir string, lang model.Lang) string {
 		if exists(join("lib")) {
 			return join("lib")
 		}
+	case model.Csharp:
+		// C# 源文件分布在项目目录下，没有固定的 src 子目录。
+		return dir
 	default:
 		if exists(join("src")) {
 			return join("src")
@@ -193,13 +198,138 @@ func readManifest(path, name string, pkg *packageInfo) {
 		pkg.Deps = append(pkg.Deps, deps...)
 		pkg.DevDeps = append(pkg.DevDeps, dev...)
 	default:
-		if strings.HasSuffix(name, ".gemspec") {
+		if strings.HasSuffix(strings.ToLower(name), ".csproj") {
+			readCsharpProject(path, text, pkg)
+		} else if strings.HasSuffix(name, ".gemspec") {
 			pkg.Name = strings.TrimSuffix(name, ".gemspec")
 			deps, dev := gemNames(text)
 			pkg.Deps = append(pkg.Deps, deps...)
 			pkg.DevDeps = append(pkg.DevDeps, dev...)
 		}
 	}
+}
+
+// readCsharpProject 读取 .csproj：AssemblyName、运行时 PackageReference
+// 与 ProjectReference。构建期工具包（Source Link、分析器、测试 SDK 等）和
+// PrivateAssets="all" 的引用不算运行时依赖。
+func readCsharpProject(path, text string, pkg *packageInfo) {
+	text = stripXMLComments(text)
+	stem := filepath.Base(path)
+	stem = strings.TrimSuffix(stem, filepath.Ext(stem))
+	if name := xmlElement(text, "AssemblyName"); name != "" {
+		pkg.Name = name
+	} else if stem != "" {
+		pkg.Name = stem
+	}
+	for _, tag := range xmlTags(text, "PackageReference") {
+		name := xmlAttr(tag, "Include")
+		if name == "" || strings.Contains(tag, "Condition") {
+			continue
+		}
+		if strings.EqualFold(xmlAttr(tag, "PrivateAssets"), "all") || csharpBuildOnly(name) {
+			continue
+		}
+		if csharpTestPackage(name) {
+			pkg.DevDeps = append(pkg.DevDeps, name)
+			continue
+		}
+		pkg.Deps = append(pkg.Deps, name)
+	}
+}
+
+func stripXMLComments(text string) string {
+	for {
+		start := strings.Index(text, "<!--")
+		if start < 0 {
+			return text
+		}
+		end := strings.Index(text[start+4:], "-->")
+		if end < 0 {
+			return text[:start]
+		}
+		text = text[:start] + text[start+4+end+3:]
+	}
+}
+
+// xmlTags 返回每个 <tag>...</tag> 或 <tag .../> 的开标签文本（含属性），
+// 边解析边跳过注释（调用前已去掉）。
+func xmlTags(text, tag string) []string {
+	var out []string
+	for {
+		start := strings.Index(text, "<"+tag)
+		if start < 0 {
+			return out
+		}
+		rest := text[start+len(tag)+1:]
+		if rest == "" {
+			return out
+		}
+		// `<PackageReferenceUpdate` 不是 `<PackageReference`。
+		if c := rest[0]; c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '>' && c != '/' {
+			text = rest
+			continue
+		}
+		text = text[start:]
+		end := strings.Index(text, ">")
+		if end < 0 {
+			return out
+		}
+		out = append(out, text[:end+1])
+		text = text[end+1:]
+	}
+}
+
+func xmlAttr(tag, name string) string {
+	for _, marker := range []string{name + `="`, name + `='`} {
+		if i := strings.Index(tag, marker); i >= 0 {
+			quote := marker[len(marker)-1]
+			rest := tag[i+len(marker):]
+			if j := strings.IndexByte(rest, quote); j >= 0 {
+				return strings.TrimSpace(rest[:j])
+			}
+		}
+	}
+	return ""
+}
+
+func xmlElement(text, tag string) string {
+	open := "<" + tag + ">"
+	start := strings.Index(text, open)
+	if start < 0 {
+		return ""
+	}
+	rest := text[start+len(open):]
+	end := strings.Index(rest, "</"+tag+">")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:end])
+}
+
+func csharpTestPackage(name string) bool {
+	for _, p := range []string{"xunit", "nunit", "mstest.testframework", "microsoft.net.test.sdk"} {
+		if strings.HasPrefix(strings.ToLower(name), p) {
+			return true
+		}
+	}
+	return false
+}
+
+func csharpBuildOnly(name string) bool {
+	lower := strings.ToLower(name)
+	for _, p := range []string{
+		"microsoft.sourcelink.", "microsoft.netframework.referenceassemblies",
+		"microsoft.netcore.app.ref", "microsoft.aspnetcore.app.ref",
+		"microsoft.codeanalysis.netanalyzers", "microsoft.codeanalysis.publicapianalyzers",
+		"microsoft.codeanalysis.bannedapianalyzers", "stylecop.analyzers",
+		"nerdbank.gitversioning", "minver", "coverlet.", "roslynator.",
+		"sonaranalyzer.", "microsoft.build.", "netstandard.library",
+	} {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func readPackageJSON(text string, pkg *packageInfo) {

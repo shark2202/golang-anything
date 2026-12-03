@@ -39,6 +39,9 @@ golang-anything app replay <repo>            # must stay 100%
 `app front-door --json` reports the commands and flags inferred from successful cases.
 `GOLANG_ANYTHING_FALLBACK_LOG` counts what still runs the original;
 `GOLANG_ANYTHING_NO_FALLBACK=1` turns any fallback into a failure.
+`golang-anything obligations <repo> --check` inventories the original's exports, commands,
+flags and routes and lists what no recorded case exercises; waive/attest/bind are the user's
+decisions, not yours.
 
 ## 4. Move one unit at a time
 

@@ -166,6 +166,11 @@ type RecordResult struct {
 	// rust-anything RecordOutcome 的可选字段。
 	NoArgs          int      `json:"no_args,omitempty"`
 	SkippedExamples []string `json:"skipped_examples,omitempty"`
+	// TrycmdTest、DuplicateInputs 与 SameFailure 是 rust RecordOutcome 的字段；
+	// Go 目标目前不写 trycmd 测试，也不按重复输入/相同失败去重，因此保持为空。
+	TrycmdTest      *string  `json:"trycmd_test,omitempty"`
+	DuplicateInputs []string `json:"duplicate_inputs,omitempty"`
+	SameFailure     *string  `json:"same_failure,omitempty"`
 }
 
 // ReplayOptions 是 app replay 的选项。

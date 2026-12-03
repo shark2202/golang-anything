@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang-anything/internal/csparse"
 	"golang-anything/internal/javaparse"
 	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
@@ -80,6 +81,7 @@ func holdsState(reason string) bool {
 		"reads app state (",
 		"reads the clock (",
 		"reads the default locale (",
+		"prints to standard output",
 	} {
 		if strings.HasPrefix(reason, prefix) {
 			return true
@@ -128,6 +130,8 @@ func OutsideState(lang model.Lang, root string) []model.Func {
 		switch lang {
 		case model.Java:
 			unit = javaparse.Parse(rel, src)
+		case model.Csharp:
+			unit = csparse.Parse(rel, src)
 		case model.Python:
 			unit = pyparse.Parse(rel, src)
 		case model.Ts:
@@ -188,6 +192,8 @@ func extensionsFor(lang model.Lang) []string {
 		return []string{".java"}
 	case model.Python:
 		return []string{".py"}
+	case model.Csharp:
+		return []string{".cs"}
 	case model.Ts:
 		return []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 	}

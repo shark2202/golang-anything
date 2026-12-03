@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -26,11 +28,14 @@ const (
 
 // FuzzOptions 调整一轮或多轮新输入。
 type FuzzOptions struct {
-	Cases  int
-	Seed   int64
-	Time   time.Duration
-	Keep   KeepMode
-	Record RecordOptions
+	Cases int
+	Seed  int64
+	Time  time.Duration
+	Keep  KeepMode
+	// Generator 是每轮自行打印 --inputs 格式用例的命令；它拿到
+	// RUST_ANYTHING_SEED 与 RUST_ANYTHING_CASES（以及 GOLANG_ANYTHING_*）。
+	Generator string
+	Record    RecordOptions
 }
 
 // FuzzRound 是一轮的结果。
@@ -146,10 +151,19 @@ func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 	round := int64(0)
 	for {
 		seed := base + round
-		rng := rand.New(rand.NewSource(seed))
-		calls := cases.GenerateFresh(m.Functions, opts.Cases, rng)
-		if len(calls) == 0 {
-			return res, fmt.Errorf("%s 中没有可桥接的函数", m.Unit)
+		var calls []cases.Call
+		var err error
+		if opts.Generator != "" {
+			calls, err = generatorCalls(opts.Generator, work, seed, opts.Cases, opts.Record.Timeout)
+			if err != nil {
+				return res, err
+			}
+		} else {
+			rng := rand.New(rand.NewSource(seed))
+			calls = cases.GenerateFresh(m.Functions, opts.Cases, rng)
+			if len(calls) == 0 {
+				return res, fmt.Errorf("%s 中没有可桥接的函数", m.Unit)
+			}
 		}
 		in := filepath.Join(work, "fuzz-in.jsonl")
 		var buf strings.Builder
@@ -208,6 +222,82 @@ func Fuzz(portDir string, opts FuzzOptions) (FuzzResult, error) {
 		}
 	}
 	return res, nil
+}
+
+// generatorCalls 运行用户给的输入生成器，读取它写到 stdout 的 JSONL。
+// 输出落到文件而不是管道，避免大轮次占满内存。
+func generatorCalls(command, work string, seed int64, count int, timeout time.Duration) ([]cases.Call, error) {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return nil, fmt.Errorf("--generator 为空：给出打印用例的命令")
+	}
+	outPath := filepath.Join(work, "generator-out.jsonl")
+	errPath := filepath.Join(work, "generator-err.txt")
+	_ = os.Remove(outPath)
+	_ = os.Remove(errPath)
+	outFile, err := os.Create(outPath)
+	if err != nil {
+		return nil, err
+	}
+	defer outFile.Close()
+	errFile, err := os.Create(errPath)
+	if err != nil {
+		return nil, err
+	}
+	defer errFile.Close()
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/C", command)
+	} else {
+		cmd = exec.Command("sh", "-c", command)
+	}
+	cmd.Dir = work
+	cmd.Stdout = outFile
+	cmd.Stderr = errFile
+	cmd.Env = append(os.Environ(),
+		fmt.Sprintf("RUST_ANYTHING_SEED=%d", seed),
+		fmt.Sprintf("RUST_ANYTHING_CASES=%d", count),
+		fmt.Sprintf("GOLANG_ANYTHING_SEED=%d", seed),
+		fmt.Sprintf("GOLANG_ANYTHING_CASES=%d", count),
+	)
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	if err := runFileCommand(cmd, timeout); err != nil {
+		stderr, _ := os.ReadFile(errPath)
+		said := ""
+		if text := strings.TrimSpace(string(stderr)); text != "" {
+			said = "：" + tail(text, 10)
+		}
+		return nil, fmt.Errorf("generator 命令失败（seed %d）%s：%v", seed, said, err)
+	}
+	_ = outFile.Close()
+	errFile.Close()
+	out, err := cases.ReadCalls(outPath)
+	if err != nil {
+		return nil, fmt.Errorf("generator 命令（seed %d）输出的用例无法读取：%w", seed, err)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("generator 命令（seed %d）没有打印任何用例", seed)
+	}
+	return out, nil
+}
+
+// runFileCommand 运行已经接好文件的命令，并在超时后杀掉它。
+func runFileCommand(cmd *exec.Cmd, timeout time.Duration) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(timeout):
+		_ = cmd.Process.Kill()
+		<-done
+		return fmt.Errorf("超时（%s）", timeout)
+	}
 }
 
 func keepFailing(portDir, fuzzCases, output string) (int, error) {

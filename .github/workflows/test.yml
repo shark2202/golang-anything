@@ -31,6 +31,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      # C# 的 record/bench 驱动需要 .NET SDK；安装后 C# 闭环不是 skip。
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
       # --sandbox 的 Linux 分支用 bubblewrap；没有它测试会 skip，skip 审计会红。
       - name: bubblewrap for --sandbox
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
@@ -79,6 +83,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
       - name: Show available runtimes
         run: |
           go version
@@ -86,6 +93,7 @@ jobs:
           node --version
           java -version
           javac -version
+          dotnet --version
           go env CGO_ENABLED CC
       - name: gofmt
         run: test -z "$(gofmt -l .)"
@@ -120,6 +128,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
       - name: Ensure a C compiler for c-shared
         shell: pwsh
         run: |

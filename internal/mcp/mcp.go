@@ -194,7 +194,7 @@ func tools() []any {
 		def("fuzz", "用新种子做差分测试", props(
 			"crate", crate, "cases", integer(), "seed", integer(), "time", num(),
 			"keep", enum("mismatches", "all"), "resolve_from", str(), "sandbox", boolean(),
-			"node_args", strings()), []string{"crate"}),
+			"node_args", strings(), "generator", str()), []string{"crate"}),
 		def("shadow", "生成 drop-in 影子模块（原实现回答，Go 只比较）", props(
 			"crate", crate, "out", str()), []string{"crate"}),
 		def("map", "列出仓库下的端口与状态", props(
@@ -316,6 +316,8 @@ func langArg(s string) model.Lang {
 		return model.Ts
 	case "ruby", "rb":
 		return model.Ruby
+	case "csharp", "cs", "c#":
+		return model.Csharp
 	}
 	return ""
 }

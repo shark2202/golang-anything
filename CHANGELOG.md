@@ -1,5 +1,47 @@
 # Changelog
 
+- 新增 `obligations` 义务账本：`internal/obligations` 从 analyze 的导出与整应用录制建立
+  export/command/flag/route/env/error-path 家族，链接录制证据，读取/写入 `go/` 下的
+  decisions/bindings/DECISIONS.md，`--check` 在每个无证据且未 waive/bind 的义务或未 attest
+  的家族上失败；`waive` 支持精确 id 与 `*` 模式（先按精确 id 比较），`attest` 的指纹随账本
+  变化失效，`bind` 不写 ADR。export 可 complete；命令/flag/路由目前从整应用录制枚举
+  （源码级检测器未移植），env/error-path 为 none-found 需要 attest，fallbacks 子命令未实现。
+  `TestBuildAndEvidence`/`TestWaiveAttestStanding`/`TestBindAndWrite` 覆盖。CLI parity、AST
+  contract（剩余小函数以 adapted 记录差异）和 JSON schema 现在都是 0 缺口；
+  `scripts/alignment_check.py` 通过。
+- CLI parity 再补四项：`record --messages/--no-messages`（把错误消息比较写入 manifest，
+  `gate`/`report`/`bench` 与 `diff` 共用）、`fuzz --generator <command>`（每轮从命令 stdout
+  读取 `--inputs` 用例，带 `RUST_ANYTHING_SEED`/`RUST_ANYTHING_CASES` 与
+  `GOLANG_ANYTHING_*`；非零退出、坏行、空输出都失败）、`app record --allow-large-tolerance`
+  与 `app front-door --command NAME`（跳过子命令推断）。`TestFuzzGenerator` 覆盖生成器成功与
+  失败；`cli_parity.py` 的缺失参数从 5 降到 0，只剩 `obligations` 命令未实现。
+- skill 与 rust-anything 的结构对齐：`SKILL.md`、`whole-app.md`、`new-app.md` 和
+  `languages/{typescript,python,java,ruby,csharp}.md`（项目本地安装，rust 写全局目录），
+  每个语言文件写 Go 目标的类型映射与陷阱；`TestSkillLinksResolveToEmbeddedFiles` 保证文档链接
+  与 `go:embed` 列表一致。C# 的详细规则从 `SKILL.md` 移到了 `languages/csharp.md`，`SKILL.md`
+  只保留入口与 C# 的摘要。
+- 新增 **C# → Go** 支持（与 rust-anything 的 C# 插件同口径）：`internal/csparse` 用
+  tree-sitter 读取 public 类的 public static 方法，`internal/model.ParseCsharpType` 映射
+  `int`/`long`/`float`/`double`/`bool`/`string`/`byte[]`/数组/`List<T>`/`Dictionary<string,T>`/
+  `T?`；public record/普通类按 rust-anything 的形状规则作为 JSON 对象 `map[string]any` 跨桥
+  （无继承、无带参构造、只有自动 get/set 属性、无 public 字段，字段类型可桥接）；实例方法、泛型、async、`ref`/`out`/`in`、`params`、委托、元组、`decimal`、`char`
+  和自定义 record/class 类型写入 `kept`。`record`/`bench` 生成临时控制台项目，用 JSON 反射
+  驱动调用原方法；省略的尾参按 C# 默认值写回录制，Go 端口因此收到原程序实际使用的参数。
+  `dotnet build` 关闭共享编译器和 MSBuild 节点复用（服务进程会继承 stdout 管道，让
+  `proc.Run` 等到超时）；`proc.FindDotnet` 依次尝试 `GOLANG_ANYTHING_DOTNET`、PATH、
+  `/usr/local/share/dotnet`、`/opt/homebrew/share/dotnet` 和 `~/.dotnet`。`analyze` 读取
+  `.csproj` 的 AssemblyName、运行时 `PackageReference`/`ProjectReference` 和 `using`
+  命名空间；驱动项目从 `Directory.Build.props` 继承未写在 csproj 里的设置，并从
+  `Directory.Packages.props` 给中央包管理的引用补版本；crates 表新增 C# 行。`bridge --kind c-shared`、`enable`/`disable`/`shadow`、
+  `package`、`--batch` 与 held-out 对 C# 明确不适用；异常按 .NET 完整类型名记录（嵌套用
+  `+`，如 `System.ArgumentException`），与 rust-anything 一致。C# 录用例带 `post`：
+  驱动截获 `Console.Out` 并在调用后重新编码参数，`diff` 比较 `stdout` 与 `args_after`；
+  `TestCSharpEffectsCatchWrongPort` 证明丢掉打印或原地修改的端口会被拒绝。孤立代理项录成
+  `{"$utf16":[...]}`（cases 与生成的 diff 驱动都认识），`diff` 比较而不是当 opaque 跳过，
+  `TestCSharpLoneSurrogateIsCompared` 固定这个行为。证据：`testdata/csharp` 在 .NET SDK 11.0.100、
+  macOS arm64 上 record 406 条、`diff` 406/406、`gate` 通过（`TestCSharpLoop`）；
+  `internal/csparse`、`internal/model`、`internal/analyze`、`internal/gotarget` 的单元测试
+  覆盖类型、保留原因、csproj 读取和 targets。
 - MCP 工具面补齐到 rust-anything 的 28 个工具（analyze/bridge/refresh/record/build/
   diff/profile/go/enable/disable/report/bench/fuzz/shadow/map/log/rules/package/gate/
   selftest/app_*/new/spec_check）+ Go 的 doctor：工具名与参数用 rust 的 snake_case，

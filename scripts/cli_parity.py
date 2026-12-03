@@ -527,6 +527,7 @@ extra_na = {
         "ruby": "Go 扩展：覆盖宿主运行时路径",
     },
     "bench": {
+        "dotnet": "Go 扩展：C# 原程序的 dotnet 路径",
         "python": "Go 扩展：覆盖宿主运行时路径",
         "java": "Go 扩展：覆盖宿主运行时路径",
         "javac": "Go 扩展：覆盖宿主运行时路径",
@@ -574,6 +575,9 @@ extra_na = {
     },
     "setup": {
         "repo": "Go 扩展：项目本地配置目录",
+    },
+    "obligations": {
+        "evidence": "Go 扩展：证据子模式（与 rust 的 --evidence 对应；解析器未把它认成 Rust 参数）",
     },
     "app front-door": {
         "force": "Go 扩展：覆盖已有 go/app/main.go",

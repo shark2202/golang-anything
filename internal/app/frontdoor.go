@@ -20,6 +20,8 @@ type FrontDoorOptions struct {
 	// Library 生成一个可导入的 Go 包而不是可执行文件；用于以库形式使用、
 	// 没有 main 入口的仓库。HTTP 录制不支持库模式。
 	Library bool
+	// Commands 是调用者给定的前门子命令；非空时跳过从录制推断。
+	Commands []string
 }
 
 // FrontDoorResult 是前门生成和回放的结果。
@@ -37,6 +39,8 @@ type FrontDoorResult struct {
 	Api      []any          `json:"api"`
 	Flags    map[string]any `json:"flags"`
 	Files    []string       `json:"files"`
+	// Notes 是生成前门的说明（rust FrontDoorOutcome.notes）。
+	Notes []string `json:"notes,omitempty"`
 }
 
 // FrontDoor 生成 go/app：CLI 原样转发，HTTP 反向代理到原程序。
@@ -113,6 +117,21 @@ func FrontDoor(opts FrontDoorOptions) (FrontDoorResult, error) {
 		if cases, err := ReadCases(repo); err == nil {
 			commands, flags = inferCLI(cases)
 		}
+	}
+	if len(opts.Commands) > 0 && config.HTTP == nil {
+		seen := map[string]bool{}
+		commands = nil
+		for _, name := range opts.Commands {
+			for _, part := range strings.Split(name, ",") {
+				part = strings.TrimSpace(part)
+				if part == "" || seen[part] {
+					continue
+				}
+				seen[part] = true
+				commands = append(commands, part)
+			}
+		}
+		sort.Strings(commands)
 	}
 	flagMap := make(map[string]any, len(flags))
 	for name, group := range flags {

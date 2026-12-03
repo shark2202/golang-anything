@@ -18,12 +18,36 @@ var skillMD []byte
 //go:embed skill/whole-app.md
 var wholeAppMD []byte
 
+//go:embed skill/new-app.md
+var newAppMD []byte
+
+//go:embed skill/languages/typescript.md
+var langTypeScript []byte
+
+//go:embed skill/languages/python.md
+var langPython []byte
+
+//go:embed skill/languages/java.md
+var langJava []byte
+
+//go:embed skill/languages/ruby.md
+var langRuby []byte
+
+//go:embed skill/languages/csharp.md
+var langCSharp []byte
+
 var skillFiles = []struct {
 	name string
 	data []byte
 }{
 	{"SKILL.md", skillMD},
 	{"whole-app.md", wholeAppMD},
+	{"new-app.md", newAppMD},
+	{filepath.Join("languages", "typescript.md"), langTypeScript},
+	{filepath.Join("languages", "python.md"), langPython},
+	{filepath.Join("languages", "java.md"), langJava},
+	{filepath.Join("languages", "ruby.md"), langRuby},
+	{filepath.Join("languages", "csharp.md"), langCSharp},
 }
 
 // Options 配置 setup。
@@ -198,6 +222,7 @@ func installSkill(res Result, opts Options) (Result, error) {
 		for _, file := range skillFiles {
 			_ = os.Remove(filepath.Join(dir, file.name))
 		}
+		_ = os.Remove(filepath.Join(dir, "languages"))
 		_ = os.Remove(dir)
 		res.Changed = true
 		res.SkillAction = "removed"
@@ -219,7 +244,11 @@ func installSkill(res Result, opts Options) (Result, error) {
 		return res, err
 	}
 	for _, file := range skillFiles {
-		if err := os.WriteFile(filepath.Join(dir, file.name), file.data, 0o644); err != nil {
+		target := filepath.Join(dir, file.name)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return res, err
+		}
+		if err := os.WriteFile(target, file.data, 0o644); err != nil {
 			return res, err
 		}
 	}

@@ -155,7 +155,7 @@ app drift   原始 7/7 + Go 构建 7/7，无漂移
 | 维度 | rust-anything | golang-anything |
 | --- | --- | --- |
 | 目标 | 把应用重写到 Rust，并证明行为不变 | 把函数/导出单元翻译成 Go，并证明行为不变 |
-| 源语言 | TS/JS、Python、Go、Ruby、Java、C、Kotlin、PHP、C#、PowerShell；另有 whole-app | 当前实际支持 TS/JS、Python、Java、Ruby |
+| 源语言 | TS/JS、Python、Go、Ruby、Java、C、Kotlin、PHP、C#、PowerShell；另有 whole-app | 当前实际支持 TS/JS、Python、Java、Ruby、C#（纯 Go 端口） |
 | 桥接方式 | napi、PyO3、JNI、magnus、FFI、wasm 等原生绑定 | 直接 Go import；生成 diff 驱动，无 FFI |
 | 记录/回放 | 完整闭环；JSON path、redact、coverage、known-diffs、from-tests、pin-clock 等 | 核心闭环；录制、回放、浮点容差、redact/json、bench、fuzz |
 | 门禁 | 13 项左右；clippy、ported、unwrap、error-paths 等 | 12 项 Go 专用检查：fmt、vet、build、test、behavior、api、unsafe、panic、literals、tests、recording、size |
@@ -189,8 +189,8 @@ app drift   原始 7/7 + Go 构建 7/7，无漂移
 
 ### 5.1 语言与功能面窄
 
-- 只支持 TS/JS、Python、Java、Ruby。
-- C、Kotlin、PHP、C#、PowerShell 未实现。
+- 支持 TS/JS、Python、Java、Ruby、C#；C# 只覆盖 public static 方法。
+- C、Kotlin、PHP、PowerShell 未实现。
 - 整应用覆盖 CLI/HTTP 黑盒、HTTP shadow、effects/DB；wire/lift、Android profile、
   打包安装未完全实现。
 

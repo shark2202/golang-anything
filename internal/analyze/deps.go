@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"golang-anything/internal/crates"
+	"golang-anything/internal/csparse"
 	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
 )
@@ -57,7 +58,9 @@ func classifyFile(rel string, lang model.Lang) sourceKind {
 			strings.Contains(base, ".spec."),
 			strings.HasSuffix(origBase, "Test.java"),
 			strings.HasSuffix(origBase, "Tests.java"),
-			strings.HasSuffix(origBase, "IT.java"):
+			strings.HasSuffix(origBase, "IT.java"),
+			strings.HasSuffix(origBase, "Test.cs"),
+			strings.HasSuffix(origBase, "Tests.cs"):
 			test = true
 		}
 	}
@@ -101,6 +104,12 @@ func importsOf(lang model.Lang, rel string, src []byte) []importRef {
 		return javaImports(string(src))
 	case model.Ruby:
 		return rubyImports(string(src))
+	case model.Csharp:
+		var out []importRef
+		for _, spec := range csparse.Usings(string(src)) {
+			out = append(out, importRef{spec: spec})
+		}
+		return out
 	}
 	return nil
 }
@@ -241,6 +250,7 @@ type resolver struct {
 	byPath  map[string]int
 	pyMod   map[string]int
 	javaMod map[string]int
+	csMod   map[string]int
 }
 
 type unitMeta struct {
@@ -257,6 +267,7 @@ func newResolver(units []unitMeta) *resolver {
 		byPath:  map[string]int{},
 		pyMod:   map[string]int{},
 		javaMod: map[string]int{},
+		csMod:   map[string]int{},
 	}
 	for i, u := range units {
 		r.byPath[strings.ToLower(u.rel)] = i
@@ -265,6 +276,10 @@ func newResolver(units []unitMeta) *resolver {
 			r.pyMod[u.module] = i
 		case model.Java:
 			r.javaMod[u.module] = i
+		case model.Csharp:
+			if u.module != "" {
+				r.csMod[u.module] = i
+			}
 		}
 	}
 	return r
@@ -281,6 +296,8 @@ func (r *resolver) resolve(from string, u unitMeta, ref importRef) resolution {
 		return r.resolveJava(ref.spec)
 	case model.Ruby:
 		return r.resolveRuby(from, ref.spec)
+	case model.Csharp:
+		return r.resolveCsharp(ref.spec)
 	}
 	return resolution{}
 }
@@ -440,6 +457,54 @@ func (r *resolver) javaModule(spec string) (int, bool) {
 	p := strings.ReplaceAll(spec, ".", "/")
 	for _, base := range []string{p, "src/main/java/" + p, "src/" + p} {
 		if i, ok := r.byPath[strings.ToLower(base+".java")]; ok {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (r *resolver) resolveCsharp(spec string) resolution {
+	first := strings.SplitN(spec, ".", 2)[0]
+	if first == "System" || strings.HasPrefix(spec, "Microsoft.CSharp") || strings.HasPrefix(spec, "Microsoft.VisualBasic") {
+		return resolution{platform: true}
+	}
+	if i, ok := r.csModule(spec); ok {
+		return resolution{unit: i, internal: true, resolved: true}
+	}
+	external := spec
+	if p, ok := crates.LongestPrefix("csharp", spec); ok {
+		external = p
+	} else {
+		parts := strings.Split(spec, ".")
+		if len(parts) > 2 {
+			external = strings.Join(parts[:2], ".")
+		}
+	}
+	return resolution{external: external, resolved: true}
+}
+
+// csModule 解析 `using Acme.Text`（命名空间）与 `using Acme.Text.Slug`
+// （类型）：先按完整命名空间，再逐段去掉成员名，最后按前缀匹配子命名空间。
+func (r *resolver) csModule(spec string) (int, bool) {
+	if i, ok := r.csMod[spec]; ok {
+		return i, true
+	}
+	parts := strings.Split(spec, ".")
+	for end := len(parts) - 1; end >= 1; end-- {
+		candidate := strings.Join(parts[:end], ".")
+		if i, ok := r.csMod[candidate]; ok {
+			return i, true
+		}
+	}
+	prefix := spec + "."
+	for name, i := range r.csMod {
+		if strings.HasPrefix(name, prefix) {
+			return i, true
+		}
+	}
+	p := strings.ReplaceAll(spec, ".", "/")
+	for _, base := range []string{p + ".cs", "src/" + p + ".cs"} {
+		if i, ok := r.byPath[strings.ToLower(base)]; ok {
 			return i, true
 		}
 	}

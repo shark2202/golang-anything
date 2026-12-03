@@ -1,6 +1,6 @@
 # 状态
 
-哪些功能可用，以及最近一次如何检查。更新于 2026-12-02。
+哪些功能可用，以及最近一次如何检查。更新于 2026-12-03。
 
 **已验证**：在本仓库自带的 fixture 上端到端跑通（analyze、bridge、record、diff、gate），
 机器如下。
@@ -13,6 +13,7 @@
 | Python | 已验证 | `testdata/python/textkit/slug.py`，macOS arm64，Python 3.9.6，Go 1.26.11 | 252/252 条用例，gate 通过 |
 | Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`，macOS arm64，Ruby 2.6.10，Go 1.26.11 | 251/251 条用例，gate 通过 |
 | Java | 已验证 | `testdata/java/demo/src/main/java/com/example/TextKit.java`，macOS arm64，Homebrew OpenJDK 27，Go 1.26.11 | 299/299 条用例，gate 通过 |
+| C# | 已验证 | `testdata/csharp/Slug.cs`，macOS arm64，.NET SDK 11.0.100，Go 1.26.11 | 406/406 条用例，gate 通过 |
 | 类/实例方法（Python/Java/TS） | 已验证 | `testdata/sub6/{python,java,ts}`，macOS arm64，Python 3.9.6、Node 24.21.0、OpenJDK 27，Go 1.26.11 | 原调用点逐字节一致；构造/实例方法/字段 property、字符串枚举、`dict[str,list]`/`Map<string,T[]>`/`List<String>`；句柄 release/finalizer/Cleaner 与同句柄并发 |
 
 字符串语料与 rust-anything 的 `STRINGS` 对齐（含 `straße`、`İstanbul`、`ΣΊΣΥΦΟΣ`、
@@ -23,7 +24,10 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 切分、默认参数、负 `maxLength` 切片，以及 `ValueError`。Ruby 单元覆盖 YARD 类型、
 `module_function`、负索引切片，以及 `ArgumentError`。Java 单元覆盖 UTF-16 字符串长度和
 切片、`Character.isLetterOrDigit`、`Locale.ROOT` 小写、`List<String>` 结果、
-`List<Integer>` 参数（泛型容器逐元素转换），以及 `IllegalArgumentException`。
+`List<Integer>` 参数（泛型容器逐元素转换），以及 `IllegalArgumentException`。C# 单元覆盖
+`int`/`string`/`List<int>`/`Dictionary<string,int>`/`int?`/`record Point`、省略的尾参（驱动把默认值写回录制）和 `ArgumentException`；
+读时钟、读 mutable static 字段和非静态方法留在 C#；打印和原地修改参数会被录制并比较
+（`post`/`stdout`/`args_after`）。
 
 ## 官方案例（real-world）
 
@@ -34,15 +38,17 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 392 | 392/392，gate 通过 |
 
-测试：`TestOfficialVercelMS`、`TestOfficialFuse`、`TestOfficialColorsys`、`TestOfficialJDK`；前三者同时运行 `bench --min-ms 10`。选择理由和复现命令见
+测试：`TestCSharpLoop` 覆盖 C# 的 bridge/record/diff/gate；`TestOfficialVercelMS`、
+`TestOfficialFuse`、`TestOfficialColorsys`、`TestOfficialJDK`；前三者同时运行 `bench --min-ms 10`。选择理由和复现命令见
 [`testdata/real/README.md`](testdata/real/README.md)。
 
 ## 命令
 
 | 命令 | 状态 | 说明 |
 | --- | --- | --- |
-| `analyze` | 已验证 | 四种 fixture；默认 Markdown；遍历读取 `.gitignore`/`.ignore`/`.git/info/exclude` 和 git 全局 exclude 文件（含仓库根到扫描目录的上层规则，不读仓库根以上的普通 `.gitignore`；全局文件只在仓库内生效，规则相对进程工作目录），被忽略文件会让警告说明计划为何为空；`record` 的 Java 源码扫描、`app` 的 `--fresh` 快照/文件变化、`record --from-tests` 的静态测试收集共用同一套规则；`--json` 顶层 `schema: rust-anything/analyze@1`、`language`、`summary`、`packages`、`units`、`start_here`、`dependencies`、`warnings`，并保留 Go 的 `target: go`/`root`；`units[]` 按源文件夹分组（与 rust-anything 相同），含 id/package/files/loc/wave/status/bridge/exports/bridgeable/notes 等字段；`file_units[]` 是逐文件兼容视图，保留 path/lang/lines/functions/kept；`loc` 是逻辑行，`lines` 是物理行；`bridge` 用 rust 枚举序列化名（pyo3/jni/fiddle/napi-rs/wasm-bindgen/keep-in-js），`wave`/`internal_deps`/`external_deps`/`fan_in`/`direct_tests` 由导入解析推导（TS/JS、Python、Java、Ruby；其他语言为空）；`risks` 同时输出 rust 的 risk/severity/count/samples 和 Go 的 title/line/text，正则字面量只在真的需要 RE2 之外的特性时算 regex-syntax（变量模式算 dynamic-regex），并按 AST 语义计数（一行多个调用、跨行正则参数、Ruby `def` 记 dynamic-typing、TS 只把类型位置的函数/方法签名记回调，含泛型实参、约束、联合、元组、返回值与多行方法签名；字符串、模板/heredoc 与正则字面量内容不参与），新增日期解析、空引用、回调、数组参数、Java `hashCode`/regex import 等可测启发式；就绪度/优先级公式与 rust 一致；包名/源码根读取 package.json、pyproject/setup/setup.cfg（含单行 install_requires、optional-dependencies、extras_require、setuptools dynamic file/attr 列表、setup.py `open(...).splitlines()`，以及 flit/hatch/poetry dev 组/pdm 后端配置）、requirements.txt（含 `-r`）、pom/Gradle（忽略注释；支持 `libs.versions.toml` 版本目录、`bundles`（数组可跨行）/plugin 别名、`add(...)`、`group`/`name`、pom `${properties}`）、Gemfile/gemspec（区分开发依赖）；混合语言为每种未分析语言给出带数量的警告，Go 目标语言明确说明不解析；`--whole-app --json` 把 `whole_app` 嵌进普通 analyze JSON（与 rust-anything 的 Report.whole_app 同形，`dependencies[].go_module` 是 Go 扩展；入口保留清单/JSON 顺序（package.json bin 保留键顺序，代码入口按路径），pyproject 脚本支持带引号的名字，Electron 应用给出桌面外壳决定；决策 id/顺序/topic 与 rust 相同）；`--out/-o`；默认 `.` |
-| `bridge` | 已验证 | 四种 fixture；状态外泄分析：读时钟/默认 locale/单例、mutable static 字段（或调用这样的函数）会留在源语言，理由沿调用链传播；bridge、analyze、profile 同一口径（`TestBridgeKeepsStateReadersAndCallers`、`TestAnalyzeJavaStateThroughCalls`、`TestExportsJudgedJavaStateChain`、`TestJavaStaticFieldContext`）；未标注的 `.js`/`.mjs` 在 bridge 前用兄弟 `.d.ts`、其次 JSDoc 补类型（与 analyze、profile 同一路径；`TestBridgeJSDocTypes`、`TestApplyJSDocTypesUntypedJS`、`TestExportsJudgedUsesJSDoc`）；`-o`、`--name`、`--keep name[:reason]`、`--force`、`--batch function:param`（生成 Go 包内的并行 `Run`/`Rank` 批处理类，manifest 写入 `batches`）、`--units`（Go 扩展：一次 bridge 多个单元，rust 用多次 bridge）、`--end-state replace|bindings|scaffold`（写 manifest 的 `end_state`）；生成的包能通过 `go build`；`--kind c-shared` 为 Python/Java/TS 生成 ctypes/JNA/ffi-napi wrapper 与 ABI 探针（S2）；`--kind wasm`（仅 TS/JS）生成 `wasm/`（`js && wasm`，syscall/js 暴露 GoCall/GoFree）与 `wrapper/wasm/` JS 门面，并构建 `.wasm`（S5）；类/枚举生成不透明句柄协议与保持原类 API 的 Python/Java/Node wrapper（S6），不支持继承/重载/静态/访问器/可变参数等时写入 `kept` |
+| `analyze` | 已验证 | 四种 fixture；默认 Markdown；遍历读取 `.gitignore`/`.ignore`/`.git/info/exclude` 和 git 全局 exclude 文件（含仓库根到扫描目录的上层规则，不读仓库根以上的普通 `.gitignore`；全局文件只在仓库内生效，规则相对进程工作目录），被忽略文件会让警告说明计划为何为空；`record` 的 Java 源码扫描、`app` 的 `--fresh` 快照/文件变化、`record --from-tests` 的静态测试收集共用同一套规则；`--json` 顶层 `schema: rust-anything/analyze@1`、`language`、`summary`、`packages`、`units`、`start_here`、`dependencies`、`warnings`，并保留 Go 的 `target: go`/`root`；`units[]` 按源文件夹分组（与 rust-anything 相同），含 id/package/files/loc/wave/status/bridge/exports/bridgeable/notes 等字段；`file_units[]` 是逐文件兼容视图，保留 path/lang/lines/functions/kept；`loc` 是逻辑行，`lines` 是物理行；`bridge` 用 rust 枚举序列化名（pyo3/jni/fiddle/napi-rs/wasm-bindgen/keep-in-js），`wave`/`internal_deps`/`external_deps`/`fan_in`/`direct_tests` 由导入解析推导（TS/JS、Python、Java、Ruby、C#；其他语言为空）；`risks` 同时输出 rust 的 risk/severity/count/samples 和 Go 的 title/line/text，正则字面量只在真的需要 RE2 之外的特性时算 regex-syntax（变量模式算 dynamic-regex），并按 AST 语义计数（一行多个调用、跨行正则参数、Ruby `def` 记 dynamic-typing、TS 只把类型位置的函数/方法签名记回调，含泛型实参、约束、联合、元组、返回值与多行方法签名；字符串、模板/heredoc 与正则字面量内容不参与），新增日期解析、空引用、回调、数组参数、Java `hashCode`/regex import 等可测启发式；就绪度/优先级公式与 rust 一致；包名/源码根读取 package.json、pyproject/setup/setup.cfg（含单行 install_requires、optional-dependencies、extras_require、setuptools dynamic file/attr 列表、setup.py `open(...).splitlines()`，以及 flit/hatch/poetry dev 组/pdm 后端配置）、requirements.txt（含 `-r`）、pom/Gradle（忽略注释；支持 `libs.versions.toml` 版本目录、`bundles`（数组可跨行）/plugin 别名、`add(...)`、`group`/`name`、pom `${properties}`）、Gemfile/gemspec（区分开发依赖）；混合语言为每种未分析语言给出带数量的警告，Go 目标语言明确说明不解析；`--whole-app --json` 把 `whole_app` 嵌进普通 analyze JSON（与 rust-anything 的 Report.whole_app 同形，`dependencies[].go_module` 是 Go 扩展；入口保留清单/JSON 顺序（package.json bin 保留键顺序，代码入口按路径），pyproject 脚本支持带引号的名字，Electron 应用给出桌面外壳决定；决策 id/顺序/topic 与 rust 相同）；`--out/-o`；默认 `.` |
+| `bridge` | 已验证 | 四种 fixture；状态外泄分析：读时钟/默认 locale/单例、mutable static 字段（或调用这样的函数）会留在源语言，理由沿调用链传播；bridge、analyze、profile 同一口径（`TestBridgeKeepsStateReadersAndCallers`、`TestAnalyzeJavaStateThroughCalls`、`TestExportsJudgedJavaStateChain`、`TestJavaStaticFieldContext`）；未标注的 `.js`/`.mjs` 在 bridge 前用兄弟 `.d.ts`、其次 JSDoc 补类型（与 analyze、profile 同一路径；`TestBridgeJSDocTypes`、`TestApplyJSDocTypesUntypedJS`、`TestExportsJudgedUsesJSDoc`）；`-o`、`--name`、`--keep name[:reason]`、`--force`、`--batch function:param`（生成 Go 包内的并行 `Run`/`Rank` 批处理类，manifest 写入 `batches`）、`--units`（Go 扩展：一次 bridge 多个单元，rust 用多次 bridge）、`--end-state replace|bindings|scaffold`（写 manifest 的 `end_state`）；生成的包能通过 `go build`；`--kind c-shared` 为 Python/Java/TS 生成 ctypes/JNA/ffi-napi wrapper 与 ABI 探针（S2），
+C# 只支持纯 Go 端口并明确拒绝 `--kind c-shared`；`--kind wasm`（仅 TS/JS）生成 `wasm/`（`js && wasm`，syscall/js 暴露 GoCall/GoFree）与 `wrapper/wasm/` JS 门面，并构建 `.wasm`（S5）；类/枚举生成不透明句柄协议与保持原类 API 的 Python/Java/Node wrapper（S6），不支持继承/重载/静态/访问器/可变参数等时写入 `kept` |
 | `record` | 已验证 | 四种 fixture；`--count 200`、`--inputs`、`--float-tolerance`（必须在 [0,1) 内）、`--allow-large-tolerance`（高于 1e-6 的容差必须点名）、`--runs`、`--timeout`；`--from-tests -- <command>` 执行 Python 或 TS/JS 测试：Python 用 `sitecustomize` 导入钩子捕获真实调用（变量、helper 里的调用也能捕获，`TestCaptureRunsTestCommand`/`TestRecordFromTestsRunsCommand`），TS/JS 给源文件追加捕获块并在结束后恢复（`TestRecordTSCapturesTestCalls`）；不带命令时 Python 退回读取 `test_*.py`/`*_test.py` 的字面量调用，TS/JS 明确要求测试命令；`--pin-clock`/`--no-pin-clock` 固定 Python（`sitecustomize`）或 Node/JS/TS（`NODE_OPTIONS=--require`）单元，把 `pinClock` 写入 `recorded-from.json`，重新录制和 `fuzz` 沿用；`--ignore-key-order` 把 `ignoreKeyOrder` 写入 manifest，`--no-ignore-key-order` 明确报错；`--module`/`--resolve-from`/`--node-arg` 只在 TS/JS 上实现（`TestRecordModuleImportsBuiltFile`、`TestRecordResolveFromNodeModules`），其他语言明确报错；`--profile`/`--device` 接受后明确报错（Go 无 Android 绑定）；展开 Python 默认参数与 TS/JS 自包含默认表达式（字面量、`-1`/`2*3`、数组/对象字面量、`Math.max(...)` 等确定性内置调用；`TestTSNonLiteralDefaultExpressions`），依赖原始模块/导入绑定、`undefined`、模板替换、`new`/`this`/`await` 的表达式不生成省略调用；报告通配；保存源码和用例指纹；录制里出现秘密环境变量的值（名字含 `*TOKEN*`/`*SECRET*` 等且值 ≥8 字符）时拒绝录制，删除新录制或恢复不含秘密的旧录制（`TestRecordRefusesEnvironmentSecrets`） |
 | `diff` | 已验证 | 四种 fixture；246/246、252/252、251/251 和 299/299；默认 `.`；`--redact`、`--float-tolerance`+`--allow-large-tolerance`（与 record 相同的界：必须在 [0,1) 内，高于 1e-6 必须点名）、`--json`（rust 字段 `total`/`passed`/`failed`/`missing`/`mismatches`/`groups`/`stale_known`/`accepted`/`trend`；空 `missing`/`mismatches` 也输出数组；有 `port.go` 时 `trend` 记录最近几次修改的通过数；Go 端口缺少函数会先构建失败，`missing` 通常为空；`schema`/`skipped`/`sourceChanged`/`coverage`/`output` 是 Go 扩展）、`--ignore-key-order`、`--error-messages`；差异列表和汇总；回放时把 `pinClock` 的 `GOLANG_ANYTHING_NOW_MS`/`GOLANG_ANYTHING_SEED`/`TZ=UTC` 写进端口环境；`--profile`/`--device`/`--jni-libs`/`--module`/`--node-arg` 接受后明确报错 |
 | `bench` | 已验证 | vercel/ms、colorsys、Jdk、Ruby fixture；`--min-ms 200`、`--resolve-from`/`--node-arg`（TS/JS 原程序；其他语言报错）、`--json`；JSON 是 rust 的 `BenchRow[]`（`fn`/`cases`/`original_ns`/`rust_ns`/`speedup`/`failing`），`origCalls`/`origTotalNs`/`goCalls`/`goTotalNs` 是 Go 扩展；回放录制用例标记 failing；叶子函数通常更慢 |
@@ -58,9 +64,10 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 | `clean` | 已验证 | 删除 `.golang-anything`；`--dry-run`、`--json` |
 | `report` | 已验证 | Markdown+SVG+bench 卡片；`--min-ms`、`--resolve-from`/`--node-arg`（TS/JS 原程序）、`--no-diff`、`--json`；无 bench 时用 `BuildReport` 包装 |
 | `rules` | 已验证 | `RULES.md` add/列出/去重；`--json` 同时输出 `file`/`skipped`（rust 同形） |
+| `obligations` | 部分实现 | 账本/证据/standing/waive/attest/bind 已实现，写 `go/OBLIGATIONS.json`、`go/OBLIGATIONS.evidence.json`、`go/obligations-decisions.toml`、`go/obligations-bindings.toml` 与 `go/DECISIONS.md`；export 从源码完整读取，命令/flag/路由从整应用录制枚举（源码级检测器尚未移植），env/error-path 需要 attest；`--check/--write/--json/--evidence` 与 rust 同形；fallbacks 子命令未实现，`app lift` 仍以回退计数判定 |
 | `mcp` | 已验证 | stdio initialize/tools/list/tools/call/prompts/list/prompts/get；28 个工具与 rust 同名、同参数（analyze/bridge/refresh/record/build/diff/profile/go/enable/disable/report/bench/fuzz/shadow/map/log/rules/package/gate/selftest/app_*/new/spec_check），外加 Go 的 doctor；工具调用映射到同一条 CLI（`mcpCall`），不另有一套语义；prompts 为 port_unit/port_whole_app |
 | `profile` | 已验证 | Python cProfile / Node CPU profile / Java JFR；`--timeout`、`--lang`（python/node/java）、`--json` |
-| `setup` | 已验证 | 项目本地 `.mcp.json` / `.codex/config.toml`，并为 claude/codex 写项目本地 workflow skill（`.claude/skills/golang-anything/SKILL.md` 等；Cursor 不读 skill）；`--agent` 可重复/逗号分隔；`--dry-run`、`--remove`；覆盖前写 `.golang-anything.bak`，`--no-backup` 跳过；JSON 同时输出 `command`/`changes`/`dry_run` 与 `skill`/`skill_action`（rust 同形） |
+| `setup` | 已验证 | 项目本地 `.mcp.json` / `.codex/config.toml`，并为 claude/codex 写项目本地 workflow skill（`SKILL.md`、`whole-app.md`、`new-app.md` 与 `languages/*.md`；Cursor 不读 skill）；`--agent` 可重复/逗号分隔；`--dry-run`、`--remove`；覆盖前写 `.golang-anything.bak`，`--no-backup` 跳过；JSON 同时输出 `command`/`changes`/`dry_run` 与 `skill`/`skill_action`（rust 同形） |
 | `log` | 已验证 | 读取 `go/audit.jsonl`：time/command/change/unit/crate/crate_dir/functions/files/forced/selection/skipped_gate/cases/gate/routes/units/version/commit/notes，与 rust 的 `rust/audit.jsonl` 同字段；enable/disable/gate/app wire/app lift 写入；`--json` 带 schema |
 | `selftest` | 已测试 | go/gofmt、checked-in schema 编译、MCP prompts；Python 与 TS/JS 各一套内置 fixture（Python `add`/`shout`/`half`，TS `shout`/`grade`/`half`；TS 的 held-out 固定 seed=1）。植入矩阵：**caught 30 / known-gap 4 / passed 8（42 行）**。TS 的 `differs-outside-recording` 与 `marked-legacy-recording` 由 `gate --held-out` 真正抓住；Python 侧按 rust 的期望记为 Gap（无 held-out）；`prints-extra-output` 两种语言都是 rust 同样的已知缺口。确定性清单见 SELFTEST_MATRIX.md；`--lang/--only/--keep/--strict/--json`；缺运行时记 skipped，不假通过 |
 | `new` | 已验证 | 空目录写 go.mod/main.go、spec/SPEC.md、spec/RULES.md、spec/cases（hello 示例）与 .gitignore；spec check 可立即运行 |
@@ -146,9 +153,12 @@ rust-anything 5.0.1（`main`，`6617916`）时三项缺口都是 0 —— 本仓
   `gate --json` 的 `behavior.matched/total` 与 `comparison.known_diffs` 由真实回放固定；
   `log` 的 enable/disable/app wire/app lift 逐命令写入并断言（含 `app lift` 的 `units`）。
 
-没有 `node`、`ruby`、可运行的 JDK，或 JDK 不在 `PATH` 与 `/opt/homebrew/opt/openjdk/bin`
-时，对应闭环跳过；也没有可运行的 `python3`/`python` 时 Python 闭环跳过。C、Kotlin、PHP、C#、
-PowerShell 适配器尚未实现；`--lang` 接受名字但会明确报“尚不支持”。
+没有 `node`、`ruby`、可运行的 JDK、可运行的 .NET SDK，或 JDK 不在 `PATH` 与
+`/opt/homebrew/opt/openjdk/bin` 时，对应闭环跳过；也没有可运行的 `python3`/`python` 时
+Python 闭环跳过。C、Kotlin、PHP、PowerShell 适配器尚未实现；`--lang` 接受名字但会明确
+报“尚不支持”。C# 的 record/bench 使用 `proc.FindDotnet`（`GOLANG_ANYTHING_DOTNET` → PATH 上的
+`dotnet` → `/usr/local/share/dotnet`、`/opt/homebrew/share/dotnet`、`~/.dotnet`），
+`--dotnet` 可显式指定。
 
 ## 平台 CI
 
@@ -170,13 +180,14 @@ WASM 构建在运行 `go build -o` 前把端口目录变成绝对路径，避免
 
 ## 当前语言覆盖
 
-Python、Java、JS/TS 的 analyze/bridge/record/diff/gate 已对齐并通过测试；边界见
-`LANGUAGE_ALIGNMENT.md`。Ruby 额外保留；其他语言不在当前目标。
+Python、Java、JS/TS、C# 的 analyze/bridge/record/diff/gate 已对齐并通过测试；边界见
+`LANGUAGE_ALIGNMENT.md`。Ruby 额外保留；其他语言不在当前目标。C# 不支持实例类、自定义
+record/class 参数、c-shared 宿主 wrapper、switch/shadow、package 和 held-out 输入。
 
 Rust→Go 的 AST 契约真实缺口从 95 降到 0：`from_tests::capture` 现在会执行测试命令并通过
 Python 导入钩子捕获真实调用（无命令时保留保守的字面量静态解析）；`profile::mostly_waits`
 在 Python/Node 上按函数归属子进程等待，Java 的 JFR 无法暴露阻塞等待，在 `notes` 中明确说明。
-C/C#/Kotlin/PHP/PowerShell 插件与 Android 按目标不适用处理，不计缺口。JS/TS 侧新增 SFC
+C/Kotlin/PHP/PowerShell 插件与 Android 按目标不适用处理，不计缺口；C# 已有源语言插件。JS/TS 侧新增 SFC
 `<script>` 提取、导入/平台扫描、导出类与本地类型、JSDoc、tsconfig 路径别名、npm 包 →
 Go module 对照表；Python 新增 dataclass 类型与 numba/Cython/JAX 装饰器识别；Java 新增
 声明类/方法名拆分的 `Receiver`。

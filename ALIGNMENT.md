@@ -139,10 +139,11 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 
 | rust-anything 模块（公共项） | golang-anything 包（导出项） | 状态 | 已对齐 / 差距 |
 | --- | --- | --- | --- |
-| `lang/mod.rs`（23） | `internal/model`（41）、`internal/pyparse`（3）、`internal/javaparse`（2） | 🟡 | `Lang`、类型方言、函数/参数、manifest 已对齐；只支持 Python/Java 发现 |
+| `lang/mod.rs`（23） | `internal/model`（41）、`internal/pyparse`（3）、`internal/javaparse`（2）、`internal/csparse`（2） | 🟡 | `Lang`、类型方言、函数/参数、manifest 已对齐；发现支持 Python/Java/C# |
 | `lang/python.rs`（9） | `internal/pyparse`（3） | ✅ | 顶层 `def`、注解、默认值、`__all__`、风险 |
 | `lang/java.rs`（9） | `internal/javaparse`（2） | ✅ | public static 方法、类型、重载/实例方法保留 |
-| 其余 `lang/*.rs`（C、Go、Ruby、Kotlin、PHP、C#、PowerShell，共 72） | — | ❌ | 缺少源语言插件 |
+| `lang/csharp.rs`（10） | `internal/csparse`（2） | 🟡 | public 类的 public static 方法、类型、默认参数、重载/实例/泛型/async/ref 保留；自定义 record/class 参数不桥接 |
+| 其余 `lang/*.rs`（C、Go、Ruby、Kotlin、PHP、PowerShell，共 72） | — | ❌ | 缺少源语言插件 |
 | `ts/*`（45） | — | ❌ | 没有 oxc 等价物；Python/Java 用手写解析器 |
 | `analyze.rs`（15） | `internal/analyze`（6） | 🟡 | 单元分组、风险（字面量正则按 RE2 特性判定）、就绪度、优先级、起点、依赖图、包元数据、混合语言警告、`.gitignore`/`.ignore`/全局 exclude 遍历、whole_app 嵌入已对齐；入口点识别仍简化 |
 | `bridge.rs`（28） | `internal/gotarget` + `internal/model` | 🟡 | 导出过滤、类型映射、签名、`--keep`、`--batch function:param`、`--units`；缺别名/导入解析，`--as-json`/`--allocator` 为目标模型 N/A |
@@ -225,7 +226,7 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | Ruby | `src/lang/ruby.rs`、magnus | `internal/lang/ruby.go` + `internal/drivers/ruby.go` | ✅ 核心 |
 | Kotlin | `src/lang/kotlin.rs`、JNI | — | ❌ |
 | PHP | `src/lang/php.rs`、FFI | — | ❌ |
-| C# | `src/lang/csharp.rs`、P/Invoke | — | ❌ |
+| C# | `src/lang/csharp.rs`、P/Invoke | `internal/csparse` + `internal/drivers/csharp.go`（JSON 反射驱动） | ✅ 核心（纯 Go 端口；无 P/Invoke wrapper） |
 | PowerShell | `src/lang/powershell.rs`、P/Invoke | — | ❌ |
 | 目标 | Rust（`Cargo.toml`、`lib.rs`、`port.rs`） | Go（`go.mod`、`port.go`，diff 直接 import） | ✅/🟡 |
 
@@ -283,7 +284,7 @@ app wire/app lift 落盘）、`selftest`（内置 fixture + 17 条植入 bug 矩
 
 ### P3：更多源语言
 
-TypeScript/JavaScript、C、Ruby、Kotlin、PHP、C#、PowerShell。每种语言需要：
+TypeScript/JavaScript、C、Ruby、Kotlin、PHP、PowerShell。每种语言需要：
 发现/导出、类型方言、录制驱动、diff 驱动、风险目录、保留原因。
 
 ## 7. 结论
@@ -446,13 +447,13 @@ CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下�
 | C | ❌ 待实现 | `--lang c` 明确报“尚不支持” |
 | Kotlin | ❌ 待实现 | 同上 |
 | PHP | ❌ 待实现 | 同上 |
-| C# | ❌ 待实现 | 同上 |
+| C# | ✅ 406/406 | `internal/csparse`、`internal/drivers/csharp.go`、`TestCSharpLoop`（需要 .NET SDK） |
 | PowerShell | ❌ 待实现 | 同上 |
 | Go | ➖ 用户要求排除 | — |
 | Rust | ➖ 目标语言 | — |
 
-`--lang` 与 `record` 的运行时参数已接入；C/Kotlin/PHP/C#/PowerShell 的解析器、录制驱动
-和 gate 尚未实现。
+`--lang` 与 `record` 的运行时参数已接入；C/Kotlin/PHP/PowerShell 的解析器、录制驱动
+和 gate 尚未实现。C# 只支持纯 Go 端口，不生成 P/Invoke 宿主 wrapper。
 
 
 ## 16. 官方案例验证（当前目标）

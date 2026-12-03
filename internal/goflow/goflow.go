@@ -232,6 +232,8 @@ func langArg(s string) model.Lang {
 		return model.Ts
 	case "ruby", "rb":
 		return model.Ruby
+	case "csharp", "cs", "c#":
+		return model.Csharp
 	}
 	return ""
 }

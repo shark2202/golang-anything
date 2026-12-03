@@ -20,3 +20,8 @@ golang-anything/internal/cli::TestRubyLoop                      # ruby not insta
 golang-anything/internal/proc::TestFindPythonSkipsNonWorkingOverride
 # Java profile needs a JDK with jfr; not every runner has one.
 golang-anything/internal/profile::TestProfileJavaCommand
+
+# The .NET SDK is installed on CI; on a machine without it the C# loop skips.
+golang-anything/internal/cli::TestCSharpLoop                      # dotnet not installed
+golang-anything/internal/cli::TestCSharpEffectsCatchWrongPort     # dotnet not installed
+golang-anything/internal/cli::TestCSharpLoneSurrogateIsCompared   # dotnet not installed

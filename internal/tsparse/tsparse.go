@@ -1,11 +1,11 @@
 // Package tsparse is a pure-Go tree-sitter adapter shared by the Python,
-// Java and TypeScript/JavaScript front ends.
+// Java, TypeScript/JavaScript and C# front ends.
 //
 // It wraps github.com/odvcencio/gotreesitter so the language packages only
 // deal in syntax: top-level declarations, their parameter/return/default
 // pieces, decorators and parse errors. Mapping those pieces to the model
-// dialect (Python/Java/TS type rules and kept reasons) stays in pyparse,
-// javaparse and lang, which keep their risk scanners.
+// dialect (Python/Java/C#/TS type rules and kept reasons) stays in pyparse,
+// javaparse, csparse and lang, which keep their risk scanners.
 package tsparse
 
 import (
@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars/c_sharp"
 	"github.com/odvcencio/gotreesitter/grammars/java"
 	"github.com/odvcencio/gotreesitter/grammars/javascript"
 	"github.com/odvcencio/gotreesitter/grammars/python"
@@ -32,6 +33,7 @@ const (
 	TypeScript
 	JavaScript
 	TSX
+	CSharp
 )
 
 // Language returns the grammar for lang.
@@ -47,6 +49,8 @@ func (l Lang) Language() *gotreesitter.Language {
 		return javascript.Language()
 	case TSX:
 		return tsx.Language()
+	case CSharp:
+		return c_sharp.Language()
 	}
 	return nil
 }
@@ -63,6 +67,8 @@ func (l Lang) String() string {
 		return "javascript"
 	case TSX:
 		return "tsx"
+	case CSharp:
+		return "csharp"
 	}
 	return "unknown"
 }

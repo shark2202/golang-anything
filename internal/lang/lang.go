@@ -63,7 +63,7 @@ func Get(l model.Lang) (Adapter, bool) {
 	return a, ok
 }
 
-// Detect 根据扩展名判断语言；Python/Java 由调用方先处理。
+// Detect 根据扩展名判断语言；Python/Java/C# 由调用方先处理。
 func Detect(relPath string) (model.Lang, bool) {
 	ext := strings.ToLower(filepath.Ext(relPath))
 	for _, a := range adapters {

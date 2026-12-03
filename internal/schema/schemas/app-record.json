@@ -120,6 +120,24 @@
       "items": {
         "type": "string"
       }
+    },
+    "trycmd_test": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "duplicate_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "same_failure": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   }
 }

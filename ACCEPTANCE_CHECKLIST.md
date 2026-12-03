@@ -1,7 +1,7 @@
 # 验收清单（三维矩阵）
 
 日期：2026-12-02。基准：rust-anything **5.1.0**（`e38671a`）。
-范围：Python、Java、JS/TS（Ruby 为保留适配器；C/Kotlin/PHP/C#/PowerShell 不在目标内）。
+范围：Python、Java、JS/TS、C#（Ruby 为保留适配器；C/Kotlin/PHP/PowerShell 不在目标内）。
 
 状态口径：
 
@@ -95,10 +95,11 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4702073
 | TypeScript/JavaScript | ✅ | ✅ 纯 Go/c-shared/wasm/类句柄 | ✅ fixture 246/246；held-out 200 条 | vercel/ms **240/240**；Fuse **3,414/3,414** | ✅ enable/disable/shadow/package（c-shared + wasm） | ✅ |
 | Python | ✅ | ✅ 纯 Go/c-shared/类句柄 | ✅ fixture 252/252 | CPython colorsys **246/246** | ✅ enable/disable/shadow/package（ctypes） | ✅ |
 | Java | ✅ | ✅ c-shared（JNA wrapper）/类句柄 | ✅ fixture 299/299 | JDK facade **392/392**（JFR profile 已验证） | ✅ enable/disable/shadow/package（JNA） | ✅ |
+| C# | ✅ | ✅ 纯 Go（public static 方法） | ✅ fixture 406/406 | — | ➖ 不生成 C# 宿主 wrapper | 🟡（macOS 本机；CI 无 .NET SDK 时跳过） |
 | Ruby（保留适配器） | ✅ | ✅ 纯 Go | ✅ fixture 251/251 | — | ➖ | 🟡 |
-| C / Kotlin / PHP / C# / PowerShell | ➖ 不在目标 | ➖ | ➖ | — | ➖ | ➖ |
+| C / Kotlin / PHP / PowerShell | ➖ 不在目标 | ➖ | ➖ | — | ➖ | ➖ |
 
-补充：三条语言线的 fuzz/held-out 证据——TS 由 `TestTSHeldOutCatchesWrongPort` + vercel 200 条；Python/Java 的 held-out 按 rust 行为 skip，改用官方 fuzz 冒烟（F37）。
+补充：五种语言线的 fuzz/held-out 证据——TS 由 `TestTSHeldOutCatchesWrongPort` + vercel 200 条；Python/Java 的 held-out 按 rust 行为 skip，改用官方 fuzz 冒烟（F37）。
 
 ## 3. 产品面清单矩阵
 

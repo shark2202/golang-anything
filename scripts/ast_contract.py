@@ -117,6 +117,18 @@ MAPPING = {
     "lib": (["internal/cli"], "crate 根/入口", MAPPED),
     "from_tests": (["internal/pyparse", "internal/gotarget"], "执行测试命令捕获调用；无命令时静态解析字面量", MAPPED),
     "pin": (["internal/pin", "internal/gotarget"], "Python/Node 单元固定时钟/种子", MAPPED),
+    "obligations": (["internal/obligations"], "义务账本/证据/standing/waive/attest/bind；surface 从整应用录制枚举，源码级检测器未移植", ADAPTED),
+    "obligations/evidence": (["internal/obligations"], "录制用例到义务的证据链接", ADAPTED),
+    "obligations/standing": (["internal/obligations"], "standing、waive/attest 决策与 ADR", ADAPTED),
+    "obligations/standing/fallbacks": ([], "Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本", ADAPTED),
+    "obligations/surface": (["internal/obligations"], "Family/Obligation/Completeness 模型", ADAPTED),
+    "obligations/ts": ([], "TS/JS surface 检测器未移植；surface 目前从整应用录制枚举", UNIMPLEMENTED),
+    "obligations/ts_file": ([], "TS/JS 文件级 surface 检测未移植", UNIMPLEMENTED),
+    "obligations/python": ([], "Python surface 检测器未移植；surface 目前从整应用录制枚举", UNIMPLEMENTED),
+    "obligations/py_file": ([], "Python 文件级 surface 检测未移植", UNIMPLEMENTED),
+    "obligations/facts": ([], "surface 检测器的文件事实层未移植；Go 从整应用录制枚举", ADAPTED),
+    "obligations/closure": ([], "导入闭包与未知包检测未移植；Go 从整应用录制枚举", ADAPTED),
+    "obligations/gaps": ([], "检测缺口分类未移植", UNIMPLEMENTED),
     "walk": (["internal/walk"], "`internal/walk` 读取 .gitignore/.ignore（对应 ignore crate 的 parents(false) 与仓库根检查）；file_url_path 等进程辅助不适用", ADAPTED),
     "cache": ([], "Go 使用自身构建缓存", ADAPTED),
     "crates": (["internal/crates"], "库 → Go module 对照表", MAPPED),
@@ -156,6 +168,7 @@ SEMANTIC_ALIASES = {
         "replay_redacted": ("internal/app", "Replay", "redact 回放"),
     },
     "bridge": {
+        "parse": ("internal/gotarget", "ReadManifest", "读取 manifest，并把相对 root 解析成绝对路径"),
         "outside_state": ("internal/gotarget", "OutsideState", "扫描仓库里读时钟/默认 locale/单例的函数"),
         "outside_state_calls": ("internal/gotarget", "OutsideStateCalls", "取单元真正调用到的状态函数"),
         "state_through_calls": ("internal/gotarget", "StateThroughCalls", "状态理由沿单元内调用链传播"),
@@ -172,6 +185,7 @@ SEMANTIC_ALIASES = {
         "take_recovered": ("internal/gotarget", "TakeRecordingLock", "取锁后由 RecoverInterrupted 恢复"),
     },
     "bridge": {
+        "parse": ("internal/gotarget", "ReadManifest", "读取 manifest，并把相对 root 解析成绝对路径"),
         "bridge": ("internal/gotarget", "WritePort", "生成端口桩与 manifest"),
         "class_reason": ("internal/model", "Bridgeable", "保留原因"),
         "from_ts": ("internal/model", "ParseTSType", "TS 类型注解 → 目标类型"),
@@ -461,6 +475,56 @@ NAME_EXCLUSIONS = {
 
 # module -> fn -> 说明。按函数标记“目标设计不同”，不进入缺口。
 ADAPTED_FUNCTIONS = {
+    "error_paths": {
+        "raise_sites": "Go 的 gate 以录制中的失败用例判定错误路径，没有从源码扫描 raise/throw 位置",
+        "reads_raises": "Go 没有按语言的 raise 扫描表；错误路径证据来自录制",
+    },
+    "from_tests": {
+        "capped_notice": "Go 的捕获按函数限 1000 条，但不写按字节截断的提示",
+        "format_bytes": "Go 的捕获不使用字节阈值格式化",
+        "new": "Go 的测试捕获直接写端口工作目录，没有 Rust 的临时 scope 跟踪器",
+        "publish_test_inputs": "Go 的捕获直接写 inputs 文件，不做原子发布",
+    },
+    "lang": {
+        "skips_dir": "Go 的 analyze 用一套全局跳过名单，C# 额外跳过 bin/obj；没有按语言拆分的 skips_dir",
+    },
+    "lift": {
+        "is_obligation_blocker": "Go 的 lift 以 fallback 计数判定，不解析义务 blocker 文本",
+        "refresh_cases_test": "Go 没有生成 Rust 的 tests/app_cases.rs，lift 不刷新它",
+    },
+    "obligations/closure": {
+        "follow": "Go 的 surface 从整应用录制枚举，没有导入闭包分析",
+        "owns": "Go 的 surface 从整应用录制枚举，没有包归属分析",
+    },
+    "obligations/facts": {
+        "at": "Go 的 surface 从整应用录制枚举，没有文件事实层",
+        "new": "Go 的 surface 从整应用录制枚举，没有文件事实层",
+    },
+    "obligations/standing/fallbacks": {
+        "run": "Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本",
+    },
+    "obligations/standing/fallbacks/classify": {
+        "blocks": "Go 没有逐条 fallback 分类",
+        "case_name": "Go 没有逐条 fallback 分类",
+    },
+    "obligations/standing/fallbacks/entry": {
+        "digest": "Go 没有逐条 fallback 条目",
+        "id": "Go 没有逐条 fallback 条目",
+        "is_unreadable": "Go 没有逐条 fallback 条目",
+        "kind_name": "Go 没有逐条 fallback 条目",
+        "served": "Go 没有逐条 fallback 条目",
+        "stored_line": "Go 没有逐条 fallback 条目",
+        "summary": "Go 没有逐条 fallback 条目",
+    },
+    "profile": {
+        "profile_for": "Go 的 profile.Run 同时接受 caller/root/command，不拆 profile_for",
+    },
+    "recording": {
+        "entry_label": "Go 的 known-diffs 输出不构造这种标签",
+        "listed": "Go 的 known-diffs 读取直接比较 fn/args/actual",
+        "messages_line": "Go 的 gate 在 --error-messages 关闭时只比较类型，不打印这行提示",
+        "python_coverage": "Go 的 coverage 只报告 Node V8 覆盖；Python 覆盖尚未实现",
+    },
     "analyze": {
         "for_lang": "Go 目标是 Go 本身，没有 napi/PyO3/JNI 等绑定种类",
     },

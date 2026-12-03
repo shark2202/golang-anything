@@ -11,6 +11,7 @@ import (
 // 两份产物看到同一套标记语义，避免 JSON 边界上的行为漂移。
 const convRuntime = `type wildcard struct{}
 type opaque struct{ s string }
+type utf16Value struct{ units []uint16 }
 
 type convPanic struct {
 	msg string
@@ -39,6 +40,9 @@ type caseRec struct {
 	OK        json.RawMessage           ` + "`json:\"ok\"`" + `
 	Err       *string                   ` + "`json:\"err,omitempty\"`" + `
 	Callbacks map[string][]bridgeTrace ` + "`json:\"callbacks,omitempty\"`" + `
+	Post      bool                      ` + "`json:\"post,omitempty\"`" + `
+	ArgsAfter []any                     ` + "`json:\"args_after,omitempty\"`" + `
+	Stdout    *string                   ` + "`json:\"stdout,omitempty\"`" + `
 }
 
 func (c caseRec) result() any {
@@ -106,6 +110,18 @@ func marker(m map[string]any) (any, bool) {
 		if b, err := base64.StdEncoding.DecodeString(s); err == nil {
 			return b, true
 		}
+	}
+	if v, ok := m["$utf16"]; ok {
+		list, _ := v.([]any)
+		units := make([]uint16, 0, len(list))
+		for _, x := range list {
+			n, ok := asInt(x)
+			if !ok {
+				return nil, false
+			}
+			units = append(units, uint16(n))
+		}
+		return utf16Value{units}, true
 	}
 	if v, ok := m["$repr"]; ok {
 		s, _ := v.(string)
@@ -361,6 +377,29 @@ func encodeValue(rv reflect.Value) any {
 	return map[string]any{"$repr": fmt.Sprint(rv.Interface())}
 }
 
+func asInt(v any) (int64, bool) {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := x.Float64(); err == nil && math.Trunc(f) == f {
+			return int64(f), true
+		}
+	case int:
+		return int64(x), true
+	case int32:
+		return int64(x), true
+	case int64:
+		return x, true
+	case float64:
+		if math.Trunc(x) == x && x >= math.MinInt64 && x <= math.MaxInt64 {
+			return int64(x), true
+		}
+	}
+	return 0, false
+}
+
 func convErrorType(t reflect.Type) string {
 	if conversionType == "Error" && (t.Kind() == reflect.Map || t.Kind() == reflect.Interface) {
 		return "TypeError"
@@ -399,6 +438,12 @@ func expectedShape(got []any) any {
 func equal(want, got any, tol float64) (bool, string) {
 	if _, ok := want.(wildcard); ok {
 		return true, ""
+	}
+	if w, ok := want.(utf16Value); ok {
+		if g, ok := got.(utf16Value); ok && reflect.DeepEqual(w.units, g.units) {
+			return true, ""
+		}
+		return false, fmt.Sprintf("期望 UTF-16 %v，实际 %s", w.units, show(got))
 	}
 	if o, ok := want.(opaque); ok {
 		return fmt.Sprint(got) == o.s, fmt.Sprintf("期望（opaque）%s，实际 %s", o.s, show(got))
@@ -518,22 +563,6 @@ func asFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-func asInt(v any) (int64, bool) {
-	switch x := v.(type) {
-	case int:
-		return int64(x), true
-	case int32:
-		return int64(x), true
-	case int64:
-		return x, true
-	case float64:
-		if math.Trunc(x) == x && x >= math.MinInt64 && x <= math.MaxInt64 {
-			return int64(x), true
-		}
-	}
-	return 0, false
-}
-
 func shape(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -596,6 +625,8 @@ func show(v any) string {
 		return "(any)"
 	case opaque:
 		return "(opaque) " + x.s
+	case utf16Value:
+		return fmt.Sprintf("(utf16) %v", x.units)
 	}
 	b, err := json.Marshal(encode(v))
 	if err != nil {
@@ -621,6 +652,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -674,7 +706,13 @@ func main() {
 		}
 		bridgeResetTraces(c.Callbacks)
 		if c.Err != nil && *c.Err != "" {
-			got, gotErr, _ := call(c.Fn, args)
+			got, gotErr, _, printed := captureCall(c.Fn, args)
+			if good, why := checkEffects(c, printed); !good {
+				fail++
+				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：%%s", c.Fn, caseNo, why))
+				mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": map[string]any{"effects": why}, "actual": expectedShape(got)})
+				continue
+			}
 			if left := bridgeLeftoverTraces(); len(left) != 0 {
 				fail++
 				failures = append(failures, fmt.Sprintf("%%s 用例 %%d：端口没有调用录制的回调 %%s", c.Fn, caseNo, strings.Join(left, ", ")))
@@ -705,7 +743,13 @@ func main() {
 			skip++
 			continue
 		}
-		got, gotErr, _ := call(c.Fn, args)
+		got, gotErr, _, printed := captureCall(c.Fn, args)
+		if good, why := checkEffects(c, printed); !good {
+			fail++
+			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：%%s", c.Fn, caseNo, why))
+			mismatches = append(mismatches, map[string]any{"fn": c.Fn, "case": caseNo, "args": args, "expected": map[string]any{"effects": why}, "actual": expectedShape(got)})
+			continue
+		}
 		if left := bridgeLeftoverTraces(); len(left) != 0 {
 			fail++
 			failures = append(failures, fmt.Sprintf("%%s 用例 %%d：端口没有调用录制的回调 %%s", c.Fn, caseNo, strings.Join(left, ", ")))
@@ -762,6 +806,69 @@ func main() {
 	}
 }
 
+// lastArgsAfter holds the arguments as the port left them; call's defer fills
+// it for the effect comparison.
+var lastArgsAfter []any
+
+func captureCall(fn string, args []any) (res []any, err error, ok bool, printed string) {
+	old := os.Stdout
+	r, w, e := os.Pipe()
+	if e != nil {
+		res, err, ok = call(fn, args)
+		return
+	}
+	os.Stdout = w
+	done := make(chan string, 1)
+	go func() {
+		var b strings.Builder
+		_, _ = io.Copy(&b, r)
+		done <- b.String()
+	}()
+	res, err, ok = call(fn, args)
+	_ = w.Close()
+	os.Stdout = old
+	printed = <-done
+	_ = r.Close()
+	return
+}
+
+// checkEffects compares a C# case's recorded stdout and post-call arguments.
+// Cases without post (other languages and older recordings) are not compared.
+func checkEffects(c caseRec, printed string) (bool, string) {
+	if !c.Post {
+		return true, ""
+	}
+	want := ""
+	if c.Stdout != nil {
+		want = *c.Stdout
+	}
+	if printed != want {
+		return false, fmt.Sprintf("stdout：期望 %%q，实际 %%q", want, printed)
+	}
+	got := make([]any, len(lastArgsAfter))
+	for i, v := range lastArgsAfter {
+		got[i] = normalize(v)
+	}
+	if len(c.ArgsAfter) > 0 {
+		wantAfter := make([]any, len(c.ArgsAfter))
+		for i, v := range c.ArgsAfter {
+			wantAfter[i] = normalize(v)
+		}
+		if ok, why := equal(wantAfter, got, 0); !ok {
+			return false, "调用后的参数：" + why
+		}
+		return true, ""
+	}
+	passed := make([]any, len(c.Args))
+	for i, v := range c.Args {
+		passed[i] = normalize(v)
+	}
+	if ok, why := equal(passed, got, 0); !ok {
+		return false, "调用后的参数变了，但录制没有 args_after：" + why
+	}
+	return true, ""
+}
+
 func call(fn string, args []any) (res []any, err error, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -795,10 +902,16 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 		fmt.Fprintf(&b, "\tcase %q:\n", fn.Name)
 		fmt.Fprintf(&b, "\t\tif len(args) < %d || len(args) > %d {\n\t\t\treturn nil, fmt.Errorf(\"期望 %d..%d 个参数，实际 %%d\", len(args)), false\n\t\t}\n", required, len(fn.Params), required, len(fn.Params))
 		fmt.Fprintf(&b, "\t\tfor len(args) < %d {\n\t\t\targs = append(args, nil)\n\t\t}\n", len(fn.Params))
-		var callArgs []string
+		var callArgs, afterArgs []string
 		for i, p := range fn.Params {
-			callArgs = append(callArgs, fmt.Sprintf("as[%s](args[%d])", p.Type.GoType(), i))
+			name := fmt.Sprintf("a%d", i)
+			fmt.Fprintf(&b, "\t\t%s := as[%s](args[%d])\n", name, p.Type.GoType(), i)
+			callArgs = append(callArgs, name)
+			afterArgs = append(afterArgs, "encode("+name+")")
 		}
+		// Defer runs even on an early error return: the recording compares the
+		// arguments after the call.
+		fmt.Fprintf(&b, "\t\tdefer func(){ lastArgsAfter = []any{%s} }()\n", strings.Join(afterArgs, ", "))
 		argList := strings.Join(callArgs, ", ")
 		if fn.Generator {
 			if fn.Fallible {
@@ -853,6 +966,8 @@ func conversionErrorType(l model.Lang) string {
 		return "TypeError"
 	case model.Java:
 		return "IllegalArgumentException"
+	case model.Csharp:
+		return "System.ArgumentException"
 	case model.Ruby:
 		return "TypeError"
 	}

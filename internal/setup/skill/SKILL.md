@@ -1,6 +1,6 @@
 ---
 name: golang-anything
-description: Port or migrate TypeScript/JavaScript, Python, Java or Ruby to Go with the golang-anything CLI, from one hot function up to a whole app rewritten as a pure Go app - analyze, bridge one unit at a time, record the original's behavior, port port.go, diff, bench, shadow and gate; enable a unit in place, package it into a host, or lift the whole app to pure Go. Use when asked to rewrite, port or migrate code or an app to Go, to plan such a migration, or to make slow code faster with Go.
+description: Port or migrate TypeScript/JavaScript, Python, Java, Ruby or C# to Go with the golang-anything CLI, from one hot function up to a whole app rewritten as a pure Go app - analyze, bridge one unit at a time, record the original's behavior, port port.go, diff, bench, shadow and gate; enable a unit in place, package it into a host, or lift the whole app to pure Go. Use when asked to rewrite, port or migrate code or an app to Go, to plan such a migration, or to make slow code faster with Go.
 ---
 
 # Migration to Go with golang-anything
@@ -42,13 +42,27 @@ The original is the source of truth. Fix the port, never the recording.
 - Add real inputs with `--inputs cases-input.jsonl` when generated ones miss a path.
 - Numeric code: only with the user's yes, `--float-tolerance 1e-9` (their number); above 1e-6
   also `--allow-large-tolerance`. Never widen a tolerance to hide a mismatch.
+- `record --messages` compares the full error message as well as its type; `--no-messages`
+  clears the setting. Use it when callers read messages, and only with the user's yes.
+- When the generated inputs cannot reach the domain, `fuzz <dir> --generator "<command>"` takes
+  each round's inputs from the command's stdout in `--inputs` format; it gets
+  `RUST_ANYTHING_SEED`/`RUST_ANYTHING_CASES` (and the `GOLANG_ANYTHING_*` aliases).
 - Do not edit `cases.jsonl`, `recorded-from.json` or a recorded case.
 
 ## 3. Port port.go
 
 - Keep the generated signatures: parameters and results map from the original's types; errors
   are returned as `error` (`fmt.Errorf("TypeName: message")`), never panics.
-- Java strings are UTF-16; use `utf16.Encode`/`Decode` where offsets matter. Go's
+- Before writing a port, read the file for the unit's language: [typescript.md](languages/typescript.md)
+  (TS and JS), [python.md](languages/python.md), [java.md](languages/java.md),
+  [ruby.md](languages/ruby.md), [csharp.md](languages/csharp.md).
+- C# is the widest case: public static methods of public classes, `record` needs the .NET SDK,
+  omitted optional arguments are written back with their C# default, and public
+  records/plain classes cross as JSON objects (`map[string]any`). Its language file has the full
+  type map, the `$utf16` rule for lone surrogates and the shape rules. C# supports pure Go ports
+  only: `bridge --kind c-shared`, `--batch`, `shadow`, `enable`/`disable`, `package` and held-out
+  inputs do not apply.
+- Java and C# strings are UTF-16; use `utf16.Encode`/`Decode` where offsets matter. Go's
   `strings.ToLower/Upper` does not do final sigma or `ß -> SS`; use `golang.org/x/text/cases`
   when the original does full Unicode casing.
 - Regexes are RE2: no lookaround/backreferences. `\w`, `\b`, `\d` and case-insensitive matching
@@ -77,12 +91,16 @@ first. Items and results must be numbers, booleans or strings.
   case in `known-diffs.jsonl` (`{"fn","args","actual","reason"}`), copied from `diff --json`.
 - `bench`: follow the verdict. A port that is slower as callers call it is not shipped silently.
 - `shadow`: `GOLANG_ANYTHING_MODE=shadow|new|old`; the public API does not change.
+- Not for C#: `enable`/`disable` and `package` need a c-shared host wrapper, which the Go target
+  does not generate for C#. Use the pure Go package directly.
 - `enable <dir>` switches a gated unit on in place (Python/Java/Node c-shared; Node/TS WASM):
   one marked block or method guard; `disable` restores byte for byte;
   `GOLANG_ANYTHING_MODE=old` or `GOLANG_ANYTHING_UNIT_<NAME>=original` runs the original.
   Ask before editing the user's source.
 - `package <dir> --target <host>` installs the c-shared library and Python ctypes, Java JNA or
   Node ffi-napi wrapper (or the WASM module) into a host project and replays the cases.
+- The same steps are available as MCP tools (`golang-anything mcp`); if they are not available,
+  use the CLI.
 
 ## 5. Done means gate passes
 
@@ -93,12 +111,19 @@ golang-anything gate <dir>
 fmt (gofmt), vet, build, tests, every recorded case matching, every export present with the
 original's signature, no unsafe/cgo, no panic where the original returns an error, no hard-coded
 recorded values, no dropped tests, an unedited recording, a size bound, and held-out inputs for
-TS/JS. A failure carries a `fix`: run that first.
+TS/JS (C# and other languages say the check was skipped). A failure carries a `fix`: run that
+first.
 
 **Never loosen a verdict to turn it green.** Only the user decides to use
 `--accept-known-diffs`, `--accept-smaller-recording`, `--accept-dropped`,
 `record --allow-dropped`, a float tolerance, `--ignore-key-order`, or `enable --force`. The
 verdict's first line says what was loosened; quote it.
+
+## New app
+
+When there is nothing to port and the user wants a new command-line tool, read
+[new-app.md](new-app.md): `golang-anything new <dir>` writes a spec, the user approves its cases
+with `spec approve`, and `spec check` decides when the app is done.
 
 ## Whole app
 
