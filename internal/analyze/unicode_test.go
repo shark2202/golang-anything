@@ -5,18 +5,17 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"golang-anything/internal/proc"
 )
 
 // TestNormalizedPythonNameMatchesPython compares PEP 503 normalization with
 // CPython on names where Unicode casing differs from Go's simple ToLower:
 // dotted capital I, capital sharp s and Greek final sigma.
 func TestNormalizedPythonNameMatchesPython(t *testing.T) {
-	python := "python3"
-	if _, err := exec.LookPath(python); err != nil {
-		python = "python"
-		if _, err := exec.LookPath(python); err != nil {
-			t.Skip("python is not installed")
-		}
+	python, ok := proc.FindPython()
+	if !ok {
+		t.Skip("python is not installed")
 	}
 	names := []string{"İ", "ẞ", "ΟΣ", "ΣΣ", "Foo_Bar.Baz", "a..b__c--d", "Straße"}
 	script := "import re,sys\nfor s in sys.argv[1:]:\n    print(re.sub(r'[-_.]+', '-', s).lower())\n"
@@ -27,7 +26,11 @@ func TestNormalizedPythonNameMatchesPython(t *testing.T) {
 	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatal(err)
+		detail := err.Error()
+		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
+			detail += "：" + strings.TrimSpace(string(ee.Stderr))
+		}
+		t.Fatal(detail)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if len(lines) != len(names) {

@@ -24,6 +24,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
+      # TS/JS 驱动需要 22.18+ 的默认类型剥离；runner 预装的 Node 不一定够新。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       # --sandbox 的 Linux 分支用 bubblewrap；没有它测试会 skip，skip 审计会红。
       - name: bubblewrap for --sandbox
         run: sudo apt-get update && sudo apt-get install -y bubblewrap

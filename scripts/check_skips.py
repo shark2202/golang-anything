@@ -60,6 +60,7 @@ def main():
                 allow.append(line)
     skips, observed, passes = set(), set(), 0
     failures = 0
+    failed = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             event = json.loads(line)
@@ -72,6 +73,10 @@ def main():
             passes += 1
         if event.get("Action") == "fail":
             failures += 1
+            name = event.get("Package", "")
+            if test:
+                name += "::" + test
+            failed.append(name or "(unknown)")
         if event.get("Action") == "skip" and test:
             skips.add(event.get("Package", "") + "::" + test)
     if passes == 0:
@@ -103,6 +108,8 @@ def main():
         print(("  ok   " if skip in matched_allow else "  FAIL ") + skip)
     if failures:
         print("failures: %d events; fix the failing tests first" % failures, file=sys.stderr)
+        for name in failed:
+            print("  FAIL " + name, file=sys.stderr)
         return 1
     if unexpected:
         return fail("UNEXPECTED SKIPS: %d; add the exact Package::Test to scripts/skip_allow.txt with a reason or make it run" % len(unexpected))
