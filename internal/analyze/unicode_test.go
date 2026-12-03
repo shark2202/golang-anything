@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -20,7 +21,11 @@ func TestNormalizedPythonNameMatchesPython(t *testing.T) {
 	names := []string{"İ", "ẞ", "ΟΣ", "ΣΣ", "Foo_Bar.Baz", "a..b__c--d", "Straße"}
 	script := "import re,sys\nfor s in sys.argv[1:]:\n    print(re.sub(r'[-_.]+', '-', s).lower())\n"
 	args := append([]string{"-I", "-c", script}, names...)
-	out, err := exec.Command(python, args...).Output()
+	cmd := exec.Command(python, args...)
+	// Windows 的 stdout 默认按 ANSI/控制台代码页编码，İ/ẞ/ΟΣ 会直接抛
+	// UnicodeEncodeError（exit 1）。强制 Python 的 stdio 用 UTF-8。
+	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
+	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -63,11 +63,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # 22.6+ is the first Node that strips TypeScript types with
-      # --experimental-strip-types, which the TS fixtures and drivers use.
+      # Node 22 LTS resolves to 22.18+, where TypeScript type stripping is on by
+      # default; 22.6 (the first version with the flag) still failed .ts imports.
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.6"
+          node-version: "22"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -108,7 +108,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.6"
+          node-version: "22"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
