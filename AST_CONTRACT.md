@@ -19,8 +19,8 @@
 | Rust 公共函数（可见） | 620 |
 | Rust 公共类型/项（可见） | 372 |
 | 名字匹配（name） | 99 |
-| 语义匹配（semantic） | 158 |
-| 设计适配（adapted） | 127 |
+| 语义匹配（semantic） | 161 |
+| 设计适配（adapted） | 124 |
 | 目标不适用（not_applicable） | 185 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
@@ -30,7 +30,7 @@
 | Go 字符串中的代码片段（忽略） | 11 |
 | stale 语义别名（必须为 0） | 0 |
 | Go 导出函数/方法（按包，含重名） | 312 |
-| Go 函数/方法（含未导出） | 1400 |
+| Go 函数/方法（含未导出） | 1405 |
 
 ## 模块映射
 
@@ -71,7 +71,7 @@
 | `front_door` | mapped | 4 | 11 | `internal/app` | 2 | 1 | 1 | 0 | 0 | 0 | CLI/库前门 |
 | `front_door_http` | mapped | 2 | 0 | `internal/app` | 0 | 1 | 0 | 0 | 1 | 0 | HTTP 前门 |
 | `fuzz` | mapped | 8 | 6 | `internal/gotarget`, `internal/cases` | 1 | 4 | 3 | 0 | 0 | 0 | 新种子输入 |
-| `gate` | mapped | 15 | 8 | `internal/gotarget` | 1 | 6 | 6 | 0 | 2 | 0 | 12 项检查 |
+| `gate` | mapped | 15 | 8 | `internal/gotarget` | 1 | 9 | 3 | 0 | 2 | 0 | 12 项检查 |
 | `go` | mapped | 6 | 7 | `internal/goflow` | 0 | 2 | 1 | 0 | 3 | 0 | 引导式热路径闭环 |
 | `harness` | mapped | 20 | 11 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 4 | 5 | 4 | 3 | 4 | 0 | 用例生成/录制/回放 |
 | `harness_c` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | C 用例 |
@@ -184,10 +184,13 @@
 | `fuzz::take` | `internal/gotarget.TakeRecordingLock` | 录制的独占文件锁 |
 | `fuzz::take_recovered` | `internal/gotarget.TakeRecordingLock` | 取锁后由 RecoverInterrupted 恢复 |
 | `gate::gate_with` | `internal/gotarget.GateStreamWithContext` | 带选项与上下文的 gate |
+| `gate::known_diffs_problem` | `internal/gotarget.knownDiffsCheck` | known-diffs 问题文本 |
 | `gate::literals_check` | `internal/gotarget.literalsCheck` | 硬编码字面量检查 |
 | `gate::ported_check` | `internal/gotarget.apiCheck` | 端口函数/签名检查 |
+| `gate::runtime_check` | `internal/gotarget.runtimeCheck` | 加载插件/读端口外文件的检查；执行程序由 spawns |
 | `gate::rust_checks` | `internal/gotarget.commandCheck` | gofmt/vet/build/test |
 | `gate::save_tests_baseline` | `internal/gotarget.testsCheck` | 保存测试基线 |
+| `gate::spawns_check` | `internal/gotarget.spawnsCheck` | 端口启动程序的检查 |
 | `gate::tests_check` | `internal/gotarget.testsCheck` | 测试数量回退检查 |
 | `go::go` | `internal/goflow.Run` | 引导式 profile→bridge→record→gate |
 | `go::pick` | `internal/goflow.choose` | 选择最热函数 |
@@ -337,11 +340,8 @@
 | `fuzz::total` | Go 用 FuzzResult.Cases 字段，没有 HeldOutOutcome 类型 |
 | `fuzz::unsupported` | Go 在 gate 的 held-out 检查里按语言说明是否运行 |
 | `gate::enable_preflight` | Go enable 自己回放检查，不需要 gate 预检 |
-| `gate::known_diffs_problem` | Go 用 knownDiffsCheck 生成问题文本 |
 | `gate::panics_check` | Go 的 panic 检查在 errorPaths 与端口检查里完成 |
-| `gate::runtime_check` | Go 用 doctor/fmt/vet/build 检查运行环境 |
 | `gate::set_events` | Go gate --json-events 用 emit 回调，没有事件列表 |
-| `gate::spawns_check` | Go gate 检查端口不启动原程序，没有独立 spawns_check |
 | `go::slower_advice` | Go 的 go 流程用 Next 文本给出下一步，不生成 Rust enable/batch 建议 |
 | `harness::build` | Go 端口由 go build 构建，无原生包装库 |
 | `harness::mostly_threw` | Go 用结果/错误比较，不单独判断 mostly_threw |

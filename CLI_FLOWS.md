@@ -23,7 +23,7 @@
 | `report` | 🟡 | Markdown+SVG 与 bench 卡片已实现；--min-ms/--resolve-from/--node-arg（TS/JS）。 |
 | `clean` | 🟡 | Go clean 删除 .golang-anything；无 --force。 |
 | `shadow` | ✅ | 单元级 shadow：Python 模块、Node ESM/CJS 模块、Java 同包 <Class>Shadow.java + JNA 回桥；原实现回答、Go 比较，差异只记录形状（类型/长度/键/路径）；整应用 HTTP shadow 另见 app shadow。 |
-| `gate` | 🟡 | Go 检查：fmt/vet/build/test/回放/API/spawns/unsafe/pure/panic/literals/tests/recording/known-diffs/error cases/held-out/coverage/size、dropped；c-shared 另有 abi，wasm 另有 wasm；--json 输出 passed/failed/behavior/comparison/notes/checks，失败退出 1；--accept-known-diffs/--accept-smaller-recording/--accept-dropped/--held-out-cases/--held-out-seed 已实现；--node-arg 明确报错。 |
+| `gate` | 🟡 | Go 检查：fmt/vet/build/test/回放/API/spawns/runtime/unsafe/pure/panic/literals/tests/recording/known-diffs/error cases/held-out/coverage/size、dropped；c-shared 另有 abi，wasm 另有 wasm；--json 输出 passed/failed/behavior/comparison/notes/checks，失败退出 1；--accept-known-diffs/--accept-smaller-recording/--accept-dropped/--held-out-cases/--held-out-seed 已实现；--node-arg 明确报错。 |
 | `package` | ✅ | c-shared 端口：把共享库/头文件放到显式 --target 项目根目录，把 Python ctypes / Java JNA / Node ffi-napi wrapper 放回原单元路径；--kind wasm 端口安装 .wasm、wasm_exec.cjs 和 JS wrapper；安装前验证 ABI/WASM 加载，安装后用 cases.jsonl 回放，缺库/坏 ABI/回放不一致非零退出。 |
 | `app` | 🟡 | record/replay/drift/front-door/shadow/wire/lift 已部分实现；effects/DB 已接入 CLI/HTTP。 |
 | `mcp` | 🟡 | 最小 stdio 工具服务（analyze/diff/gate/report/map/doctor）；prompts（port_unit/port_whole_app）已实现，取消/进度通知等完整协议未覆盖。 |
@@ -676,7 +676,7 @@ sequenceDiagram
 
 完成定义：格式、lint/vet、构建、测试、行为、API、unsafe、panic、字面量、测试基线、录制完整性、体积。
 
-**golang-anything**：🟡 — Go 检查：fmt/vet/build/test/回放/API/spawns/unsafe/pure/panic/literals/tests/recording/known-diffs/error cases/held-out/coverage/size、dropped；c-shared 另有 abi，wasm 另有 wasm；--json 输出 passed/failed/behavior/comparison/notes/checks，失败退出 1；--accept-known-diffs/--accept-smaller-recording/--accept-dropped/--held-out-cases/--held-out-seed 已实现；--node-arg 明确报错。
+**golang-anything**：🟡 — Go 检查：fmt/vet/build/test/回放/API/spawns/runtime/unsafe/pure/panic/literals/tests/recording/known-diffs/error cases/held-out/coverage/size、dropped；c-shared 另有 abi，wasm 另有 wasm；--json 输出 passed/failed/behavior/comparison/notes/checks，失败退出 1；--accept-known-diffs/--accept-smaller-recording/--accept-dropped/--held-out-cases/--held-out-seed 已实现；--node-arg 明确报错。
 
 ### 逻辑流程
 

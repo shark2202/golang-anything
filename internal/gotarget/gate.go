@@ -195,6 +195,7 @@ func GateStreamWithContext(portDir string, opts GateOptions, emit func(Check)) (
 
 	add(apiCheck(portDir, m, scopedNonTest))
 	add(spawnsCheck(m, scopedNonTest))
+	add(runtimeCheck(scopedNonTest))
 	add(unsafeCheck(scopedNonTest))
 	if m.Kind == "c-shared" || m.Kind == "wasm" {
 		add(purePortCheck(portDir, m, scopedNonTest))

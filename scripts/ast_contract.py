@@ -565,11 +565,14 @@ _EXTRA_ALIASES = {
         "name": ("internal/model", "EndStateName", "end-state 序列化名"),
         "after_cut_over": ("internal/model", "EndStateAfterCutOver", "端口匹配后还要做什么"),
     },
-    "fuzz": {
-        "held_out": ("internal/gotarget", "Fuzz", "held-out 用 Fuzz 生成新输入并比较"),
-    },
     "gate": {
         "gate_with": ("internal/gotarget", "GateStreamWithContext", "带选项与上下文的 gate"),
+        "known_diffs_problem": ("internal/gotarget", "knownDiffsCheck", "known-diffs 问题文本"),
+        "runtime_check": ("internal/gotarget", "runtimeCheck", "加载插件/读端口外文件的检查；执行程序由 spawns"),
+        "spawns_check": ("internal/gotarget", "spawnsCheck", "端口启动程序的检查"),
+    },
+    "fuzz": {
+        "held_out": ("internal/gotarget", "Fuzz", "held-out 用 Fuzz 生成新输入并比较"),
     },
     "harness": {
         "record_allowing_dropped": ("internal/gotarget", "Record", "record --allow-dropped"),
@@ -621,11 +624,8 @@ _EXTRA_ADAPTED = {
     },
     "gate": {
         "enable_preflight": "Go enable 自己回放检查，不需要 gate 预检",
-        "known_diffs_problem": "Go 用 knownDiffsCheck 生成问题文本",
         "panics_check": "Go 的 panic 检查在 errorPaths 与端口检查里完成",
-        "runtime_check": "Go 用 doctor/fmt/vet/build 检查运行环境",
         "set_events": "Go gate --json-events 用 emit 回调，没有事件列表",
-        "spawns_check": "Go gate 检查端口不启动原程序，没有独立 spawns_check",
     },
     "harness": {"mostly_threw": "Go 用结果/错误比较，不单独判断 mostly_threw"},
     "lang": {

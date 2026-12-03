@@ -12,6 +12,9 @@
   四个 rust 函数（`outside_state*`/`state_through_calls*`）在 AST 契约里从 N/A
   转为实现映射；Java 的 mutable static 字段读取也按 AST 参数/局部集合排除后识别。
   Go 的类句柄承载类实例状态，因此类不再因 `uses the class` 阻塞。
+- `gate` 增加 `runtime` 检查（rust 5.1 同名校验）：端口加载插件/共享库
+  （`plugin.Open`、`syscall.Dlopen`/`LoadLibrary`）或读端口目录外的文件（`../`、
+  绝对路径）即失败；运行程序仍由 `spawns` 拒绝，录制文件由 `literals` 拒绝。
 - `record` 拒绝把秘密环境变量的值写进要提交的 `cases.jsonl`：名字像秘密且值
   ≥8 字符，出现即删除新录制（旧录制干净时放回），只报变量名与函数名；`fuzz --keep` 也拒绝追加。
 - 未标注的 JS 在 `bridge`/`analyze` 前补类型：先找兄弟 `.d.ts/.d.mts/.d.cts`，
