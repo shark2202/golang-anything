@@ -31,7 +31,14 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
+class Server(HTTPServer):
+    def server_bind(self):
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+Server(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 `
 	writeTestFile(t, repo, "build.py", build)
 	if err := SaveConfig(repo, &Config{
