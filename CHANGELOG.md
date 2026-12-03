@@ -12,6 +12,8 @@
   四个 rust 函数（`outside_state*`/`state_through_calls*`）在 AST 契约里从 N/A
   转为实现映射；Java 的 mutable static 字段读取也按 AST 参数/局部集合排除后识别。
   Go 的类句柄承载类实例状态，因此类不再因 `uses the class` 阻塞。
+- `record` 拒绝把秘密环境变量的值写进要提交的 `cases.jsonl`：名字像秘密且值
+  ≥8 字符，出现即删除新录制（旧录制干净时放回），只报变量名与函数名；`fuzz --keep` 也拒绝追加。
 - 未标注的 JS 在 `bridge`/`analyze` 前补类型：先找兄弟 `.d.ts/.d.mts/.d.cts`，
   再用 JSDoc；两者都没有时保持 `any`。此前只有 `profile` 走这条路径，
   `bridge` 会把 `.js` 的参数都当成 `any`；`profile` 也走同一路径（`ApplyAnnotations`）。

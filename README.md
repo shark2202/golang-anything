@@ -493,6 +493,15 @@ Python 和 TypeScript/JavaScript 的默认参数由录制器展开，因为 Go �
 方法级泛型、property、异步生成器都可以继续实现，每项都需要同时扩展 wrapper、录制、
 diff 与 gate，并保持调用点 API。
 
+## 环境秘密
+
+`cases.jsonl` 是要提交的。`record` 写完后会检查每个名字像秘密的环境变量
+（含 `SECRET`、`TOKEN`、`PASSWORD`、`PASSWD`、`PASSPHRASE`、`CREDENTIAL`、
+`API_KEY`、`PRIVATE_KEY`，值至少 8 个字符）是否出现在录制里；出现就拒绝这次录制，
+删除新文件，或在旧录制不含秘密时把它放回去。错误只点名变量和函数，不打印值。
+用 `env -u NAME golang-anything record ...` 重新录制，或修改返回该值的函数/输入。
+`fuzz --keep` 追加用例前也做同样检查：含秘密就一条也不追加，现有录制保持不动。
+
 ## 录制格式
 
 `cases.jsonl` 是逐行 JSON，每行一次调用：

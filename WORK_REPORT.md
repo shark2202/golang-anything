@@ -230,6 +230,8 @@ git -C /Users/mac/rust-anything worktree prune
 - `bridge` 状态外泄分析：Java 的时钟/默认 locale/单例读取与其调用者留在 Java，
   理由沿调用链传播（`OutsideState*`、`StateThroughCalls*`），并识别 mutable static
   字段读取（排除参数/局部/final）；AST 契约 N/A 213→209。
+- `record` 拒绝含秘密环境变量值的录制（rust 5.1 的 refuse_recorded_secrets），
+  只报名字不报值；旧录制干净时恢复；`--keep` 同样拒绝。
 - 状态外泄分析接到 `analyze` 与 `profile`（之前只有 `bridge`）：调用读状态的函数在计划
   和 profile 判定里同样标成保留；`profile.ExportsJudged` 现在直接解析 Java/Python。
 - 未标注 JS 的类型补全接到 `bridge`/`analyze`：兄弟 `.d.ts` 优先，其次 JSDoc；
