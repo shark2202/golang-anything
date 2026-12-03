@@ -19,8 +19,8 @@
 | Rust 公共函数（可见） | 620 |
 | Rust 公共类型/项（可见） | 372 |
 | 名字匹配（name） | 99 |
-| 语义匹配（semantic） | 163 |
-| 设计适配（adapted） | 122 |
+| 语义匹配（semantic） | 164 |
+| 设计适配（adapted） | 121 |
 | 目标不适用（not_applicable） | 185 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
@@ -71,7 +71,7 @@
 | `front_door` | mapped | 4 | 11 | `internal/app` | 2 | 1 | 1 | 0 | 0 | 0 | CLI/库前门 |
 | `front_door_http` | mapped | 2 | 0 | `internal/app` | 0 | 1 | 0 | 0 | 1 | 0 | HTTP 前门 |
 | `fuzz` | mapped | 8 | 6 | `internal/gotarget`, `internal/cases` | 1 | 4 | 3 | 0 | 0 | 0 | 新种子输入 |
-| `gate` | mapped | 15 | 8 | `internal/gotarget` | 1 | 9 | 3 | 0 | 2 | 0 | 12 项检查 |
+| `gate` | mapped | 15 | 8 | `internal/gotarget` | 1 | 10 | 2 | 0 | 2 | 0 | 12 项检查 |
 | `go` | mapped | 6 | 7 | `internal/goflow` | 0 | 2 | 1 | 0 | 3 | 0 | 引导式热路径闭环 |
 | `harness` | mapped | 20 | 11 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 4 | 5 | 4 | 3 | 4 | 0 | 用例生成/录制/回放 |
 | `harness_c` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | C 用例 |
@@ -186,6 +186,7 @@
 | `gate::gate_with` | `internal/gotarget.GateStreamWithContext` | 带选项与上下文的 gate |
 | `gate::known_diffs_problem` | `internal/gotarget.knownDiffsCheck` | known-diffs 问题文本 |
 | `gate::literals_check` | `internal/gotarget.literalsCheck` | 硬编码字面量检查 |
+| `gate::panics_check` | `internal/gotarget.Checks` | error cases 与 panic 两项检查 |
 | `gate::ported_check` | `internal/gotarget.apiCheck` | 端口函数/签名检查 |
 | `gate::runtime_check` | `internal/gotarget.runtimeCheck` | 加载插件/读端口外文件的检查；执行程序由 spawns |
 | `gate::rust_checks` | `internal/gotarget.commandCheck` | gofmt/vet/build/test |
@@ -342,7 +343,6 @@
 | `fuzz::total` | Go 用 FuzzResult.Cases 字段，没有 HeldOutOutcome 类型 |
 | `fuzz::unsupported` | Go 在 gate 的 held-out 检查里按语言说明是否运行 |
 | `gate::enable_preflight` | Go enable 自己回放检查，不需要 gate 预检 |
-| `gate::panics_check` | Go 的 panic 检查在 errorPaths 与端口检查里完成 |
 | `gate::set_events` | Go gate --json-events 用 emit 回调，没有事件列表 |
 | `go::slower_advice` | Go 的 go 流程用 Next 文本给出下一步，不生成 Rust enable/batch 建议 |
 | `harness::build` | Go 端口由 go build 构建，无原生包装库 |

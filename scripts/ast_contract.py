@@ -569,6 +569,7 @@ _EXTRA_ALIASES = {
     },
     "gate": {
         "gate_with": ("internal/gotarget", "GateStreamWithContext", "带选项与上下文的 gate"),
+        "panics_check": ("internal/gotarget", "Checks", "error cases 与 panic 两项检查"),
         "known_diffs_problem": ("internal/gotarget", "knownDiffsCheck", "known-diffs 问题文本"),
         "runtime_check": ("internal/gotarget", "runtimeCheck", "加载插件/读端口外文件的检查；执行程序由 spawns"),
         "spawns_check": ("internal/gotarget", "spawnsCheck", "端口启动程序的检查"),
@@ -626,7 +627,6 @@ _EXTRA_ADAPTED = {
     },
     "gate": {
         "enable_preflight": "Go enable 自己回放检查，不需要 gate 预检",
-        "panics_check": "Go 的 panic 检查在 errorPaths 与端口检查里完成",
         "set_events": "Go gate --json-events 用 emit 回调，没有事件列表",
     },
     "harness": {"mostly_threw": "Go 用结果/错误比较，不单独判断 mostly_threw"},
