@@ -7,6 +7,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # 参考检出在 actions/checkout 之后取到仓库旁边；对齐脚本默认看父目录。
+      RUST_ANYTHING_ROOT: ${{ github.workspace }}/../rust-anything
     steps:
       - uses: actions/checkout@v4
       # 对齐门禁（cli_parity/ast_contract/schema_parity/alignment_check）判的是"与哪一版

@@ -55,7 +55,7 @@ func TestSubstitutabilityS6PythonClasses(t *testing.T) {
 	if err := os.WriteFile(script, []byte(pythonClassLifecycle), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := runPython(t, python, filepath.Join(port, gotarget.WrapperDir), script)
+	out := strings.ReplaceAll(runPython(t, python, filepath.Join(port, gotarget.WrapperDir), script), "\r\n", "\n")
 	if strings.TrimSpace(out) != pythonClassLifecycleWant {
 		t.Fatalf("句柄生命周期：\n得到：\n%s\n期望：\n%s", out, pythonClassLifecycleWant)
 	}

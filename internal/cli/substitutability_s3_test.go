@@ -160,7 +160,8 @@ func TestSubstitutabilityS3EnableDisable(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("坏库 + mode=new 仍然成功，说明没有走 Go：\n%s", bad)
 	}
-	if !strings.Contains(bad, "OSError") && !strings.Contains(bad, "找不到") {
+	if !strings.Contains(bad, "OSError") && !strings.Contains(bad, "FileNotFoundError") &&
+		!strings.Contains(bad, "Could not find module") && !strings.Contains(bad, "找不到") {
 		t.Fatalf("失败没有暴露加载错误：\n%s", bad)
 	}
 
