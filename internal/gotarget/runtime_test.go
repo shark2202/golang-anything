@@ -42,3 +42,22 @@ func TestRuntimeCheckRejectsDlopen(t *testing.T) {
 		t.Fatalf("Dlopen 未被拒绝：%+v", c)
 	}
 }
+
+func TestRuntimeCheckIgnoresCommentsAndResolvesAliases(t *testing.T) {
+	dir := t.TempDir()
+	comment := filepath.Join(dir, "comment.go")
+	if err := os.WriteFile(comment, []byte("package p\n\n// os.ReadFile(\"../original.py\") 只是注释\nfunc F() int { return 1 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := runtimeCheck([]string{comment}); !c.Passed {
+		t.Fatalf("注释里的调用不应触发：%+v", c)
+	}
+	alias := filepath.Join(dir, "alias.go")
+	src := "package p\n\nimport o \"os\"\n\nfunc F() { _, _ = o.ReadFile(\"../original.py\") }\n"
+	if err := os.WriteFile(alias, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := runtimeCheck([]string{alias}); c.Passed {
+		t.Fatalf("别名 import 的外部读取未被拒绝：%+v", c)
+	}
+}
