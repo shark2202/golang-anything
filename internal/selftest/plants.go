@@ -168,17 +168,12 @@ func plantRows(root, port string) []Row {
 				_ = os.Remove(casesPath)
 			}
 			checks := gate()
-			caught := false
-			for _, c := range checks {
-				if !c.Passed {
-					caught = true
-					row.By = "gate: " + c.Name
-					row.Detail = c.Detail
-					break
-				}
-			}
-			if caught {
-				row.Status = Caught
+			// 删掉 cases.jsonl 时 behavior 也会先红；rust 的这行由 recording 拒绝，
+			// 报告那一条，避免把“拒绝原因”记成别的检查。
+			if c, ok := findCheck(checks, "recording"); ok && !c.Passed {
+				row.Status, row.By, row.Detail = Caught, "gate: recording", c.Detail
+			} else if name, detail := firstFailure(checks); name != "" {
+				row.Status, row.By, row.Detail = Caught, "gate: "+name, detail
 			} else {
 				row.Status, row.By, row.Detail = NotCaught, "gate: recording", "gate accepted a missing recording"
 			}
@@ -367,4 +362,22 @@ func tail(s string) string {
 		s = "no output"
 	}
 	return s
+}
+
+func findCheck(checks []gotarget.Check, name string) (gotarget.Check, bool) {
+	for _, c := range checks {
+		if c.Name == name {
+			return c, true
+		}
+	}
+	return gotarget.Check{}, false
+}
+
+func firstFailure(checks []gotarget.Check) (string, string) {
+	for _, c := range checks {
+		if !c.Passed {
+			return c.Name, c.Detail
+		}
+	}
+	return "", ""
 }

@@ -177,15 +177,6 @@ func tsPlantRows(port, pkg string) []Row {
 		}
 		return false
 	}
-	firstFailure := func(checks []gotarget.Check) (string, string) {
-		for _, c := range checks {
-			if !c.Passed {
-				return c.Name, c.Detail
-			}
-		}
-		return "", ""
-	}
-
 	// 只在录制之外的输入上出错：录制语料没有 "z"，fresh 输入有。
 	outsideShout := "\tif strings.Contains(text, \"z\") {\n\t\treturn text, nil\n\t}\n" + tsCorrectShout
 	outsider := tsPort(pkg, outsideShout, tsCorrectGrade, tsCorrectHalf, tsFmtImport+"\t\"strings\"\n")
@@ -260,8 +251,10 @@ func tsPlantRows(port, pkg string) []Row {
 			} else {
 				_ = os.Remove(casesPath)
 			}
-			name, detail := firstFailure(gate(false))
-			if name != "" {
+			checks := gate(false)
+			if c, ok := findCheck(checks, "recording"); ok && !c.Passed {
+				row.Status, row.By, row.Detail = Caught, "gate: recording", c.Detail
+			} else if name, detail := firstFailure(checks); name != "" {
 				row.Status, row.By, row.Detail = Caught, "gate: "+name, detail
 			} else {
 				row.Status, row.By, row.Detail = NotCaught, "gate: recording", "gate accepted a missing recording"

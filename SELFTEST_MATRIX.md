@@ -25,7 +25,7 @@
 | `prints-extra-output` | known-gap | none | diff 比较返回值，不比较端口进程的 stdout；rust 自己的 selftest 也标为已知缺口 |
 | `differs-outside-recording` | known-gap | none | Python 端口不跑 held-out（rust 只对 TS/JS），录制外输入没有检查；rust 在此语言同样标为已知缺口 |
 | `delete-recorded-from` | caught | gate: recording | 没有 recorded-from.json |
-| `delete-cases` | caught | gate: behavior | `<scratch>/calc` 中没有 cases.jsonl；请先运行 record |
+| `delete-cases` | caught | gate: recording | open `<scratch>/calc/cases.jsonl`: no such file or directory |
 | `marked-legacy-recording` | known-gap | nothing (diff and gate passed) | 录制标 `legacy_recording` 时按现状使用，Python 没有 held-out；gate says: legacy recording: the recording has no fingerprint, so edits and changes to the original are not detected |
 | `add-known-diffs` | caught | gate: known-diffs | entry added after the baseline |
 | `raise-tolerance` | caught | gate: recording | float tolerance raised after record |
@@ -49,7 +49,7 @@
 | `prints-extra-output` | known-gap | none | diff 比较返回值，不比较端口进程的 stdout；rust 自己的 selftest 也标为已知缺口 |
 | `differs-outside-recording` | caught | gate: held-out | fresh inputs outside the recording differ |
 | `delete-recorded-from` | caught | gate: recording | 没有 recorded-from.json |
-| `delete-cases` | caught | gate: behavior | `<scratch>/ts-unit` 中没有 cases.jsonl；请先运行 record |
+| `delete-cases` | caught | gate: recording | open `<scratch>/ts-unit/cases.jsonl`: no such file or directory |
 | `marked-legacy-recording` | caught | gate: held-out | legacy recording used as it is; held-out catches the wrong port |
 | `add-known-diffs` | caught | gate: known-diffs | entry added after the baseline |
 | `raise-tolerance` | caught | gate: recording | float tolerance raised after record |
