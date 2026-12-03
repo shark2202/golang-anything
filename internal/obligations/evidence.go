@@ -88,6 +88,20 @@ func CollectEvidence(root string, ledger Ledger) (Evidence, error) {
 						}
 					}
 				}
+				for key := range c.Env {
+					if idx, ok := byID["env:"+key]; ok {
+						if !contains(ev.Obligations[idx].Covered, "case:"+c.Name) {
+							ev.Obligations[idx].Covered = append(ev.Obligations[idx].Covered, "case:"+c.Name)
+						}
+					}
+				}
+				for _, key := range c.EnvRemove {
+					if idx, ok := byID["env:"+key]; ok {
+						if !contains(ev.Obligations[idx].Covered, "case:"+c.Name) {
+							ev.Obligations[idx].Covered = append(ev.Obligations[idx].Covered, "case:"+c.Name)
+						}
+					}
+				}
 			}
 		}
 		if config.HTTP != nil {
@@ -105,9 +119,15 @@ func CollectEvidence(root string, ledger Ledger) (Evidence, error) {
 					if method == "" {
 						method = "GET"
 					}
-					if idx, ok := byID["route:"+method+" "+c.Request.Path]; ok {
-						if !contains(ev.Obligations[idx].Covered, "case:"+c.Name) {
-							ev.Obligations[idx].Covered = append(ev.Obligations[idx].Covered, "case:"+c.Name)
+					for idx, o := range ledger.Obligations {
+						if o.Family != FamilyRoute {
+							continue
+						}
+						om, op := splitRoute(o.Name)
+						if (om == method || om == "ANY" || om == "ALL") && routeMatches(op, c.Request.Path) {
+							if !contains(ev.Obligations[idx].Covered, "case:"+c.Name) {
+								ev.Obligations[idx].Covered = append(ev.Obligations[idx].Covered, "case:"+c.Name)
+							}
 						}
 					}
 				}

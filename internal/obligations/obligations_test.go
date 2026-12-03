@@ -200,3 +200,92 @@ func TestBindAndWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceSurfaceScan(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/cli.ts", `import { program } from 'commander';
+program.command('serve').option('-p, --port <n>');
+const token = process.env.API_TOKEN;
+app.get('/users/:id', handler);
+program.command(name);
+`)
+	ledger, err := Build(root, model.Ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]Obligation{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = o
+	}
+	for _, id := range []string{"command:serve", "flag:p", "flag:port", "env:API_TOKEN", "route:GET /users/:id"} {
+		if _, ok := ids[id]; !ok {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	// A command built from a variable is a site; the command family stays open.
+	var command ReportState
+	for _, f := range ledger.Families {
+		if f.Family == FamilyCommand {
+			command = ReportState{f.Completeness, f.Reason}
+		}
+	}
+	if command.Completeness != Partial {
+		t.Fatalf("command family = %+v", command)
+	}
+	if len(ledger.Unresolved) == 0 {
+		t.Fatal("dynamic command did not leave an unresolved site")
+	}
+}
+
+type ReportState struct {
+	Completeness Completeness
+	Reason       string
+}
+
+func TestSourceRouteEvidenceAndEnv(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/app.py", `import os
+from flask import Flask
+app = Flask(__name__)
+TOKEN = os.environ["API_TOKEN"]
+@app.route("/users/<id>")
+def user(id): return id
+`)
+	write("go/app-cases/golang-anything.json", `{"schema":"golang-anything/app-cases@1","name":"app","run":["python3","app.py"],"http":{"run":["python3","app.py"],"port":0}}`)
+	write("go/app-cases/http/cases.jsonl", `{"name":"user","request":{"method":"GET","path":"/users/42"},"expect":{"status":200}}`+"\n")
+	write("go/app-cases/cases.jsonl", `{"name":"run","args":[],"env":{"API_TOKEN":"x"},"expect":{"exit":0}}`+"\n")
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := CollectEvidence(root, ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := ev.For("route:GET /users/<id>")
+	if route == nil || route.Uncovered {
+		t.Fatalf("route evidence = %+v", route)
+	}
+	env := ev.For("env:API_TOKEN")
+	if env == nil || env.Uncovered {
+		t.Fatalf("env evidence = %+v", env)
+	}
+}

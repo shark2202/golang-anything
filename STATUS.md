@@ -27,7 +27,8 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 `List<Integer>` 参数（泛型容器逐元素转换），以及 `IllegalArgumentException`。C# 单元覆盖
 `int`/`string`/`List<int>`/`Dictionary<string,int>`/`int?`/`record Point`、省略的尾参（驱动把默认值写回录制）和 `ArgumentException`；
 读时钟、读 mutable static 字段和非静态方法留在 C#；打印和原地修改参数会被录制并比较
-（`post`/`stdout`/`args_after`）。
+（`post`/`stdout`/`args_after`）。Python/Java/TS/JS/Ruby 的驱动也记录这两个通道；
+`TestPythonEffectsCatchWrongPort` 证明丢掉打印或原地修改的端口会被拒绝。
 
 ## 官方案例（real-world）
 
@@ -64,7 +65,7 @@ C# 只支持纯 Go 端口并明确拒绝 `--kind c-shared`；`--kind wasm`（仅
 | `clean` | 已验证 | 删除 `.golang-anything`；`--dry-run`、`--json` |
 | `report` | 已验证 | Markdown+SVG+bench 卡片；`--min-ms`、`--resolve-from`/`--node-arg`（TS/JS 原程序）、`--no-diff`、`--json`；无 bench 时用 `BuildReport` 包装 |
 | `rules` | 已验证 | `RULES.md` add/列出/去重；`--json` 同时输出 `file`/`skipped`（rust 同形） |
-| `obligations` | 部分实现 | 账本/证据/standing/waive/attest/bind 已实现，写 `go/OBLIGATIONS.json`、`go/OBLIGATIONS.evidence.json`、`go/obligations-decisions.toml`、`go/obligations-bindings.toml` 与 `go/DECISIONS.md`；export 从源码完整读取，命令/flag/路由从整应用录制枚举（源码级检测器尚未移植），env/error-path 需要 attest；`--check/--write/--json/--evidence` 与 rust 同形；fallbacks 子命令未实现，`app lift` 仍以回退计数判定 |
+| `obligations` | 部分实现 | 账本/证据/standing/waive/attest/bind 已实现，写 `go/OBLIGATIONS.json`、`go/OBLIGATIONS.evidence.json`、`go/obligations-decisions.toml`、`go/obligations-bindings.toml` 与 `go/DECISIONS.md`；export 从源码完整读取，命令/flag/路由同时读取 TS/JS 与 Python 的常见声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）并与整应用录制合并，源码里无法命名的形式记为 unresolved（家族 partial，不能 attest）；env 从源码读取，error-path 需要 attest；`--check/--write/--json/--evidence` 与 rust 同形；fallbacks 子命令未实现，`app lift` 仍以回退计数判定 |
 | `mcp` | 已验证 | stdio initialize/tools/list/tools/call/prompts/list/prompts/get；28 个工具与 rust 同名、同参数（analyze/bridge/refresh/record/build/diff/profile/go/enable/disable/report/bench/fuzz/shadow/map/log/rules/package/gate/selftest/app_*/new/spec_check），外加 Go 的 doctor；工具调用映射到同一条 CLI（`mcpCall`），不另有一套语义；prompts 为 port_unit/port_whole_app |
 | `profile` | 已验证 | Python cProfile / Node CPU profile / Java JFR；`--timeout`、`--lang`（python/node/java）、`--json` |
 | `setup` | 已验证 | 项目本地 `.mcp.json` / `.codex/config.toml`，并为 claude/codex 写项目本地 workflow skill（`SKILL.md`、`whole-app.md`、`new-app.md` 与 `languages/*.md`；Cursor 不读 skill）；`--agent` 可重复/逗号分隔；`--dry-run`、`--remove`；覆盖前写 `.golang-anything.bak`，`--no-backup` 跳过；JSON 同时输出 `command`/`changes`/`dry_run` 与 `skill`/`skill_action`（rust 同形） |

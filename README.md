@@ -38,9 +38,9 @@ C# 插件同口径：实例方法、泛型、async、`ref`/`out`/`in`、`params`
 `bridge --kind c-shared` 会明确拒绝，因为 Go 目标不生成 C# P/Invoke 宿主 wrapper；
 `enable`/`disable`/`shadow`、`package`、`--batch` 与 held-out 输入同样不适用于 C#。错误按
 .NET 的完整类型名记录（如 `System.ArgumentException`，嵌套类型用 `+`），与 rust-anything
-的 C# 插件一致。C# 的录用例还带 `post`：`diff` 比较调用写出的标准输出和调用后的参数（map
-或 record 被改成另一组值），因此只返回值、却丢掉打印或原地修改的端口会被拒绝；其他语言暂不
-记录这两个通道。孤立代理项按 `{"$utf16":[...]}` 录制，`diff` 会报差异而不是跳过（Go 字符串
+的 C# 插件一致。所有支持语言的录用例都带 `post`：`diff` 比较调用写出的标准输出和调用后的参数（列表、
+map 或 record 被改成另一组值），因此只返回值、却丢掉打印或原地修改的端口会被拒绝。
+Python/TS/Java/Ruby/C# 的驱动都会截获输出并重新编码调用后的参数。孤立代理项按 `{"$utf16":[...]}` 录制，`diff` 会报差异而不是跳过（Go 字符串
 放不下它，需要 known-diffs 才能接受）。`analyze` 读取
 `.csproj` 的 AssemblyName、运行时 `PackageReference` 与 `ProjectReference`，并把
 `using` 命名空间解析到仓库内单元。
@@ -557,7 +557,7 @@ JSON 无法表达 NaN、Infinity、-0 或 bytes，所以值使用标记，与 ru
 - **浮点**默认精确匹配；传 `--float-tolerance` 才允许误差；NaN、Infinity 和 -0 按值比较。
 - **性能**：`bench` 的结果依函数、运行时和机器而定；不要预设 Go 一定更快或更慢，以实测为准。
 - **无法建模的值**（自定义类、集合、孤立代理项）录制为 `$repr`，`diff` 跳过。
-- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，但命令/flag/路由的 surface 只从整应用录制枚举（源码检测器未移植），env/error-path 需要 attest，fallbacks 子命令未实现；C# 支持 record/普通类作为 JSON 对象，但只支持纯 Go 端口，不支持 c-shared 宿主 wrapper、`--batch`、switch/shadow 与 held-out 输入；`go` 是引导式闭环，
+- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial，error-path 需要 attest，fallbacks 子命令未实现；C# 支持 record/普通类作为 JSON 对象，但只支持纯 Go 端口，不支持 c-shared 宿主 wrapper、`--batch`、switch/shadow 与 held-out 输入；`go` 是引导式闭环，
   port.go 仍需用户/agent 编写；S2 已为 Java/Node 生成 JNA/ffi-napi 原生宿主 wrapper
   并回放（SUB1/2/3-JAVA、SUB1/2/3-NODE），S3 的 `enable`/`disable`/单元级 `shadow`
   已覆盖 Python/Java/Node c-shared 单元（SUB4/5/6 与宿主条目），S4 的 `package`

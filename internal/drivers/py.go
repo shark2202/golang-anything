@@ -8,8 +8,10 @@ package drivers
 const PythonRecord = `# 由 golang-anything 生成。为 record 运行原始模块。
 import asyncio
 import base64
+import contextlib
 import importlib
 import inspect
+import io
 import json
 import math
 import sys
@@ -89,6 +91,8 @@ def main():
             if kwargs:
                 case["kwargs"] = call["kwargs"]
             traces = {}
+            printed = io.StringIO()
+            full = None
             try:
                 func = getattr(mod, fn)
 
@@ -134,21 +138,33 @@ def main():
                     case["args"] = enc(full)
                 except (TypeError, ValueError):
                     pass
-                if inspect.isasyncgenfunction(func):
-                    async def drain():
-                        return [enc(x) async for x in func(*args, **kwargs)]
-                    result = {"$iter": asyncio.run(drain())}
-                elif inspect.isgeneratorfunction(func):
-                    result = {"$iter": [enc(x) for x in func(*args, **kwargs)]}
-                elif inspect.iscoroutinefunction(func):
-                    result = asyncio.run(func(*args, **kwargs))
-                else:
-                    result = func(*args, **kwargs)
+                with contextlib.redirect_stdout(printed):
+                    if inspect.isasyncgenfunction(func):
+                        async def drain():
+                            return [enc(x) async for x in func(*args, **kwargs)]
+                        result = {"$iter": asyncio.run(drain())}
+                    elif inspect.isgeneratorfunction(func):
+                        result = {"$iter": [enc(x) for x in func(*args, **kwargs)]}
+                    elif inspect.iscoroutinefunction(func):
+                        result = asyncio.run(func(*args, **kwargs))
+                    else:
+                        result = func(*args, **kwargs)
                 case["ok"] = enc(result)
-                if traces:
-                    case["callbacks"] = traces
             except BaseException as e:
                 case["err"] = type(e).__name__ + ": " + str(e)
+            finally:
+                # 调用写出的标准输出和调用后的参数也是行为；Go 端口的 diff
+                # 在 post 为真时比较它们。
+                case["post"] = True
+                text = printed.getvalue()
+                if text:
+                    case["stdout"] = text
+                try:
+                    after = enc(full) if full is not None else enc(args)
+                    if json.dumps(after, sort_keys=True) != json.dumps(case["args"], sort_keys=True):
+                        case["args_after"] = after
+                except (TypeError, ValueError):
+                    pass
                 if traces:
                     case["callbacks"] = traces
             out.write(json.dumps(case, ensure_ascii=False, allow_nan=False) + "\n")

@@ -1,5 +1,9 @@
 # Changelog
 
+- effects 对齐到所有支持语言：Python/TS/Java/Ruby 的录制驱动也会截获标准输出并在调用后
+  重新编码参数，写入 `post`/`stdout`/`args_after`；生成的 Go diff 驱动本来已按 `post`
+  比较，因此只返回值、却丢掉打印或原地修改的端口现在在五种语言上都会失败。
+  `TestPythonEffectsCatchWrongPort` 覆盖正确端口通过、空端口被拒绝。
 - 新增 `obligations` 义务账本：`internal/obligations` 从 analyze 的导出与整应用录制建立
   export/command/flag/route/env/error-path 家族，链接录制证据，读取/写入 `go/` 下的
   decisions/bindings/DECISIONS.md，`--check` 在每个无证据且未 waive/bind 的义务或未 attest

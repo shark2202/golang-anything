@@ -188,12 +188,22 @@ for (const line of lines) {
     }
     return v;
   }
-  const args = resolveArg(withDefaults(call.fn, call.args || []));
-  const caseObj = { fn: call.fn, args: enc(args) };
+  const callArgs = dec(resolveArg(withDefaults(call.fn, call.args || [])));
+  const before = enc(callArgs);
+  const caseObj = { fn: call.fn, args: before };
   const fn = get(call.fn);
   if (!fn) {
     caseObj.err = 'ReferenceError: ' + call.fn + ' is not defined';
   } else {
+    const originalWrite = process.stdout.write;
+    let printed = '';
+    process.stdout.write = (chunk, encoding, cb) => {
+      printed += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(
+        typeof encoding === 'string' ? encoding : 'utf8');
+      if (typeof encoding === 'function') encoding();
+      else if (typeof cb === 'function') cb();
+      return true;
+    };
     try {
       const kind = fn.constructor && fn.constructor.name;
       let result;
@@ -202,16 +212,22 @@ for (const line of lines) {
       }
       if (kind === 'GeneratorFunction') {
         const items = [];
-        for (const item of fn(...dec(args))) items.push(enc(item));
+        for (const item of fn(...callArgs)) items.push(enc(item));
         result = {'$iter': items};
       } else {
-        result = await fn(...dec(args));
+        result = await fn(...callArgs);
       }
       caseObj.ok = enc(result);
     } catch (e) {
       const name = e && e.constructor && e.constructor.name ? e.constructor.name : 'Error';
       const message = e && e.message !== undefined ? e.message : String(e);
       caseObj.err = name + ': ' + message;
+    } finally {
+      process.stdout.write = originalWrite;
+      caseObj.post = true;
+      if (printed) caseObj.stdout = printed;
+      const after = enc(callArgs);
+      if (JSON.stringify(after) !== JSON.stringify(before)) caseObj.args_after = after;
     }
   }
   if (Object.keys(traces).length) caseObj.callbacks = traces;

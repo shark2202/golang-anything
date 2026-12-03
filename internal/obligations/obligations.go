@@ -142,6 +142,26 @@ func Build(root string, lang model.Lang) (Ledger, error) {
 			})
 		}
 	}
+	scanLang := lang
+	if scanLang == "" && len(report.FileUnits) > 0 {
+		scanLang = report.FileUnits[0].Lang
+	}
+	scan, err := scanSurface(abs, scanLang)
+	if err != nil {
+		return Ledger{}, err
+	}
+	for _, o := range scan.items {
+		add(o)
+	}
+	ledger.Unresolved = append(ledger.Unresolved, scan.sites...)
+	sourceCounts := map[Family]int{}
+	sourceSites := map[Family]int{}
+	for _, o := range scan.items {
+		sourceCounts[o.Family]++
+	}
+	for _, u := range scan.sites {
+		sourceSites[u.Family]++
+	}
 	counts := map[Family]int{}
 	for _, o := range ledger.Obligations {
 		counts[o.Family]++
@@ -182,20 +202,74 @@ func Build(root string, lang model.Lang) (Ledger, error) {
 			report.Completeness = NoneFound
 			report.Reason = "Go 目标还没有环境变量检测器；一个人需要 attest 这个家族为空"
 		default:
-			if c, ok := surface[family]; ok {
-				report.Completeness = c
-			} else {
-				report.Completeness = NoneFound
-				report.Reason = "录制和源码里都没有发现这种 surface；一个人需要 attest"
-			}
-			if r := reasons[family]; r != "" {
-				report.Reason = r
+			switch {
+			case sourceSites[family] > 0:
+				report.Completeness = Partial
+				report.Reason = "源码扫描发现了无法命名的 site；先看 unresolved，不能用 attest 关掉"
+				report.Detectors = append(report.Detectors, "source scan (ts/python)")
+			case sourceCounts[family] > 0:
+				report.Completeness = Enumerated
+				report.Reason = "源码扫描和整应用录制枚举；源码里还有扫描器不认识的形式时会是 partial"
+				report.Detectors = append(report.Detectors, "source scan (ts/python)")
+			default:
+				if c, ok := surface[family]; ok {
+					report.Completeness = c
+				} else {
+					report.Completeness = NoneFound
+					report.Reason = "录制和源码里都没有发现这种 surface；一个人需要 attest"
+				}
+				if r := reasons[family]; r != "" {
+					report.Reason = r
+				}
 			}
 		}
 		ledger.Families = append(ledger.Families, report)
 	}
+	dedupeSourceRoutes(&ledger)
 	sort.Slice(ledger.Obligations, func(i, j int) bool { return ledger.Obligations[i].ID < ledger.Obligations[j].ID })
 	return ledger, nil
+}
+
+// dedupeSourceRoutes drops concrete recorded routes that a source template
+// already serves, so the ledger names the template and the recording is its
+// evidence.
+func dedupeSourceRoutes(ledger *Ledger) {
+	var templates []Obligation
+	for _, o := range ledger.Obligations {
+		if o.Family == FamilyRoute && o.Detail == "source" {
+			templates = append(templates, o)
+		}
+	}
+	if len(templates) == 0 {
+		return
+	}
+	kept := ledger.Obligations[:0]
+	for _, o := range ledger.Obligations {
+		if o.Family == FamilyRoute && o.Detail != "source" {
+			method, path := splitRoute(o.Name)
+			matched := false
+			for _, t := range templates {
+				tm, tp := splitRoute(t.Name)
+				if (tm == method || tm == "ANY" || tm == "ALL") && routeMatches(tp, path) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				continue
+			}
+		}
+		kept = append(kept, o)
+	}
+	ledger.Obligations = kept
+}
+
+func splitRoute(name string) (string, string) {
+	method, path, ok := strings.Cut(name, " ")
+	if !ok {
+		return "", name
+	}
+	return method, path
 }
 
 func addCLISurface(root string, add func(Obligation), counts map[Family]int) (Completeness, Completeness, error) {

@@ -52,23 +52,43 @@ public final class RecordDriver {
                             conv[i] = convertGeneric(decoded, types[i]);
                         }
                     }
-                    Object r = m.invoke(null, conv);
-                    if (r instanceof CompletableFuture) {
-                        r = ((CompletableFuture<?>) r).get(60, TimeUnit.SECONDS);
+                    List<Object> before = encodeArgs(conv);
+                    ByteArrayOutputStream printed = new ByteArrayOutputStream();
+                    PrintStream oldOut = System.out;
+                    try {
+                        System.setOut(new PrintStream(printed, true, "UTF-8"));
+                        try {
+                            Object r = m.invoke(null, conv);
+                            if (r instanceof CompletableFuture) {
+                                r = ((CompletableFuture<?>) r).get(60, TimeUnit.SECONDS);
+                            }
+                            // 只有 Stream/Iterator 返回才是“惰性序列”；List/Iterable 必须按数组录制，
+                            // 否则一个返回 List<String> 的函数会被记成 {"$iter": [...]}。
+                            Class<?> rt = m.getReturnType();
+                            if (Stream.class.isAssignableFrom(rt) || Iterator.class.isAssignableFrom(rt)) {
+                                r = materialize(r);
+                            }
+                            out.put("ok", encode(r));
+                        } finally {
+                            System.out.flush();
+                            System.setOut(oldOut);
+                        }
+                    } catch (InvocationTargetException e) {
+                        Throwable cause = e.getCause() == null ? e : e.getCause();
+                        out.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
+                    } catch (ExecutionException e) {
+                        Throwable cause = e.getCause() == null ? e : e.getCause();
+                        out.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
+                    } catch (Throwable e) {
+                        out.put("err", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
+                    } finally {
+                        // 调用写出的标准输出和调用后的参数也是行为。
+                        out.put("post", true);
+                        String text = printed.toString("UTF-8");
+                        if (!text.isEmpty()) out.put("stdout", text);
+                        List<Object> after = encodeArgs(conv);
+                        if (!Json.write(after).equals(Json.write(before))) out.put("args_after", after);
                     }
-                    // 只有 Stream/Iterator 返回才是“惰性序列”；List/Iterable 必须按数组录制，
-                    // 否则一个返回 List<String> 的函数会被记成 {"$iter": [...]}。
-                    Class<?> rt = m.getReturnType();
-                    if (Stream.class.isAssignableFrom(rt) || Iterator.class.isAssignableFrom(rt)) {
-                        r = materialize(r);
-                    }
-                    out.put("ok", encode(r));
-                } catch (InvocationTargetException e) {
-                    Throwable cause = e.getCause() == null ? e : e.getCause();
-                    out.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
-                } catch (ExecutionException e) {
-                    Throwable cause = e.getCause() == null ? e : e.getCause();
-                    out.put("err", cause.getClass().getSimpleName() + ": " + String.valueOf(cause.getMessage()));
                 } catch (Throwable e) {
                     out.put("err", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
                 }
@@ -179,6 +199,12 @@ public final class RecordDriver {
                 throw e instanceof RuntimeException ? (RuntimeException) e : new RuntimeException(e);
             }
         });
+    }
+
+    static List<Object> encodeArgs(Object[] values) {
+        List<Object> out = new ArrayList<Object>();
+        for (Object v : values) out.add(encode(v));
+        return out;
     }
 
     static Object materialize(Object r) {

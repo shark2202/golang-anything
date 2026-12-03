@@ -849,19 +849,25 @@ func checkEffects(c caseRec, printed string) (bool, string) {
 	for i, v := range lastArgsAfter {
 		got[i] = normalize(v)
 	}
+	// call() pads omitted trailing arguments with nil before calling the port,
+	// so compare against the padded list too.
 	if len(c.ArgsAfter) > 0 {
-		wantAfter := make([]any, len(c.ArgsAfter))
+		wantAfter := make([]any, len(got))
 		for i, v := range c.ArgsAfter {
-			wantAfter[i] = normalize(v)
+			if i < len(wantAfter) {
+				wantAfter[i] = normalize(v)
+			}
 		}
 		if ok, why := equal(wantAfter, got, 0); !ok {
 			return false, "调用后的参数：" + why
 		}
 		return true, ""
 	}
-	passed := make([]any, len(c.Args))
+	passed := make([]any, len(got))
 	for i, v := range c.Args {
-		passed[i] = normalize(v)
+		if i < len(passed) {
+			passed[i] = normalize(v)
+		}
 	}
 	if ok, why := equal(passed, got, 0); !ok {
 		return false, "调用后的参数变了，但录制没有 args_after：" + why
@@ -870,6 +876,9 @@ func checkEffects(c caseRec, printed string) (bool, string) {
 }
 
 func call(fn string, args []any) (res []any, err error, ok bool) {
+	// A conversion can panic before a parameter's defer is registered; do not
+	// let the previous case's arguments stand in for this one.
+	lastArgsAfter = nil
 	defer func() {
 		if r := recover(); r != nil {
 			if c, ok := r.(convPanic); ok {
@@ -907,7 +916,13 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 			name := fmt.Sprintf("a%d", i)
 			fmt.Fprintf(&b, "\t\t%s := as[%s](args[%d])\n", name, p.Type.GoType(), i)
 			callArgs = append(callArgs, name)
-			afterArgs = append(afterArgs, "encode("+name+")")
+			if handleType(p.Type) {
+				// 回调、生成器和类句柄是宿主给出的不透明值；端口不会原地改
+				// 它们，重新编码只会得到一个指针形状。
+				afterArgs = append(afterArgs, fmt.Sprintf("args[%d]", i))
+			} else {
+				afterArgs = append(afterArgs, "encode("+name+")")
+			}
 		}
 		// Defer runs even on an early error return: the recording compares the
 		// arguments after the call.
@@ -956,6 +971,17 @@ func call(fn string, args []any) (res []any, err error, ok bool) {
 `)
 	fmt.Fprintf(&b, "\nvar conversionType = %q\nvar redact = %v\nvar errorMessages = %v\n", conversionErrorType(m.Lang), redact, errorMessages)
 	return b.String()
+}
+
+// handleType 报告参数是否以不透明句柄跨桥。
+func handleType(t model.Type) bool {
+	switch t.Kind {
+	case model.Callback, model.Stream, model.Named:
+		return true
+	case model.Optional:
+		return t.Elem != nil && handleType(*t.Elem)
+	}
+	return false
 }
 
 func conversionErrorType(l model.Lang) string {

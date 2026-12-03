@@ -6,6 +6,7 @@ package drivers
 const RubyRecord = `# 由 golang-anything 生成。为 record 运行原始文件。
 require 'json'
 require 'base64'
+require 'stringio'
 
 bench_mode = ARGV[0] == '--bench'
 if bench_mode
@@ -100,12 +101,28 @@ File.open(out, 'w') do |f|
   File.readlines(cases_in, chomp: true).each do |line|
     next if line.strip.empty?
     call = JSON.parse(line)
-    case_obj = {'fn' => call['fn'], 'args' => call['args'] || []}
+    args = dec(call['args'] || [])
+    before = enc(args)
+    case_obj = {'fn' => call['fn'], 'args' => before}
+    printed = StringIO.new
+    old_stdout = $stdout
     begin
-      result = target.send(call['fn'], *dec(call['args'] || []))
-      case_obj['ok'] = enc(result)
+      $stdout = printed
+      begin
+        result = target.send(call['fn'], *args)
+        case_obj['ok'] = enc(result)
+      ensure
+        $stdout = old_stdout
+      end
     rescue Exception => e
       case_obj['err'] = e.class.name + ': ' + e.message.to_s
+    ensure
+      $stdout = old_stdout
+      case_obj['post'] = true
+      text = printed.string
+      case_obj['stdout'] = text unless text.empty?
+      after = enc(args)
+      case_obj['args_after'] = after if JSON.generate(after) != JSON.generate(before)
     end
     f.puts(JSON.generate(case_obj))
   end

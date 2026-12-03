@@ -29,9 +29,9 @@ The original is the source of truth. Fix the port, never the recording.
 - Present `start_here`, the wave order, `keep` units and their reasons, and dependencies with
   fit `none`/`unknown`. Ask for the first unit and its end state (`bridge --end-state
   replace|bindings|scaffold`).
-- `record` compares what a function returns or throws; for supported languages it also compares
-  the arguments after the call and standard output when the driver records them. Read the risks
-  at their `file:line` before writing code.
+- `record` compares what a function returns or throws; every supported language also records
+  the arguments after the call and what it wrote to standard output, and `diff` compares both.
+  Read the risks at their `file:line` before writing code.
 - Run `golang-anything rules <repo>` before porting, and add every correction the user makes
   with `rules --add "<rule>"`.
 
