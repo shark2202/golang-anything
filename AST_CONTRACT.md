@@ -18,10 +18,10 @@
 | Rust 模块（可见） | 98 |
 | Rust 公共函数（可见） | 620 |
 | Rust 公共类型/项（可见） | 372 |
-| 名字匹配（name） | 96 |
-| 语义匹配（semantic） | 155 |
-| 设计适配（adapted） | 109 |
-| 目标不适用（not_applicable） | 209 |
+| 名字匹配（name） | 99 |
+| 语义匹配（semantic） | 158 |
+| 设计适配（adapted） | 127 |
+| 目标不适用（not_applicable） | 185 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
 | 其中：未实现模块 | 0 个模块 / 0 个公共函数 |
@@ -30,7 +30,7 @@
 | Go 字符串中的代码片段（忽略） | 11 |
 | stale 语义别名（必须为 0） | 0 |
 | Go 导出函数/方法（按包，含重名） | 312 |
-| Go 函数/方法（含未导出） | 1396 |
+| Go 函数/方法（含未导出） | 1400 |
 
 ## 模块映射
 
@@ -43,12 +43,12 @@
 | `app_shadow` | mapped | 1 | 6 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 整应用 shadow |
 | `audit` | mapped | 9 | 5 | `internal/audit` | 9 | 0 | 0 | 0 | 0 | 0 | 审计账本 go/audit.jsonl（字段与 rust audit::Entry 相同） |
 | `batch_check` | not_applicable | 11 | 2 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 的 batch 类在 Go 包内生成并由 go test 编译，没有 Rust batch_check 的生成代码检查/清理 |
-| `bridge` | mapped | 32 | 13 | `internal/gotarget`, `internal/model` | 5 | 11 | 8 | 1 | 7 | 0 | 桥接/签名/保留 |
+| `bridge` | mapped | 32 | 13 | `internal/gotarget`, `internal/model` | 5 | 11 | 9 | 0 | 7 | 0 | 桥接/签名/保留 |
 | `cache` | adapted | 6 | 2 | — | 0 | 0 | 6 | 0 | 0 | 0 | Go 使用自身构建缓存 |
 | `card` | mapped | 5 | 4 | `internal/gotarget` | 0 | 5 | 0 | 0 | 0 | 0 | 报告卡片 |
 | `codegen` | mapped | 15 | 7 | `internal/gotarget` | 0 | 2 | 13 | 0 | 0 | 0 | port.go 桩/驱动 |
-| `codegen_batch` | not_applicable | 6 | 1 | — | 0 | 0 | 0 | 6 | 0 | 0 | Go 目标不生成 batch 绑定类 |
-| `codegen_batch_native` | not_applicable | 7 | 0 | — | 0 | 0 | 0 | 7 | 0 | 0 | Go 目标不生成 batch 绑定类 |
+| `codegen_batch` | adapted | 6 | 1 | `internal/gotarget` | 0 | 0 | 6 | 0 | 0 | 0 | Go 在 bridge 时生成 Go 批处理类（BatchSource），不生成 Rust 绑定层 |
+| `codegen_batch_native` | adapted | 7 | 0 | `internal/gotarget` | 0 | 0 | 7 | 0 | 0 | 0 | Go 在 bridge 时生成 Go 批处理类（BatchSource），不生成 Rust 绑定层 |
 | `codegen_c` | not_applicable | 16 | 2 | — | 0 | 0 | 0 | 16 | 0 | 0 | Go 目标不生成 C 绑定 |
 | `codegen_csharp` | not_applicable | 9 | 0 | — | 0 | 0 | 0 | 9 | 0 | 0 | Go 目标不生成 C# 绑定 |
 | `codegen_ffi` | not_applicable | 3 | 0 | — | 0 | 0 | 0 | 3 | 0 | 0 | Go 目标不生成 FFI 绑定 |
@@ -65,7 +65,7 @@
 | `doctor` | mapped | 9 | 6 | `internal/cli` | 0 | 1 | 0 | 0 | 8 | 0 | 工具链检查 |
 | `drift` | mapped | 1 | 4 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 漂移检查 |
 | `effects` | mapped | 11 | 4 | `internal/app` | 5 | 5 | 1 | 0 | 0 | 0 | HTTP/SMTP/DB effects |
-| `enable` | not_applicable | 10 | 1 | — | 0 | 0 | 0 | 10 | 0 | 0 | Go 无原位替换 |
+| `enable` | mapped | 10 | 1 | `internal/switchunit` | 3 | 3 | 4 | 0 | 0 | 0 | 原位切换：标记块/方法守卫 + kill switch |
 | `error_paths` | mapped | 4 | 3 | `internal/gotarget` | 0 | 4 | 0 | 0 | 0 | 0 | 错误路径/panic 检查 |
 | `from_tests` | mapped | 2 | 3 | `internal/pyparse`, `internal/gotarget` | 2 | 0 | 0 | 0 | 0 | 0 | 执行测试命令捕获调用；无命令时静态解析字面量 |
 | `front_door` | mapped | 4 | 11 | `internal/app` | 2 | 1 | 1 | 0 | 0 | 0 | CLI/库前门 |
@@ -170,6 +170,9 @@
 | `effects::merge` | `internal/app.MergeEffects` | 合并已保存与本次 effects |
 | `effects::parse` | `internal/app.ParseEffects` | 解析 effects 配置 |
 | `effects::start` | `internal/app.StartSinks` | 启动 HTTP/SMTP sink |
+| `enable::enable_only` | `internal/switchunit.EnableWith` | 只启用点名的函数 |
+| `enable::guard` | `internal/switchunit.EnableWith` | 写入标记块/方法守卫 |
+| `enable::guard_cases` | `internal/switchunit.EnableWith` | 只给选中的函数写守卫 |
 | `error_paths::checks` | `internal/gotarget.Checks` | error cases/panic 检查 |
 | `error_paths::panics` | `internal/gotarget.Panics` | 端口 panic 扫描 |
 | `error_paths::raises` | `internal/gotarget.Raises` | 原始程序故意失败处 |
@@ -302,6 +305,7 @@
 | `analyze::for_lang` | Go 目标是 Go 本身，没有 napi/PyO3/JNI 等绑定种类 |
 | `analyze::read_source` | Go Analyze 直接读源文件并在 parseUnit 里剥离 BOM |
 | `app::cli_root_arg` | Go 前门按命令/路由分发，没有 clap root arg |
+| `bridge::add_batches` | Go 在 bridge 时由 BatchSource 生成批处理类，没有事后 add_batches |
 | `bridge::is_empty` | Go 的别名解析用 map，不需要 AliasIndex 的 is_empty |
 | `bridge::len` | Go 的别名解析用 map，不需要 AliasIndex 容量接口 |
 | `bridge::match_export_names` | Go 解析导出列表时直接记录别名，不需要回填端口函数名 |
@@ -324,6 +328,10 @@
 | `codegen::visible` | Go 端口导出的符号就是全部可调用 API，没有可见性分层 |
 | `codegen::wire` | Go 驱动统一用 encoding/json，不需要二进制 wire |
 | `effects::dump_failure` | Go EventSink.Take 直接生成 dump 文本与失败后缀 |
+| `enable::is_supported` | Go 按 manifest 的 kind/lang 判断，没有独立函数 |
+| `enable::original_only` | Go 用 GOLANG_ANYTHING_MODE=old / UNIT=original 环境变量保留原实现，不生成原实现的回退层 |
+| `enable::select_matching` | Go 在 EnableWith 里按 --only/--partial 选择函数，没有独立函数 |
+| `enable::supported` | Go 按 manifest 的 kind/lang 判断，没有独立函数 |
 | `front_door::kill_switch` | Go 前门用 GOLANG_ANYTHING_NO_FALLBACK/回退日志控制，不生成每单元 kill switch |
 | `fuzz::failed` | Go 用 FuzzResult.Failed 字段，没有 HeldOutOutcome 类型 |
 | `fuzz::total` | Go 用 FuzzResult.Cases 字段，没有 HeldOutOutcome 类型 |
@@ -487,8 +495,6 @@ Go：
 | `android` | not_applicable | 7 | Android 目标专属 |
 | `android_device` | not_applicable | 3 | Android 设备专属 |
 | `batch_check` | not_applicable | 11 | Go 的 batch 类在 Go 包内生成并由 go test 编译，没有 Rust batch_check 的生成代码检查/清理 |
-| `codegen_batch` | not_applicable | 6 | Go 目标不生成 batch 绑定类 |
-| `codegen_batch_native` | not_applicable | 7 | Go 目标不生成 batch 绑定类 |
 | `codegen_c` | not_applicable | 16 | Go 目标不生成 C 绑定 |
 | `codegen_csharp` | not_applicable | 9 | Go 目标不生成 C# 绑定 |
 | `codegen_ffi` | not_applicable | 3 | Go 目标不生成 FFI 绑定 |
@@ -501,7 +507,6 @@ Go：
 | `codegen_ruby` | not_applicable | 7 | Go 目标不生成 Ruby 绑定 |
 | `codegen_swift` | not_applicable | 8 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `codegen_tswire` | not_applicable | 4 | Go 目标不生成 TS wire 绑定 |
-| `enable` | not_applicable | 10 | Go 无原位替换 |
 | `harness_swift` | not_applicable | 5 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `lang/c` | not_applicable | 11 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/csharp` | not_applicable | 10 | 非当前支持语言（仅 Python/Java/JS-TS） |
@@ -517,7 +522,6 @@ Go：
 
 | Rust | 说明 |
 | --- | --- |
-| `bridge::add_batches` | Go 目标不生成 batch 绑定类（codegen_batch 不适用） |
 | `harness::build_android` | Android 目标专属 |
 | `harness::diff_android` | Android 目标专属 |
 | `harness::record_android` | Android 目标专属 |
@@ -545,7 +549,6 @@ Go：
 未被任何 Rust 模块映射的 Go 包：
 - `internal/sandbox`
 - `internal/schema`
-- `internal/switchunit`
 - `internal/version`
 
 ---

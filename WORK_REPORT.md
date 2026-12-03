@@ -152,7 +152,7 @@ python3 scripts/alignment_check.py                              PASS, rc=0
 - 行为面测试：`TestTSHeldOutCatchesWrongPort`（错误 TS 端口的 held-out 必须红并带 seed 7）、`TestPythonLoop` 断言 gate 写审计账本、`TestAlignDropped`（丢用例后的对齐）、`TestRecordTSCapturesTestCalls`（真实 Node 测试命令捕获）、`TestRecordSandboxRunsDriver`（同一份会写仓库的 Python 源码：不加 --sandbox 能写成，加了被拒绝且仓库无文件；把 sandboxOptions 改成 no-op 时该测试红）。sandbox 包测试另验证写仓库拒绝、写 scratch/读仓库允许、无 loopback 联网失败。
 - `selftest` 的 17 条 rust 同 id 植入项：12 条实际植入并由 diff/gate 抓住（no-op/always-throws/exits 的 diff-error/读录制/硬编码表×2/删除录制/删除用例/shells-out×2 的 gate: spawns/known-diffs），5 条未植入、标 known-gap 并写原因（prints/录制外输入/wrong-error-type/legacy/tolerance）；另有 6 条环境与正确端口 passed。确定性清单见 `SELFTEST_MATRIX.md`，数字来自 `selftest --json` 的 counts（caught 12 / known-gap 5 / passed 6）。
 - `spec check` 已补 fmt(gofmt)/vet(clippy 对应)/unsafe/placeholders；仍未实现 rust 的 clippy 专属 lint 规则与 trend。
-- `profile`/`report`/`map`/`package` 的 JSON 字段仍是 N/A；`ALIGNMENT.md §8` 写了字段差异与前端影响，`NA_AUDIT.md` 把 N/A 分成模块级目标不适用、语义不同与应转缺口候选；本轮 §6 已实现 fuzz 的 3 个恢复函数（现为 209 条 N/A，bridge 状态分析 4 个已实现（§6.1c））。
+- `profile`/`report`/`map`/`package` 的 JSON 字段仍是 N/A；`ALIGNMENT.md §8` 写了字段差异与前端影响，`NA_AUDIT.md` 把 N/A 分成模块级目标不适用、语义不同与应转缺口候选；本轮 §6 已实现 fuzz 的 3 个恢复函数（现为 185 条 N/A，bridge 状态分析 4 个已实现（§6.1c））。
 - not_applicable 209 条逐条理由已写在脚本里，但没有人工逐条复核。
 - CI pin 仍按指示未改：tag v5.1.0 = b854acf 与基准 e38671a 不一致，等主人拍板。
 

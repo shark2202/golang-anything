@@ -73,8 +73,8 @@ MAPPING = {
     "codegen": (["internal/gotarget"], "port.go 桩/驱动", MAPPED),
     # 绑定生成器为 Rust 端口生成其他语言的绑定；Go 目标直接生成 Go 代码，
     # 不走这些绑定层，所以整模块不适用。
-    "codegen_batch": ([], "Go 目标不生成 batch 绑定类", NA),
-    "codegen_batch_native": ([], "Go 目标不生成 batch 绑定类", NA),
+    "codegen_batch": (["internal/gotarget"], "Go 在 bridge 时生成 Go 批处理类（BatchSource），不生成 Rust 绑定层", ADAPTED),
+    "codegen_batch_native": (["internal/gotarget"], "Go 在 bridge 时生成 Go 批处理类（BatchSource），不生成 Rust 绑定层", ADAPTED),
     "codegen_c": ([], "Go 目标不生成 C 绑定", NA),
     "codegen_csharp": ([], "Go 目标不生成 C# 绑定", NA),
     "codegen_ffi": ([], "Go 目标不生成 FFI 绑定", NA),
@@ -131,7 +131,7 @@ MAPPING = {
     "lang/go": ([], "Go 源语言插件对 Go 目标不适用", NA),
     "android": ([], "Android 目标专属", NA),
     "android_device": ([], "Android 设备专属", NA),
-    "enable": ([], "Go 无原位替换", NA),
+    "enable": (["internal/switchunit"], "原位切换：标记块/方法守卫 + kill switch", MAPPED),
     "disable": ([], "Go 无原位替换", NA),
     "package": (["internal/gotarget"], "c-shared 库 + 宿主 wrapper 安装到显式项目并回放", ADAPTED),
     "js_number": ([], "仅测试模块；Go 直接用 int64/float64", NA),
@@ -160,6 +160,11 @@ SEMANTIC_ALIASES = {
         "outside_state_calls": ("internal/gotarget", "OutsideStateCalls", "取单元真正调用到的状态函数"),
         "state_through_calls": ("internal/gotarget", "StateThroughCalls", "状态理由沿单元内调用链传播"),
         "state_through_calls_with": ("internal/gotarget", "StateThroughCallsWith", "跨单元的状态理由传播"),
+    },
+    "enable": {
+        "guard": ("internal/switchunit", "EnableWith", "写入标记块/方法守卫"),
+        "guard_cases": ("internal/switchunit", "EnableWith", "只给选中的函数写守卫"),
+        "enable_only": ("internal/switchunit", "EnableWith", "只启用点名的函数"),
     },
     "fuzz": {
         "recover_interrupted": ("internal/gotarget", "RecoverInterrupted", "读录制前恢复被中断的 fuzz"),
@@ -521,9 +526,7 @@ ADAPTED_FUNCTIONS = {
 
 # module -> fn -> 说明。目标模型不需要这些操作，不进入缺口。
 NOT_APPLICABLE_FUNCTIONS = {
-    "bridge": {
-        "add_batches": "Go 目标不生成 batch 绑定类（codegen_batch 不适用）",
-    },
+
     "harness": {
         "build_android": "Android 目标专属",
         "diff_android": "Android 目标专属",
@@ -589,9 +592,16 @@ _EXTRA_ALIASES = {
     },
 }
 _EXTRA_ADAPTED = {
+    "enable": {
+        "original_only": "Go 用 GOLANG_ANYTHING_MODE=old / UNIT=original 环境变量保留原实现，不生成原实现的回退层",
+        "select_matching": "Go 在 EnableWith 里按 --only/--partial 选择函数，没有独立函数",
+        "is_supported": "Go 按 manifest 的 kind/lang 判断，没有独立函数",
+        "supported": "Go 按 manifest 的 kind/lang 判断，没有独立函数",
+    },
     "analyze": {"read_source": "Go Analyze 直接读源文件并在 parseUnit 里剥离 BOM"},
     "app": {"cli_root_arg": "Go 前门按命令/路由分发，没有 clap root arg"},
     "bridge": {
+        "add_batches": "Go 在 bridge 时由 BatchSource 生成批处理类，没有事后 add_batches",
         "new": "Go 的别名解析用 map，不需要 AliasIndex 容量接口",
         "len": "Go 的别名解析用 map，不需要 AliasIndex 容量接口",
         "is_empty": "Go 的别名解析用 map，不需要 AliasIndex 的 is_empty",

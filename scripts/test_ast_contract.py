@@ -369,7 +369,7 @@ class RepositoryTest(unittest.TestCase):
         data = ac.build_data()
         rows = {row["module"]: row for row in data["modules"]}
         for module in [
-            "codegen_batch", "codegen_batch_native", "codegen_c", "codegen_csharp",
+            "codegen_c", "codegen_csharp",
             "codegen_ffi", "codegen_go", "codegen_java", "codegen_kotlin",
             "codegen_php", "codegen_powershell", "codegen_py", "codegen_ruby",
             "codegen_tswire",
@@ -377,6 +377,14 @@ class RepositoryTest(unittest.TestCase):
             self.assertEqual(rows[module]["status"], ac.NA, module)
             self.assertEqual(rows[module]["counts"]["gap"], 0, module)
             self.assertEqual(rows[module]["counts"]["semantic"], 0, module)
+
+    def test_batch_generators_are_adapted_not_na(self):
+        # Go 在 bridge 时生成自己的批处理类（BatchSource），能力在，产物不是 Rust 绑定层。
+        data = ac.build_data()
+        rows = {row["module"]: row for row in data["modules"]}
+        for module in ["codegen_batch", "codegen_batch_native"]:
+            self.assertEqual(rows[module]["status"], ac.ADAPTED, module)
+            self.assertEqual(rows[module]["counts"]["gap"], 0, module)
 
     def test_error_paths_module_is_mapped(self):
         data = ac.build_data()

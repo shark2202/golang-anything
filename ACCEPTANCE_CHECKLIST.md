@@ -32,7 +32,7 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4701387
 | --- | --- | --- | --- | --- |
 | F1 | CLI 命令 | 34 个入口，缺失命令 0 | ✅ | `cli_parity.py --json` counts：commands 34 / missing 0 |
 | F2 | CLI 参数/默认值/位置参数 | 缺失 0、默认值不一致 0、位置参数不一致 0、未登记扩展 0 | ✅ | 同上 |
-| F3 | AST 契约 | 真实缺口 0、未映射模块 0 | ✅ | `ast_contract.py --json` gap 0；N/A 209（含说明） |
+| F3 | AST 契约 | 真实缺口 0、未映射模块 0 | ✅ | `ast_contract.py --json` gap 0；N/A 185（含说明） |
 | F4 | JSON schema | 15 个契约，缺口 0 | ✅ | `schema_parity.py --json` gaps 0 |
 | F5 | 生成文档同步 | CLI_PARITY / AST_CONTRACT / SCHEMA_PARITY / CLI_FLOWS / consistency.html 同步 | ✅ | `alignment_check.py` 通过（35 commands） |
 
