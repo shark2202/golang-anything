@@ -479,12 +479,19 @@ Python 和 TypeScript/JavaScript 的默认参数由录制器展开，因为 Go �
 
 `bridge` 会列出每个保留函数及原因。目前包括：
 
-- Python：`async def`、生成器（`yield`）、可变参数（`*args`、`**kwargs`）、仅关键字参数
-  （裸 `*`）、属性、重载签名，以及桥接无法承载的类型注解。只支持模块级函数；类和实例方法
-  保留。
-- Java：实例方法、构造函数、嵌套类型、重载、可变参数，以及参数或返回值不在类型表中的
-  public static 方法（自定义类、`Set`、`char`、方法级泛型）。只支持 public class 的
-  public static 方法。
+- Python：**异步生成器**（`async def` 里再 `yield`）、可变参数（`*args`、`**kwargs`）、
+  仅关键字参数（裸 `*`）、重载签名、property 对象，以及类型表之外的注解。
+  普通 `async def` 与生成器（`yield`）**可以桥接**：Go 端口仍是同步函数/状态机，宿主
+  wrapper 返回 awaitable 或迭代器（见 `BRIDGE_PROTOCOL.md`）。类、实例方法、构造函数
+  和字段通过 S6 句柄协议桥接，不在这里保留。
+- Java：重载、可变参数、嵌套类型，以及参数或返回值不在类型表里的 **public static**
+  方法（其他单元的自定义类、`Set`、`char`、方法级泛型）。public class 的 public static
+  方法逐个桥接；类本身（构造函数、实例方法、字段、自定义枚举）通过 S6 句柄协议桥接。
+  非 public 的类/成员本来就不是源码的导出边界。
+
+这些是当前实现的边界，不是语言能力边界：可变参数、重载分派、`char`/`Set`、嵌套类型、
+方法级泛型、property、异步生成器都可以继续实现，每项都需要同时扩展 wrapper、录制、
+diff 与 gate，并保持调用点 API。
 
 ## 录制格式
 

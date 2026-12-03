@@ -81,7 +81,7 @@ verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker
 | F35 | 完整 Unicode 大小写 | final sigma、`İ`、`ß -> SS` 与 Python/Java/JS 一致 | ✅ | `cases.Lower/Upper(language.Und)`；三语言 loop 全绿 |
 | F36 | 浮点结合顺序 | colorsys 新输入 0 差异 | ✅ | `fuzz --seed 1`：修复前 7/240，修复后 0 |
 | F37 | 官方 fuzz 冒烟 | vercel/colorsys/JDK 各 `--cases 40 --seed 1` | ✅ | 三个 `TestOfficial*` |
-| F38 | `bridge` 状态外泄分析 | 读时钟/默认 locale/单例，或调用这样做的函数 → 留在源语言；4 个 rust 函数都有对应实现 | ✅ | `OutsideState`/`StateThroughCalls*`；`TestBridgeKeepsStateReadersAndCallers`、`TestJavaStateReasons`、`TestJavaStaticMutableField`、`TestStateThroughCalls*` |
+| F38 | `bridge` 状态外泄分析 | 读时钟/默认 locale/单例，或调用这样做的函数 → 留在源语言；4 个 rust 函数都有对应实现 | ✅ | `OutsideState`/`StateThroughCalls*`，bridge/analyze/profile 同一口径；`TestBridgeKeepsStateReadersAndCallers`、`TestAnalyzeJavaStateThroughCalls`、`TestExportsJudgedJavaStateChain`、`TestJavaStateReasons`、`TestJavaStaticMutableField`、`TestStateThroughCalls*` |
 | F39 | selftest TS 行 | 同一植入矩阵跑 TS fixture；held-out/legacy 由 `gate --held-out` 抓住 | ✅ | `selftest` TS 19 行；SELFTEST_MATRIX.md |
 | F40 | Fuse held-out | 原 Fuse 源码不在仓库（只有适配器），held-out skip | ⬜ | `gate` 输出 `skipped` |
 | F41 | 未标注 JS 的类型 | bridge 与 analyze 都先查兄弟 `.d.ts`，再用 JSDoc；两者都没有时保持 any | ✅ | `ApplyAnnotations`；`TestApplyJSDocTypesUntypedJS`、`TestApplyAnnotationsPrefersDeclarationFile`、`TestBridgeJSDocTypes` |
