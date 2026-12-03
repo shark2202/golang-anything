@@ -213,6 +213,8 @@ SEMANTIC_ALIASES = {
     },
     "lang": {
         "detect_optional": ("internal/lang", "Detect", "检测可选语言（Go 用 bool 返回）"),
+        "holds_state": ("internal/gotarget", "holdsState", "状态理由是否沿调用链传播"),
+        "is_singleton_call": ("internal/javaparse", "isSingletonCall", "单例访问器识别"),
         "discover": ("internal/lang", "Parse", "发现模块导出"),
         "exports": ("internal/lang", "Parse", "发现导出函数/类型"),
         "lookup": ("internal/model", "ParseType", "按语言查类型"),
@@ -629,14 +631,12 @@ _EXTRA_ADAPTED = {
     },
     "harness": {"mostly_threw": "Go 用结果/错误比较，不单独判断 mostly_threw"},
     "lang": {
-        "holds_state": "Go 的语言解析器不分析函数是否持有状态",
-        "is_singleton_call": "Go bridge 不解析单例调用",
-        "is_uses_class": "Go bridge 不解析类使用调用",
-        "reads_app_state": "Go bridge 不分析应用状态读取",
-        "reads_singleton": "Go bridge 不分析单例读取",
+        "is_uses_class": "Go 用 S6 类句柄承载类实例，不使用 rust 的 uses-the-class 理由（目标模型差异）",
+        "reads_app_state": "Go 在 javaparse.stateReason 里直接构造理由，没有独立函数",
+        "reads_singleton": "Go 在 javaparse.stateReason 里内联识别单例，没有独立函数",
         "resolve_cached": "Go 解析器直接解析，不做跨调用缓存",
         "skip_dirs": "Go 在 walk/analyze 内部维护 skipDirs 表",
-        "uses_class": "Go bridge 不解析类使用调用",
+        "uses_class": "Go 用 S6 类句柄承载类实例，不使用 rust 的 uses-the-class 理由（目标模型差异）",
         "without_bom": "Go 解析器在读取时统一剥离 BOM",
     },
     "lang/python": {

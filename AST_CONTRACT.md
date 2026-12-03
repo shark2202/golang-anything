@@ -19,8 +19,8 @@
 | Rust 公共函数（可见） | 620 |
 | Rust 公共类型/项（可见） | 372 |
 | 名字匹配（name） | 99 |
-| 语义匹配（semantic） | 161 |
-| 设计适配（adapted） | 124 |
+| 语义匹配（semantic） | 163 |
+| 设计适配（adapted） | 122 |
 | 目标不适用（not_applicable） | 185 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
@@ -85,7 +85,7 @@
 | `harness_ruby` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | Ruby 用例 |
 | `harness_swift` | not_applicable | 5 | 1 | — | 0 | 0 | 0 | 5 | 0 | 0 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `http` | mapped | 1 | 3 | `internal/app` | 0 | 1 | 0 | 0 | 0 | 0 | HTTP 录制/回放 |
-| `lang` | mapped | 20 | 16 | `internal/lang`, `internal/model` | 3 | 7 | 9 | 0 | 1 | 0 | 语言枚举/类型方言 |
+| `lang` | mapped | 20 | 16 | `internal/lang`, `internal/model` | 3 | 9 | 7 | 0 | 1 | 0 | 语言枚举/类型方言 |
 | `lang/c` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/csharp` | not_applicable | 10 | 0 | — | 0 | 0 | 0 | 10 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/effects` | mapped | 9 | 2 | `internal/lang`, `internal/model` | 0 | 0 | 0 | 9 | 0 | 0 | 语言枚举/类型方言 |
@@ -203,6 +203,8 @@
 | `lang::detect_optional` | `internal/lang.Detect` | 检测可选语言（Go 用 bool 返回） |
 | `lang::discover` | `internal/lang.Parse` | 发现模块导出 |
 | `lang::exports` | `internal/lang.Parse` | 发现导出函数/类型 |
+| `lang::holds_state` | `internal/gotarget.holdsState` | 状态理由是否沿调用链传播 |
+| `lang::is_singleton_call` | `internal/javaparse.isSingletonCall` | 单例访问器识别 |
 | `lang::lookup` | `internal/model.ParseType` | 按语言查类型 |
 | `lang::name` | `internal/model.String` | 语言名称 |
 | `lang::resolve` | `internal/model.ParseType` | 解析类型方言 |
@@ -362,14 +364,12 @@
 | `harness_py::package` | Go 端口由 go build 构建，无 Python 包装包 |
 | `harness_ruby::build` | Go 端口由 go build 构建，无原生包装库 |
 | `harness_ruby::wrapper_path` | Go 端口由 go build 构建，无 Ruby 包装文件 |
-| `lang::holds_state` | Go 的语言解析器不分析函数是否持有状态 |
-| `lang::is_singleton_call` | Go bridge 不解析单例调用 |
-| `lang::is_uses_class` | Go bridge 不解析类使用调用 |
-| `lang::reads_app_state` | Go bridge 不分析应用状态读取 |
-| `lang::reads_singleton` | Go bridge 不分析单例读取 |
+| `lang::is_uses_class` | Go 用 S6 类句柄承载类实例，不使用 rust 的 uses-the-class 理由（目标模型差异） |
+| `lang::reads_app_state` | Go 在 javaparse.stateReason 里直接构造理由，没有独立函数 |
+| `lang::reads_singleton` | Go 在 javaparse.stateReason 里内联识别单例，没有独立函数 |
 | `lang::resolve_cached` | Go 解析器直接解析，不做跨调用缓存 |
 | `lang::skip_dirs` | Go 在 walk/analyze 内部维护 skipDirs 表 |
-| `lang::uses_class` | Go bridge 不解析类使用调用 |
+| `lang::uses_class` | Go 用 S6 类句柄承载类实例，不使用 rust 的 uses-the-class 理由（目标模型差异） |
 | `lang::without_bom` | Go 解析器在读取时统一剥离 BOM |
 | `lang/python::new` | Go 的 Python 插件没有构造函数分析 |
 | `lang/python::resolve_with` | Go 用 model.ParsePyType 直接解析注解 |
