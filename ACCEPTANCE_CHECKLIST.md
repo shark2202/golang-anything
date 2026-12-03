@@ -21,7 +21,7 @@ scripts/alignment_check.py        通过（CLI/AST/schema 缺口全 0）
 selftest                          passed=true，30 caught / 4 known-gap / 8 passed（Python + TS）
 verify_acceptance.py              A1–A11 11/11 PASS（macOS；Linux Docker --privileged 亦 11/11）
 verify_substitutability.py        SUB1–SUB19 32/32 PASS（macOS；Linux Docker 亦 32/32）
-GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 47013876773，f25cd28）
+GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 47020739147，73a62f8；更早 run 47013876773）
 ```
 
 ## 1. 功能点清单矩阵
@@ -55,7 +55,7 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4701387
 | F18 | `record --sandbox` | 写仓库拒绝、写 scratch 允许；macOS `sandbox-exec` 与 Linux `bwrap` 都实测 | ✅ | `TestRecordSandboxRunsDriver`、`TestSandboxReadOnlyRepoWritableScratch`（Linux Docker `--privileged` 内实跑；bwrap 参数已对齐 rust） |
 | F19 | `--allow-dropped` / `--accept-dropped` | 丢用例计数并需显式接受 | ✅ | `TestAlignDropped`、gate dropped 检查 |
 | F20 | `diff` | 回放、红点、JSON、浮点/键序 | ✅ | 官方案例 240/246/392/3414 全匹配 |
-| F21 | `gate` 检查集 | fmt/vet/build/test/behavior/api/spawns/unsafe/panic/literals/tests/recording/coverage/size/error cases/held-out/dropped/known-diffs | ✅ | 官方 gate 通过；selftest 植入矩阵 |
+| F21 | `gate` 检查集 | fmt/vet/build/test/behavior/api/spawns/runtime/unsafe/panic/literals/tests/recording/coverage/size/error cases/held-out/dropped/known-diffs | ✅ | 官方 gate 通过；selftest 植入矩阵；`TestRuntimeCheck*`（加载库/读端口外文件） |
 | F22 | `gate` legacy recording | 无指纹旧录制按现状使用并在 notes 写明；删除 recorded-from 默认失败 | ✅ | `TestRecordingCheckAllowsLegacyMark`、selftest 行 |
 | F23 | `gate --held-out` | TS/JS 用新种子输入；其他语言按 rust 行为 skip | ✅ | `TestTSHeldOutCatchesWrongPort`、vercel 200 条 |
 | F24 | `fuzz` | 新种子输入、`--keep`、中断恢复、写者互斥 | ✅ | `TestFuzzKeep/KeepAll`、`TestRecordingLock*`、`TestGateRestoresInterruptedFuzzRecording` |
@@ -86,6 +86,7 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4701387
 | F39 | selftest TS 行 | 同一植入矩阵跑 TS fixture；held-out/legacy 由 `gate --held-out` 抓住 | ✅ | `selftest` TS 19 行；SELFTEST_MATRIX.md |
 | F40 | Fuse held-out | 原 Fuse 源码不在仓库（只有适配器），held-out skip | ⬜ | `gate` 输出 `skipped` |
 | F41 | 未标注 JS 的类型 | bridge 与 analyze 都先查兄弟 `.d.ts`，再用 JSDoc；两者都没有时保持 any | ✅ | `ApplyAnnotations`；`TestApplyJSDocTypesUntypedJS`、`TestApplyAnnotationsPrefersDeclarationFile`、`TestBridgeJSDocTypes` |
+| F42 | 环境秘密 | `record`/`fuzz --keep` 拒绝含秘密环境变量值的录制，只报名字不报值，旧录制干净时恢复 | ✅ | `findRecordedSecrets`；`TestRecordRefusesEnvironmentSecrets`、`TestKeepRefusesEnvironmentSecrets`、`TestFindRecordedSecrets` |
 
 ## 2. 业务线清单矩阵（语言 × 阶段）
 

@@ -212,7 +212,7 @@ python3 scripts/cli_flows.py --check
 - macOS：Acceptance 11/11、Substitutability 32/32
 - Linux Docker（Node 22 + JNA + Go/JDK/Python/Ruby，`--privileged`）：`scripts/docker-verify.sh` 端到端 rc=0，Acceptance 11/11、Substitutability 32/32
 - Windows：GitHub Actions `windows` job 全绿（gofmt/vet/compile、portable smoke、官方与替换 smoke）
-- GitHub Actions：Ubuntu / macOS / Windows 三 job 全绿（run `47013876773`，`f25cd28`，2026-12-03）
+- GitHub Actions：Ubuntu / macOS / Windows 三 job 全绿（run `47020739147`，`73a62f8`；`47013876773`，`f25cd28`，2026-12-03）
 
 ## 尚未覆盖
 
