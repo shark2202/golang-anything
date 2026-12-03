@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang-anything/internal/gotarget"
@@ -125,7 +126,7 @@ func TestOfficialFuse(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repo")
 	copyTree(t, "../../testdata/real/fuse", repo)
 	port := filepath.Join(t.TempDir(), "port")
-	if code := run(t, "bridge", repo, "relevance.ts", "--out", port); code != 0 {
+	if code := run(t, "bridge", repo, "src/rust/relevance.ts", "--package", "relevance", "--out", port); code != 0 {
 		t.Fatalf("bridge 退出码 = %d", code)
 	}
 	copyFile(t, filepath.Join(repo, "port.go"), filepath.Join(port, "port.go"))
@@ -169,5 +170,27 @@ func TestOfficialFuse(t *testing.T) {
 	}
 	if code := run(t, "gate", port, "--held-out-seed", "1"); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
+	}
+	// 上游源码在 fixture 里，held-out 必须真的跑，不能再静默 skip。
+	seed := uint64(1)
+	checks, _, err := gotarget.GateStreamWithContext(port, gotarget.GateOptions{HeldOutCases: 50, HeldOutSeed: &seed}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := false
+	for _, c := range checks {
+		if c.Name != "held-out" {
+			continue
+		}
+		held = true
+		if !c.Passed {
+			t.Fatalf("held-out 失败：%s", c.Detail)
+		}
+		if strings.HasPrefix(c.Detail, "skipped") {
+			t.Fatalf("held-out 被跳过：%s", c.Detail)
+		}
+	}
+	if !held {
+		t.Fatal("gate 没有 held-out 检查")
 	}
 }

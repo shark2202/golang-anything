@@ -84,7 +84,7 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4702073
 | F37 | 官方 fuzz 冒烟 | vercel/colorsys/JDK 各 `--cases 40 --seed 1` | ✅ | 三个 `TestOfficial*` |
 | F38 | `bridge` 状态外泄分析 | 读时钟/默认 locale/单例，或调用这样做的函数 → 留在源语言；4 个 rust 函数都有对应实现 | ✅ | `OutsideState`/`StateThroughCalls*`，bridge/analyze/profile 同一口径；`TestBridgeKeepsStateReadersAndCallers`、`TestAnalyzeJavaStateThroughCalls`、`TestExportsJudgedJavaStateChain`、`TestJavaStateReasons`、`TestJavaStaticMutableField`、`TestStateThroughCalls*` |
 | F39 | selftest TS 行 | 同一植入矩阵跑 TS fixture；held-out/legacy 由 `gate --held-out` 抓住 | ✅ | `selftest` TS 19 行；SELFTEST_MATRIX.md |
-| F40 | Fuse held-out | 原 Fuse 源码不在仓库（只有适配器），held-out skip | ⬜ | `gate` 输出 `skipped` |
+| F40 | Fuse held-out | 上游 Fuse 源码随 fixture（`src/`，commit `edf2fb6`，相对 import 补 `.ts`），`gate --held-out` 真正导入原程序 | ✅ | `TestOfficialFuse`：3,414/3,414 + held-out 50 条（seed 1）通过；`testdata/real/fuse/README.md` |
 | F41 | 未标注 JS 的类型 | bridge 与 analyze 都先查兄弟 `.d.ts`，再用 JSDoc；两者都没有时保持 any | ✅ | `ApplyAnnotations`；`TestApplyJSDocTypesUntypedJS`、`TestApplyAnnotationsPrefersDeclarationFile`、`TestBridgeJSDocTypes` |
 | F42 | 环境秘密 | `record`/`fuzz --keep` 拒绝含秘密环境变量值的录制，只报名字不报值，旧录制干净时恢复 | ✅ | `findRecordedSecrets`；`TestRecordRefusesEnvironmentSecrets`、`TestKeepRefusesEnvironmentSecrets`、`TestFindRecordedSecrets` |
 
@@ -120,9 +120,8 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4702073
 
 ## 4. 当前阻塞与风险
 
-1. **F40**：Fuse held-out 因仓库不含上游源码而 skip（fixture 设计如此）。
-2. **产品面**：Linux Docker（`--privileged`）的 A1–A11、SUB* 与 bwrap 已实跑；Ubuntu/macOS/Windows 的远端 CI 已全绿；GoReleaser/tag 未做。
-3. **工作树未提交**：本轮所有改动仍在工作树（未 push、未 commit）。
+1. **产品面**：Linux Docker（`--privileged`）的 A1–A11、SUB* 与 bwrap 已实跑；Ubuntu/macOS/Windows 的远端 CI 已全绿；GoReleaser/tag 未做。
+2. **工作树未提交**：本轮所有改动仍在工作树（未 push、未 commit）。
 
 ## 5. 复现命令
 

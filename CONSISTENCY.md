@@ -23,10 +23,10 @@
 
 | 维度 | 结论 | 证据 |
 | --- | --- | --- |
-| 静态结构 | 核心闭环的包和函数已建立对应；CLI 表面和大部分命令缺失 | [E1][E2][E3][E4][E5]–[E18] |
-| 功能契约 | 退出码和 `cases.jsonl` 产物一致；参数默认值已覆盖自包含表达式，依赖原模块的默认表达式、少量 JSON 扩展字段和启发式边界仍有记录差异 | [E2][E3][E17][E25] |
-| 行为等价 | 核心闭环在 fixture 上 252/252、299/299；真实仓库未验证 | [E19][E20][E21][E22] |
-| 总体 | **核心闭环可用，未达到完全对齐** | §4 清单 |
+| 静态结构 | 核心闭环的包和函数已建立对应；rust-anything 5.1.0（`e38671a`）的 34 个 CLI 入口全部有 Go 入口，AST 契约真实缺口 0、未映射模块 0 | [E1][E2][E3][E4][E5]–[E18][E30][E42] |
+| 功能契约 | 退出码和 `cases.jsonl` 产物一致；CLI 参数/默认值/位置参数缺口 0，15 个 JSON 契约缺口 0；仍有个别字段按目标模型记为 N/A（`NA_AUDIT.md` 逐条给了理由） | [E2][E3][E17][E25][E42] |
+| 行为等价 | 四个官方真实案例（vercel/ms 240、Fuse 3,414 + held-out 50、colorsys 246、JDK 392）与四个 fixture（TS 246、Python 252、Ruby 251、Java 299）全部 gate 通过；Acceptance 11/11、Substitutability 32/32 | [E19][E20][E22][E33][E34][E36]–[E39][E43][E44] |
+| 总体 | 核心闭环与 Substitutability 主路径已对齐；剩余差距是发布产物、更多源语言和整应用自动映射（见 §7） | §4 清单、[E45] |
 
 ## 1. 静态结构矩阵
 
@@ -51,29 +51,29 @@
 | `src/lang/ruby.rs` | `internal/lang/ruby.go` + `internal/drivers/ruby.go` | 9 公共项 | ✅ 核心 | [E32] |
 | 其余 `src/lang/*.rs`（C、Kotlin、PHP、C#、PowerShell） | — | — | ❌ | [E30] |
 | `src/ts/*` | `internal/lang/ts.go` + `internal/drivers/ts.go` | 45 公共项 | 🟡 函数/ESM/CJS 子集 | [E31] |
-| `src/risks.rs` | 各语言 `riskPattern` + `internal/risks` | 11 公共项 | 🟡 34 标题 vs 各语言可测启发式；共享目录未收敛 | [E15] |
-| `src/crates.rs` + `crates.toml` | — | 2 公共项 | ❌ | [E30] |
-| `src/profile.rs` | — | 11 公共项 | ❌ | [E30] |
-| `src/fuzz.rs` | — | 4 公共项 | ❌ | [E30] |
+| `src/risks.rs` | 各语言 `riskPattern` + `internal/risks` | 11 公共项 | 🟡 34 标题 vs 各语言可测启发式；共享目录尚未完全收敛 | [E15] |
+| `src/crates.rs` + `crates.toml` | `internal/crates` | 2 公共项 | 🟡 源语言导入 → Go 标准库/模块的对照表；未知库报告 unknown 不猜 | [E42] |
+| `src/profile.rs` | `internal/profile` | 11 公共项 | ✅ Python cProfile / Node CPU profile / Java JFR；子进程等待归属，Java 明确标注不支持 | [E42] |
+| `src/fuzz.rs` | `internal/gotarget.Fuzz` | 4 公共项 | ✅ 新种子、`--keep`、录制锁与中断恢复 | [E41] |
 | `src/shadow.rs` | `internal/switchunit` + `internal/app` | 2 公共项 | ✅ 单元级 shadow 已实现（Python/Java/Node c-shared；Node/TS WASM）；HTTP 整应用 shadow 另在 app | [E30] |
 | `src/enable.rs` | `internal/switchunit` | 8 公共项 | ✅ Python/Java/Node c-shared 与 Node/TS WASM：标记块/方法守卫、kill switch、SHA-256 恢复 | [E30] |
-| `src/report.rs` + `src/card.rs` | — | 8 公共项 | ❌ | [E30] |
-| `src/mcp.rs` + `src/mcp_prompts.rs` | — | 4 公共项 | ❌ | [E30] |
-| `src/setup.rs` | — | 8 公共项 | ❌ | [E30] |
+| `src/report.rs` + `src/card.rs` | `internal/gotarget.BuildReport` | 8 公共项 | ✅ | Markdown+SVG 与 bench 卡片；`--no-diff` 是 Go 扩展 | [E42] |
+| `src/mcp.rs` + `src/mcp_prompts.rs` | `internal/mcp` | 4 公共项 | ✅ | stdio initialize/tools/list/tools/call/prompts/list/prompts/get；prompts 为 port_unit/port_whole_app | [E42] |
+| `src/setup.rs` | `internal/setup` | 8 公共项 | ✅ | 项目本地 `.mcp.json`/`.codex/config.toml`；`--dry-run`/`--remove`/`--no-backup`；不写全局 | [E42] |
 | `src/package.rs` | `internal/gotarget` | 8 公共项 | ✅ c-shared 库/头文件 + Python ctypes、Java JNA、Node ffi-napi wrapper，以及 wasm 的 `.wasm`/`wasm_exec.cjs` + JS wrapper 安装到显式项目；安装前 ABI/WASM、安装后回放 | [E30] |
 | `src/whole_app.rs` + `src/app.rs` + `src/app_shadow.rs` | `internal/wholeapp` + `internal/app` | 31 公共项 | 🟡 whole_app 嵌入 analyze JSON | [E30] |
-| `src/lift.rs` + `src/wire.rs` + `src/drift.rs` | — | 15 公共项 | ❌ | [E30] |
-| `src/front_door*.rs` | — | 14 公共项 | ❌ | [E30] |
-| `src/http.rs` + `src/effects.rs` | — | 16 公共项 | ❌ | [E30] |
+| `src/lift.rs` + `src/wire.rs` + `src/drift.rs` | `internal/app` | 15 公共项 | 🟡 | lift 严格检查与 `units` 账本、wire handler 适配器分发 + 脚手架回退、drift CLI/HTTP；任意 CLI 自动映射仍未实现 | [E42] |
+| `src/front_door*.rs` | `internal/app/frontdoor.go` | 14 公共项 | 🟡 | CLI/HTTP 前门与 `--library` 库包；公共 API 自动映射未实现 | [E42] |
+| `src/http.rs` + `src/effects.rs` | `internal/app/http.go` + `effects.go` | 16 公共项 | ✅ | HTTP 录制/回放、effects HTTP/SMTP、effect-response/env、DB reset/dump；MIME、sink 响应规则、浮点容差 | [E42] |
 | `src/android*.rs` | — | 13 公共项 | ➖ Android 专属 | [E30] |
 | `src/cache.rs` | — | 8 公共项 | ❌ | [E30] |
 | `src/error_paths.rs` | — | 6 公共项 | ❌ | [E30] |
-| `src/from_tests.rs` | — | 3 公共项 | ❌ | [E30] |
-| `src/pin.rs` | — | 5 公共项 | ❌ | [E30] |
+| `src/from_tests.rs` | `internal/gotarget.Capture` + `pyparse.HarvestTests` | 3 公共项 | ✅ | `--from-tests -- <command>` 执行测试并用 Python 导入钩子 / TS 源文件捕获块记录真实调用；无命令时 Python 退回静态字面量解析 | [E42] |
+| `src/pin.rs` | `internal/pin` + `gotarget.Record`/`Fuzz`/`Diff` | 5 公共项 | 🟡 | Python 与 Node/JS/TS 单元 `--pin-clock`；Java/Ruby 与 HTTP 录制未覆盖 | [E42] |
 | `src/js_number.rs` | — | 2 公共项 | ➖ Go 数值映射 | [E30] |
-| `src/library.rs` + `src/port_map.rs` + `src/rules.rs` | — | 14 公共项 | ❌ | [E30] |
+| `src/library.rs` + `src/port_map.rs` + `src/rules.rs` | `internal/analyze.Ports` + `gotarget.Package`/`rules` | 14 公共项 | 🟡 | map/rules/package 已实现；crates 由 `internal/crates` 覆盖 | [E42] |
 | `src/doctor.rs` | `internal/cli` 的 `doctor` | 15 公共项 | 🟡 缺 `--json` | [E3] |
-| `src/go.rs` | — | 10 公共项 | ❌ | [E30] |
+| `src/go.rs` | `internal/goflow` | 10 公共项 | 🟡 | 引导式 profile→bridge→record→gate；port.go 仍需用户/agent 编写 | [E42] |
 
 ### 1.2 类型/数据结构
 
@@ -224,10 +224,14 @@
 | TypeScript/JavaScript fixture | 246/246，gate 通过 | [E33] |
 | Ruby fixture | 251/251，gate 通过 | [E34] |
 | Java fixture | 299/299，gate 通过 | [E20][E22] |
+| 官方真实案例 | vercel/ms 240、Fuse 3,414（+held-out 50）、colorsys 246、JDK 392，全部 gate 通过 | [E36]–[E39] |
+| Acceptance A1–A11 | 11/11 PASS（macOS；Linux Docker `--privileged` 同） | [E43] |
+| Substitutability SUB* | 32/32 PASS（Python/Java/Node c-shared 与 WASM） | [E44] |
 | `go test -count=1 ./...` | 全绿 | [E21] |
 | `go vet ./...` | 通过 | [E21] |
 | `gofmt -l .` | 无输出 | [E21] |
-| CodeGraph 索引 | 927 文件，17,818 节点，67,956 边 | [E1] |
+| 对齐脚本 | CLI 34 入口缺口 0、AST 缺口 0、schema 缺口 0、alignment PASS | [E42] |
+| CodeGraph 索引 | 过期（本仓库的索引早于 5.1.0 对齐）；以 `scripts/ast_contract.py` 的实时解析为准 | [E1] |
 
 ## 4. 一致性矩阵清单
 
@@ -240,11 +244,11 @@
 - [x] 生成 diff 驱动 [E8]
 - [x] gate 12 项检查 [E9]
 - [ ] 其余 5 种源语言（C、Kotlin、PHP、C#、PowerShell） [E30]
-- [ ] `ts/*` 等价物 [E30]
-- [ ] `crates.toml` 的 Go module 对照 [E30]
+- [x] TypeScript/JavaScript、Python、Java、Ruby 的发现/导出/类型解析 [E31][E32]
+- [x] `crates.toml` 的 Go module 对照（`internal/crates`）[E42]
 - [x] 单元 shadow（Python/Java/Node c-shared；Node/TS WASM）[E30]
 - [x] package 安装与回放（Python/Java/Node c-shared；Node/TS wasm）[E30]
-- [ ] profile/fuzz/report/mcp/setup/whole-app/app/lift/wire/drift [E30]
+- [x] profile/fuzz/report/mcp/setup/whole-app/app/lift/wire/drift（整应用自动映射仍是 🟡）[E42]
 - [x] 名称冲突表（`Recorded`/`Risk`/`Report`/`Port`/`Check`/`Equal`）作为回归检查 [E25]
 
 ### 4.2 功能契约
@@ -261,7 +265,7 @@
 - [x] `--redact`、`--json`（diff）；`--ignore-key-order`（record 写入 manifest，diff 接受） [E3]
 - [x] `map --write/--check/--crates` [E3]
 - [x] `doctor --json` [E3]
-- [ ] 16 个顶层命令 + 7 个 `app` 子命令 [E2][E4][E30]
+- [x] 34 个顶层命令 + 7 个 `app` 子命令（CLI_PARITY 缺口 0） [E2][E3][E4][E42]
 
 ### 4.3 行为等价
 
@@ -279,12 +283,12 @@
 - [x] `fuzz`（新种子、`--keep`） [E41]
 - [x] Unicode/UTF-16 用例 [E19][E20]
 - [x] map 顺序变通配 [E7]
-- [ ] 覆盖行 [E9][E30]
-- [ ] known-diffs [E9][E30]
-- [ ] 差异 path/聚类/redact [E8][E30]
-- [ ] 时钟/随机固定 [E30]
-- [ ] 并发压力验证 [E7]
-- [ ] 真实仓库验证 [E19][E20]
+- [x] 覆盖行（只报告，不因此失败，与 rust 相同） [E9]
+- [x] known-diffs（新增/超比例未点名时失败） [E9]
+- [x] 差异 path/聚类/redact [E8]
+- [x] 时钟/随机固定（`--pin-clock`，Python 与 Node/JS/TS 单元） [E42]
+- [x] 并发与句柄（两次运行去噪；同句柄 8 线程 800 次） [E7][E44]
+- [x] 真实仓库验证（vercel/ms、Fuse、colorsys、JDK） [E36]–[E39]
 
 ### 4.4 工程交付
 
@@ -298,10 +302,10 @@
 - [x] macOS 与 Python/JDK 矩阵（`.github/workflows/test.yml` 的 macOS job 跑完整套件；
   Windows job 安装 MinGW 后运行 c-shared/WASM 与相对端口路径回归）
 - [x] LICENSE
-- [ ] 发行物（二进制、Homebrew/npm）
-- [ ] 版本策略与 CHANGELOG
+- [x] 发行配置（GoReleaser + tag 工作流 + Dockerfile；尚未实际打 tag） [E45]
+- [x] 版本策略与 CHANGELOG [E45]
 - [x] 真实仓库试用报告（`ASSESSMENT.md`、`EVALUATION.md`、`STATUS.md` 官方案例）
-- [ ] 安全评估（执行任意源码的沙箱/超时/环境隔离）
+- [x] 执行任意源码的沙箱/超时/环境隔离（`--sandbox`、`proc` 超时、sink 环境；Linux bwrap 分支需在容器内跑） [E42]
 
 ## 5. 证据索引
 
@@ -360,6 +364,10 @@
 | E39 | R | Fuse.js relevance 3,414/3,414；`TestOfficialFuse` @ `internal/cli/real_world_test.go`；官方 cases/Go 端口在 `testdata/real/fuse/` | `go test ./internal/cli -run TestOfficialFuse` |
 | E40 | R | `bench`：`internal/gotarget/bench.go`；驱动 bench 模式在 `internal/drivers/`；`TestOfficialVercelMS`/`TestOfficialColorsys`/`TestOfficialJDK` 末尾运行 `bench --min-ms 10` | `go test ./internal/cli -run 'TestOfficial'` |
 | E41 | R | `fuzz`：`internal/gotarget/fuzz.go`、`cases.GenerateFresh`；`TestFuzzKeep` 验证 `--keep` 追加后 gate 失败 | `go test ./internal/cli -run TestFuzzKeep` |
+| E42 | R | 对齐脚本：`scripts/cli_parity.py --check`、`schema_parity.py --check`、`ast_contract.py --check`、`cli_flows.py --check`、`alignment_check.py`；34 入口/15 契约/AST 缺口 0 | `python3 scripts/alignment_check.py` |
+| E43 | R | Acceptance A1–A11：11/11 PASS（macOS 与 Linux Docker `--privileged` 各重跑） | `python3 scripts/verify_acceptance.py` |
+| E44 | R | Substitutability SUB1–SUB19：32/32 PASS（Python/Java/Node c-shared 与 WASM 的 enable/disable/shadow/package） | `python3 scripts/verify_substitutability.py` |
+| E45 | G | 发布与文档：`.goreleaser.yaml`、`.github/workflows/release.yml`、`docker/`、`CHANGELOG.md`；尚未实际打 tag | `git tag`、`go build ./...` |
 
 ## 6. 如何复现证据
 
@@ -400,13 +408,14 @@ git log --oneline -1
 
 | 优先级 | 内容 | 证据 |
 | --- | --- | --- |
-| P0 | CLI 契约：默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`map --write/--check`、`analyze` Markdown 已完成；`--redact`、`--json`（diff）、schema 待补 | [E2][E3] |
-| P1 | 内部函数：mismatch path/聚类/redact、风险目录收敛、Go module 对照表、bench/from-tests/pin-clock、gate error-paths/known-diffs/coverage | [E8][E9][E15][E18] |
-| P2 | 缺失命令：build、report、rules、clean、setup、mcp、app*、lift/wire/drift、profile、fuzz、bench、go（`package` 与 `enable`/`disable`/单元 shadow 已实现，c-shared 与 WASM 宿主，WASM 的 enable/disable/shadow 与 c-shared 同等验收） | [E30] |
-| P3 | 更多源语言：TS/JS、C、Ruby、Kotlin、PHP、C#、PowerShell | [E30] |
+| P0 已完成 | CLI 契约：34 个入口、默认 `.`、`--out/-o`、`--name`、`--count 200`、`--inputs`、`map --write/--check`、`analyze` Markdown、`--redact`/`--json`、15 个 JSON 契约 | [E2][E3][E42] |
+| P1 已收口 | mismatch path/聚类/redact、known-diffs、覆盖行、bench/from-tests/pin-clock、gate 的 behavior/comparison/notes | [E8][E9][E18][E42] |
+| P2 已实现 | build、report、rules、clean、setup、mcp、app*、lift/wire/drift、profile、fuzz、bench、go；`package` 与 `enable`/`disable`/单元 shadow 覆盖 c-shared 与 WASM | [E42] |
+| P3 剩余 | 更多源语言（C、Kotlin、PHP、C#、PowerShell）；整应用任意 CLI 的自动映射；发布产物实际打 tag；`not_applicable` 的人工逐条复核 | [E30][E45] |
 
-> 说明：行为等价目前只证明了两条 fixture 闭环；真实仓库、并发、跨平台和覆盖行仍未验证。
-> 本清单是“当前状态”，不是“已完成”的宣称。证据编号可直接在 §5 定位到源码行、测试或运行命令。
+> 说明：核心闭环、Substitutability 主路径与四个官方真实案例已有独立检查器证据；
+> 不是“所有平台、所有语言、所有启发式完全等价”。剩余项列在 P3，不应宣称完成。
+> 证据编号可直接在 §5 定位到源码行、测试或运行命令。
 
 
 ## 8. 本次新增：TypeScript/JavaScript 与 Ruby

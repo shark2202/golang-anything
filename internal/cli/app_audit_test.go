@@ -1,0 +1,85 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"golang-anything/internal/audit"
+)
+
+// app wire 与 app lift 必须各自写一条审计账本（go/audit.jsonl）。log 是生产里
+// “什么在跑、何时改的”的唯一来源；只测 audit 包的 helper 不够，要证明命令真的调用了它。
+func TestAppWireAndLiftWriteAuditLog(t *testing.T) {
+	py := appPython(t)
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "cli.py"),
+		[]byte("import sys\nprint(sys.argv[1], *sys.argv[2:])\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inputs := filepath.Join(repo, "inputs.jsonl")
+	if err := os.WriteFile(inputs, []byte(`{"name":"hello","args":["hello","world"]}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "app", "record", repo, "--inputs", inputs, "--no-traps", "--no-fresh", "--no-docs", "--", py, "cli.py"); code != 0 {
+		t.Fatalf("app record 退出码 = %d", code)
+	}
+	if code := run(t, "app", "front-door", repo); code != 0 {
+		t.Fatalf("app front-door 退出码 = %d", code)
+	}
+	unit := filepath.Join(repo, "unit")
+	if err := os.MkdirAll(unit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(unit, "go.mod"), []byte("module golang-anything.local/unit\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := `package unit
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+//golang-anything:handle hello
+func HandleHello(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	_ = stdin
+	_ = stderr
+	fmt.Fprintln(stdout, "hello", strings.Join(args, " "))
+	return 0
+}
+`
+	if err := os.WriteFile(filepath.Join(unit, "unit.go"), []byte(adapter), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "app", "wire", repo, "unit", "--command", "hello", "--skip-gate"); code != 0 {
+		t.Fatalf("app wire 退出码 = %d", code)
+	}
+	if code := run(t, "app", "lift", repo); code != 0 {
+		t.Fatalf("app lift 退出码 = %d", code)
+	}
+
+	log, err := audit.Read(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawWire, sawLift := false, false
+	for _, e := range log.Entries {
+		switch e.Command {
+		case "app wire":
+			sawWire = true
+			if e.Change != "wire" || e.Unit == "" {
+				t.Fatalf("app wire 条目 = %+v", e)
+			}
+		case "app lift":
+			sawLift = true
+			if e.Change != "lift" || len(e.Units) == 0 {
+				t.Fatalf("app lift 条目 = %+v", e)
+			}
+		}
+	}
+	if !sawWire || !sawLift {
+		t.Fatalf("审计账本缺少 app wire/app lift：%+v", log.Entries)
+	}
+}

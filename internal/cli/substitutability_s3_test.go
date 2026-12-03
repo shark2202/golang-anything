@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang-anything/internal/audit"
 	"golang-anything/internal/gotarget"
 	"golang-anything/internal/proc"
 	"golang-anything/internal/switchunit"
@@ -212,6 +213,30 @@ func TestSubstitutabilityS3EnableDisable(t *testing.T) {
 	off, code := runPythonWith(t, app, repo, nil)
 	if code != 0 || off != baseline {
 		t.Fatalf("disable 后输出不同（code=%d）：\n%s", code, off)
+	}
+
+	// enable/disable 必须逐命令写审计账本：log 是生产里“什么在跑、何时改的”的唯一来源。
+	log, err := audit.Read(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawEnable, sawDisable := false, false
+	for _, e := range log.Entries {
+		switch {
+		case e.Command == "enable" && e.Change == "on":
+			sawEnable = true
+			if len(e.Functions) == 0 || len(e.Files) == 0 {
+				t.Fatalf("enable 条目缺少函数/文件：%+v", e)
+			}
+		case e.Command == "disable" && e.Change == "off":
+			sawDisable = true
+			if len(e.Files) == 0 {
+				t.Fatalf("disable 条目缺少文件：%+v", e)
+			}
+		}
+	}
+	if !sawEnable || !sawDisable {
+		t.Fatalf("审计账本缺少 enable/disable：%+v", log.Entries)
 	}
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+- `app lift` 的 `units` 现在记录这次真正接过来的单元（wiring.json 里适配器的模块名），
+  审计账本里的 lift 条目不再为空；`log` 的 enable/disable/app wire/app lift 每条命令
+  都有端到端测试（`TestSubstitutabilityS3EnableDisable`、`TestAppWireAndLiftWriteAuditLog`），
+  `gate --json` 的 `behavior.matched/total` 与 `comparison.known_diffs` 也由真实回放
+  （`TestGateJSONBehaviorAndComparison`）固定，而不只校验结构。
+- `record --allow-dropped` 的上限现在也能由环境变量抬高：`GOLANG_ANYTHING_ALLOW_DROPPED`
+  与 rust 的 `RUST_ANYTHING_ALLOW_DROPPED` 都接受，非法值（负数/非整数）被忽略。
+  环境变量只能抬高、不能低于命令行给的数，与 rust 的 `allow_dropped` 同义；
+  `TestAllowDropped`。
 - Java 回桥的 wire 参数改走 UTF-8 字节并显式 NUL 结尾：JNA 的 `String` 映射用
   平台默认编码，JDK 17 在 POSIX locale（Docker/CI 常见）下是 ASCII，非 ASCII
   字符串会被替换成 `?`，shadow/record 对 `世界😀` 一类输入出现假差异。
@@ -12,6 +21,9 @@
   四个 rust 函数（`outside_state*`/`state_through_calls*`）在 AST 契约里从 N/A
   转为实现映射；Java 的 mutable static 字段读取也按 AST 参数/局部集合排除后识别。
   Go 的类句柄承载类实例状态，因此类不再因 `uses the class` 阻塞。
+- Fuse 官方案例现在包含上游源码（`testdata/real/fuse/src`，Apache-2.0，commit
+  `edf2fb6`；相对 import 补 `.ts` 扩展名），`gate --held-out` 不再 skip，
+  50 条新输入（seed 1）与 Go 端口一致。
 - `gate` 增加 `runtime` 检查（rust 5.1 同名校验）：端口加载插件/共享库
   （`plugin.Open`、`syscall.Dlopen`/`LoadLibrary`）或读端口目录外的文件（`../`、
   绝对路径）即失败；运行程序仍由 `spawns` 拒绝，录制文件由 `literals` 拒绝。

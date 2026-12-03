@@ -30,7 +30,7 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 | 语言 | 案例 | 来源 | 记录用例 | 结果 |
 | --- | --- | --- | ---: | --- |
 | TypeScript/JavaScript | vercel/ms | commit `4ff48ce`，MIT | 240 | 240/240，gate 通过 |
-| TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0 | 3,414 | 3,414/3,414，gate 通过（float 1e-15） |
+| TypeScript/JavaScript | Fuse.js `relevance` | commit `edf2fb6`，Apache-2.0（源码已随 fixture） | 3,414 | 3,414/3,414，gate 通过（float 1e-15）；held-out 50 条新输入（seed 1）通过 |
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 392 | 392/392，gate 通过 |
 
@@ -142,7 +142,9 @@ rust-anything 5.0.1（`main`，`6617916`）时三项缺口都是 0 —— 本仓
 - `internal/wholeapp`：入口（清单/JSON 顺序、package.json bin 键顺序、带引号的 pyproject 脚本）、依赖（按对照表行合并）、
   分批、决策（含 Electron 桌面外壳）的静态计划；嵌入 analyze JSON 的 `whole_app`。
 - `internal/cli`：端到端闭环（Python、Java、TS/JS、Ruby）；四个官方案例；桩失败；gate
-  防作弊（三个硬编码录制字面量、`panic`、`unsafe`、删除测试、编辑录制、弱化 API 签名）。
+  防作弊（三个硬编码录制字面量、`panic`、`unsafe`、删除测试、编辑录制、弱化 API 签名）；
+  `gate --json` 的 `behavior.matched/total` 与 `comparison.known_diffs` 由真实回放固定；
+  `log` 的 enable/disable/app wire/app lift 逐命令写入并断言（含 `app lift` 的 `units`）。
 
 没有 `node`、`ruby`、可运行的 JDK，或 JDK 不在 `PATH` 与 `/opt/homebrew/opt/openjdk/bin`
 时，对应闭环跳过；也没有可运行的 `python3`/`python` 时 Python 闭环跳过。C、Kotlin、PHP、C#、

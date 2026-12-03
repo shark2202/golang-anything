@@ -69,6 +69,30 @@ func IsLifted(repo string) bool {
 	return isFile(filepath.Join(repo, "go", "app", LiftedMarker))
 }
 
+// liftedUnits 是这次 lift 真正接过来的单元（wiring.json 里适配器的模块名）。
+// rust 的 LiftOutcome.units 记录这些单元，审计账本据此把“现在跑的是什么”对到端口；
+// 没有适配器的入口走 scaffold，lift 也不会报告纯 Go。
+func liftedUnits(w wiringConfig) []string {
+	units := []string{}
+	seen := map[string]bool{}
+	for _, h := range w.Handlers {
+		name := h.Import
+		if name == "" {
+			// 旧 wiring.json 可能只有相对目录；取最后一段作为单元名。
+			name = h.Replace
+		}
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		units = append(units, name)
+	}
+	return units
+}
+
 // LiftResult 是前门回退率检查结果。
 type LiftResult struct {
 	Schema       string `json:"schema"`
@@ -147,7 +171,7 @@ func Lift(repo string) (LiftResult, error) {
 		StrictPassed: strict.Failed == 0,
 		Pure:         replay.Failed == 0 && strict.Failed == 0 && fallback == 0 && !scaffold,
 		Report:       filepath.Join(CasesPath(repo), "lift-report.md"),
-		Blockers:     []string{}, Checklist: []any{}, Units: []string{}, Removed: []string{},
+		Blockers:     []string{}, Checklist: []any{}, Units: liftedUnits(wiring), Removed: []string{},
 		Replay: &replay,
 	}
 	result.Lifted = false

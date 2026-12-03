@@ -1,7 +1,7 @@
-import BitapSearch from '../search/bitap'
-import normGenerator from '../tools/fieldNorm'
-import { computeScoreSingle } from '../core/computeScore'
-import { isBlank } from '../helpers/typeGuards'
+import BitapSearch from '../search/bitap/index.ts'
+import normGenerator from '../tools/fieldNorm.ts'
+import { computeScoreSingle } from '../core/computeScore.ts'
+import { isBlank } from '../helpers/typeGuards.ts'
 
 export interface RelevanceOptions {
   isCaseSensitive?: boolean

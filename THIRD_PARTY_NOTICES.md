@@ -46,3 +46,10 @@ The WASM bridge still uses Node's `wasm_exec.cjs` to run `GOOS=js` modules and
 to exercise `GoCall`/`GoFree` at runtime. wazero validates the module, its
 `gojs`/`syscall/js` imports, its `run`/memory exports and its ABI symbol names
 without Node; it does not execute the Go `gojs` ABI.
+
+
+## Test fixtures
+
+| Project | Commit | License | Used for | License text |
+|---|---|---|---|---|
+| Fuse.js | `edf2fb6` | Apache-2.0 | `testdata/real/fuse/src` (the official relevance case's original; relative imports get `.ts` extensions) | `testdata/real/fuse/LICENSE` |

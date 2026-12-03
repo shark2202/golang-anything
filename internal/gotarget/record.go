@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -241,6 +242,7 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		runs = 2
 	}
 	recorded := make([][]cases.Recorded, 0, runs)
+	allowedDropped := allowDropped(opts.AllowDropped)
 	droppedTotal := 0
 	for i := 0; i < runs; i++ {
 		out := filepath.Join(work, fmt.Sprintf("run%d.jsonl", i+1))
@@ -260,7 +262,7 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 			return res, fmt.Errorf("驱动写了 %d 条用例，多于请求的 %d 条", len(recs), len(calls))
 		}
 		if dropped := len(calls) - len(recs); dropped > 0 {
-			if dropped > opts.AllowDropped {
+			if dropped > allowedDropped {
 				return res, fmt.Errorf("驱动丢了 %d 条用例（请求 %d，得到 %d）：结果无法编码或原程序结束了运行；确认后可用 --allow-dropped %d",
 					dropped, len(calls), len(recs), dropped)
 			}
@@ -277,7 +279,7 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 			return res, err
 		}
 		if len(calls) == 0 {
-			return res, fmt.Errorf("所有用例都被驱动丢掉（--allow-dropped %d）", opts.AllowDropped)
+			return res, fmt.Errorf("所有用例都被驱动丢掉（--allow-dropped %d）", allowedDropped)
 		}
 	}
 	res.Dropped = droppedTotal
@@ -367,6 +369,23 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		return res, err
 	}
 	return res, nil
+}
+
+// allowDropped 是 --allow-dropped N 与环境变量抬高后的上限。rust-anything 用
+// RUST_ANYTHING_ALLOW_DROPPED 抬高它；Go 用 GOLANG_ANYTHING_ALLOW_DROPPED，并接受前者，
+// 这样从 rust 工作流切过来的脚本不用改。非法值（负数、非整数）被忽略。
+func allowDropped(allowed int) int {
+	for _, name := range []string{"GOLANG_ANYTHING_ALLOW_DROPPED", "RUST_ANYTHING_ALLOW_DROPPED"} {
+		raw, ok := os.LookupEnv(name)
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err == nil && n > allowed {
+			allowed = n
+		}
+	}
+	return allowed
 }
 
 // alignDropped 在驱动丢掉部分用例后，按 fn+参数 把每次运行的录制结果对齐；

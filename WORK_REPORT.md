@@ -230,6 +230,8 @@ git -C /Users/mac/rust-anything worktree prune
 - `bridge` 状态外泄分析：Java 的时钟/默认 locale/单例读取与其调用者留在 Java，
   理由沿调用链传播（`OutsideState*`、`StateThroughCalls*`），并识别 mutable static
   字段读取（排除参数/局部/final）；AST 契约 N/A 213→209。
+- Fuse 官方案例复制上游源码（Apache-2.0，`edf2fb6`）并给相对 import 补 `.ts`；
+  held-out 从 skip 变为真实运行（3,414/3,414 + 50 条新输入 seed 1）。
 - `gate` 增加 `runtime` 检查：拒绝 `plugin.Open`/`syscall.Dlopen` 与读端口外文件；
   AST 把 `gate.runtime_check/spawns_check/known_diffs_problem` 从 adapted 改为
   semantic 映射。
@@ -283,3 +285,40 @@ golang-anything selftest --lang python --json           passed=true；caught 14 
 - `prints-extra-output` 是 Go 与 rust 共同的已知缺口；非 TS/JS 的
   `differs-outside-recording` 在 rust 也记 Gap。
 - `--sandbox` 的 Linux bwrap 分支未在本机实跑（macOS 分支有测试）。
+
+## 7. 2026-12-03 收口：行为证据与文档一致
+
+工作副本：`golang-anything/`（`main` = `origin/main`，起点
+`bf1a9dc`）；基准仍是 **rust-anything 5.1.0（`e38671a`）**。本轮不推送、不提交。
+
+### 7.1 改动
+
+| 改动 | 说明 | 测试 |
+| --- | --- | --- |
+| `record --allow-dropped` 环境变量 | `GOLANG_ANYTHING_ALLOW_DROPPED` 与 rust 的 `RUST_ANYTHING_ALLOW_DROPPED` 都能抬高上限；只能抬高、非法值忽略 | `TestAllowDropped` |
+| `gate --json` 数值 | 真实回放的 `behavior.matched/total` 与 `comparison.known_diffs` 固定，不再只校验结构 | `TestGateJSONBehaviorAndComparison` |
+| `log` 逐命令 | enable/disable 与 app wire/app lift 都断言审计条目（函数/文件/单元） | `TestSubstitutabilityS3EnableDisable`、`TestAppWireAndLiftWriteAuditLog` |
+| `app lift` 的 `units` | 从 wiring.json 的适配器模块名填充，审计里的 lift 条目不再为空 | 同上 |
+| Fuse held-out | 上游源码随 fixture（`src/`，Apache-2.0，`edf2fb6`，相对 import 补 `.ts`），held-out 真正运行 | `TestOfficialFuse`（3,414 + 50 seed 1） |
+| 文档一致 | `CONSISTENCY.md`/`consistency.html`、`ALIGNMENT.md` 的过期 ❌ 改为当前状态；补 E42–E45 证据 | `consistency_html.py --check`、`alignment_check.py` |
+
+### 7.2 判据（本机实跑，macOS arm64，Go 1.26.11）
+
+```
+gofmt -l .                                            无输出
+go vet ./...                                          rc=0
+go test ./... -count=1                                27 个包全绿
+python3 scripts/alignment_check.py                    通过（CLI/schema/AST 缺口 0）
+python3 scripts/verify_acceptance.py                  11/11 PASS
+python3 scripts/verify_substitutability.py            32/32 PASS
+```
+
+### 7.3 仍未对齐（更新 §6.3 的过期项）
+
+- `bridge` 状态外泄分析已实现（`OutsideState*`/`StateThroughCalls*`），§6.3 第一条作废。
+- `selftest` 已有 TS/JS 内置 fixture；Python 侧的非 TS/JS held-out 与
+  `prints-extra-output` 仍是与 rust 相同的已知缺口。
+- `mcp` 只暴露 6 个工具（analyze/diff/gate/report/map/doctor）；rust 的
+  bridge/record/build/profile/bench/fuzz/shadow/enable/disable/package/log/rules/
+  selftest/new/spec_check/app_* 仍未暴露。
+- 发布产物（GoReleaser/tag）未实际构建；Android/JNI 与更多源语言按目标不适用。

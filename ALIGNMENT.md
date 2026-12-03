@@ -196,22 +196,22 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | `harness::trap_args` | `cases.Generate` 的语料 | 🟡 | 语义陷阱未成目录 |
 | `harness::record` | `gotarget.Record` | ✅ | 两遍、通配、Python 与 TS/JS 默认参数展开 |
 | `harness::diff` / `diff_full` | `gotarget.Diff` + 生成的 diff 驱动 | 🟡 | 缺 path/聚类/redact |
-| `harness::bench` | — | ❌ | — |
+| `harness::bench` | `gotarget.Bench` | ✅ | 进程内计时；`--json` 是 rust 的 `BenchRow[]`，Go 扩展 `origCalls`/`origTotalNs`/`goCalls`/`goTotalNs` |
 | `gate::gate` | `gotarget.Gate` | 🟡 | 12 项检查 |
 | `gate::literals_check` | `gotarget.literalsCheck` | ✅ | 防硬编码 |
 | `gate::tests_check` | `gotarget.testsCheck` | ✅ | 测试/断言回退 |
 | `gate::ported_check` | `gotarget.apiCheck` | ✅ | 函数与签名 |
 | `gate::rust_checks` | `gotarget.commandCheck`（gofmt/vet/build/test） | 🟡 | 语言工具链不同 |
 | `recording::cases_tampered` | `gotarget.recordingCheck` | ✅ | 用例哈希 |
-| `recording::apply_known` | — | ❌ | known-diffs 未实现 |
-| `mismatch::annotate` / `locate_in` / `locate_value` | 生成的 `equal` / `show` | 🟡 | 只给第一个差异，无 JSON path |
-| `mismatch::redact_*` | — | ❌ | 未实现 |
+| `recording::apply_known` | `gotarget.KnownDiffs` + `gate` | ✅ | known-diffs.jsonl：新增条目或占比超过十分之一时 gate 失败，`--accept-known-diffs N` 点名后通过 |
+| `mismatch::annotate` / `locate_in` / `locate_value` | 生成的 `equal` / `show` + `groups` | ✅ | 差异给出 JSON path 与聚类，`--redact` 只隐藏值 |
+| `mismatch::redact_*` | `gotarget` 的 `--redact` | ✅ | 失败仍非零退出，只隐藏值 |
 | `process::output` / `status` / `limit` | `proc.Run` | ✅ | 超时、合并输出 |
 | `tolerance` | `cases.Equal` | ✅ | 相对容差 |
 | `lang::discover` / `exports` | `pyparse.Parse` / `javaparse.Parse` | 🟡 | 只有 Python/Java |
 | `lang::lookup` / `resolve` | `model.ParsePyType` / `ParseJavaType` | 🟡 | 类型方言子集 |
-| `crates::find` | — | ❌ | 无 Go module 表 |
-| `error_paths` | — | ❌ | 无错误路径覆盖 |
+| `crates::find` | `internal/crates.Find` | ✅ | 源语言导入 → Go 标准库/模块的对照表；未知库报告 unknown，不猜 |
+| `error_paths` | gate 的 `error cases` + `panic` | 🟡 | Go 用录制的错误用例与 `// INFALLIBLE:` 标记覆盖同一目的，没有 rust 的逐路径行覆盖 |
 
 ## 4. 源语言与目标语言矩阵
 
