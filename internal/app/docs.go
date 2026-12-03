@@ -3,13 +3,9 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-
-	walkpkg "golang-anything/internal/walk"
 )
 
 // docs 示例扫描：README.md 和 docs/**/*.md 中带 shell 标记的围栏代码块里，
@@ -30,9 +26,10 @@ type docCommand struct {
 	line int
 }
 
-// harvestDocs 扫描 README.md 与 docs 下的 Markdown 围栏代码块，返回匹配 run/name 的用例。
+// harvestDocs 扫描仓库的 Markdown 围栏代码块和 .sh 文件，把调用被录制程序的
+// 行变成用例（rust 的 find_examples/scan_examples）。
 func harvestDocs(repo string, run []string, name string) ([]Case, error) {
-	files, err := docMarkdownFiles(repo)
+	files, err := exampleFiles(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -48,8 +45,15 @@ func harvestDocs(repo string, run []string, name string) ([]Case, error) {
 			rel = path
 		}
 		rel = filepath.ToSlash(rel)
+		ext := strings.ToLower(filepath.Ext(path))
+		var commands []docCommand
+		if ext == ".md" || ext == ".markdown" {
+			commands = fencedShellCommands(string(b))
+		} else {
+			commands = commandsFromBlock(strings.Split(string(b), "\n"), 1)
+		}
 		perLine := map[int]int{}
-		for _, command := range fencedShellCommands(string(b)) {
+		for _, command := range commands {
 			args, ok := target.match(command.text)
 			if !ok {
 				continue
@@ -72,39 +76,6 @@ func docName(rel string) string {
 	rel = strings.TrimSuffix(rel, filepath.Ext(rel))
 	rel = filepath.ToSlash(rel)
 	return strings.ReplaceAll(rel, "/", "-")
-}
-
-func docMarkdownFiles(repo string) ([]string, error) {
-	var files []string
-	readme := filepath.Join(repo, "README.md")
-	if info, err := os.Stat(readme); err == nil && info.Mode().IsRegular() {
-		files = append(files, readme)
-	}
-	docs := filepath.Join(repo, "docs")
-	info, err := os.Stat(docs)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return files, nil
-		}
-		return nil, err
-	}
-	if !info.IsDir() {
-		return files, nil
-	}
-	err = walkpkg.Walk(docs, nil, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() && strings.EqualFold(filepath.Ext(path), ".md") {
-			files = append(files, path)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	sort.Strings(files)
-	return files, nil
 }
 
 // fencedShellCommands 返回所有 shell 围栏代码块中的单条命令。
@@ -414,4 +385,60 @@ func caseKey(c Case) string {
 		return fmt.Sprintf("%#v", key{c.Args, c.Stdin, c.Env, c.EnvRemove, c.Files, c.Remove})
 	}
 	return string(raw)
+}
+
+// unrecordedExamples 返回文档里出现、但没有被任何录制用例覆盖的示例
+// （rust 的 app::unrecorded_examples）。CLI 给出命令行；HTTP 给出 `METHOD /path`。
+func unrecordedExamples(repo string, config Config) ([]string, error) {
+	if config.HTTP != nil {
+		return unrecordedCurlExamples(repo)
+	}
+	recorded, err := ReadCases(repo)
+	if err != nil {
+		return nil, err
+	}
+	have := make(map[string]bool, len(recorded))
+	for _, c := range recorded {
+		have[caseKey(c)] = true
+	}
+	docs, err := harvestDocs(repo, config.Run, config.Name)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, c := range docs {
+		key := caseKey(c)
+		if have[key] || seen[key] {
+			continue
+		}
+		seen[key] = true
+		words := append([]string{config.Name}, c.Args...)
+		for i, w := range words {
+			words[i] = shellQuote(w)
+		}
+		out = append(out, strings.Join(words, " "))
+	}
+	return out, nil
+}
+
+// shellQuote 把一段参数变成可以直接粘回 shell 的写法：只放行常见的无歧义字符，
+// 其余用单引号包住；参数里的单引号按 POSIX 规则拆开并转义。
+func shellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	safe := true
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			strings.ContainsRune("-._/:=@%+,", r) {
+			continue
+		}
+		safe = false
+		break
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

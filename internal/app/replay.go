@@ -472,10 +472,14 @@ func Drift(repo string, build []string, timeout int) (DriftResult, error) {
 	if err != nil {
 		return DriftResult{}, err
 	}
+	newExamples, err := unrecordedExamples(repo, *config)
+	if err != nil {
+		return DriftResult{}, err
+	}
 	result := DriftResult{
 		Schema: "golang-anything/app-drift@1", OriginalChanged: original.Failed > 0,
 		Original: original, Report: filepath.Join(CasesPath(repo), "drift-report.md"),
-		Cases: original.Total, New: []string{},
+		Cases: original.Total, New: newExamples,
 		Changed: failingRows(original), Failing: []ReplayRow{},
 		// 没有 Go 构建命令时 build_result 仍是合法的空回放结果，schema/repo 让
 		// `app drift --json` 的契约保持自描述。
@@ -507,6 +511,12 @@ func Drift(repo string, build []string, timeout int) (DriftResult, error) {
 		fmt.Fprintf(&b, "- Build passed: **%d/%d**\n", result.BuildResult.Passed, result.BuildResult.Cases)
 	} else {
 		b.WriteString("- Build: not provided (use `--build` or `app front-door`)\n")
+	}
+	if len(result.New) > 0 {
+		b.WriteString("\n## New examples\n\nDocumented but not recorded; `golang-anything app record` adds them.\n\n")
+		for _, example := range result.New {
+			fmt.Fprintf(&b, "- `%s`\n", example)
+		}
 	}
 	if err := os.WriteFile(result.Report, []byte(b.String()), 0o644); err != nil {
 		return result, err

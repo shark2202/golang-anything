@@ -2,6 +2,8 @@
 package setup
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,20 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+//go:embed skill/SKILL.md
+var skillMD []byte
+
+//go:embed skill/whole-app.md
+var wholeAppMD []byte
+
+var skillFiles = []struct {
+	name string
+	data []byte
+}{
+	{"SKILL.md", skillMD},
+	{"whole-app.md", wholeAppMD},
+}
 
 // Options 配置 setup。
 type Options struct {
@@ -33,6 +49,9 @@ type Result struct {
 	Changed bool   `json:"changed"`
 	Backup  string `json:"backup,omitempty"`
 	Note    string `json:"note"`
+	// Skill 是项目本地的 workflow skill；SkillAction 是 added/updated/unchanged/removed/absent。
+	Skill       string `json:"skill,omitempty"`
+	SkillAction string `json:"skill_action,omitempty"`
 }
 
 // Report 是一次 setup 多个 agent 的结果。`--agent` 可重复，所以顶层
@@ -114,15 +133,98 @@ func Apply(opts Options) (Result, error) {
 	switch opts.Agent {
 	case "claude":
 		res.Path = filepath.Join(repo, ".mcp.json")
-		return claudeConfig(res, binary, opts.NoBackup)
+		res, err = claudeConfig(res, binary, opts.NoBackup)
 	case "cursor":
 		res.Path = filepath.Join(repo, ".cursor", "mcp.json")
-		return claudeConfig(res, binary, opts.NoBackup)
+		res, err = claudeConfig(res, binary, opts.NoBackup)
 	case "codex":
 		res.Path = filepath.Join(repo, ".codex", "config.toml")
-		return codexConfig(res, binary, opts.NoBackup)
+		res, err = codexConfig(res, binary, opts.NoBackup)
+	default:
+		return Result{}, fmt.Errorf("setup 暂支持 claude/cursor/codex，收到 %q", opts.Agent)
 	}
-	return Result{}, fmt.Errorf("setup 暂支持 claude/cursor/codex，收到 %q", opts.Agent)
+	if err != nil {
+		return res, err
+	}
+	return installSkill(res, opts)
+}
+
+// skillPath 是项目本地的 workflow skill；Cursor 不读 skill，返回空。
+func skillPath(repo, agent string) string {
+	switch agent {
+	case "claude":
+		return filepath.Join(repo, ".claude", "skills", "golang-anything", "SKILL.md")
+	case "codex":
+		return filepath.Join(repo, ".codex", "skills", "golang-anything", "SKILL.md")
+	}
+	return ""
+}
+
+// installSkill 写入/删除项目本地 skill 文件；内容相同就保持不动
+// （rust 的 setup::skill）。
+func installSkill(res Result, opts Options) (Result, error) {
+	path := skillPath(res.Repo, res.Agent)
+	if path == "" {
+		return res, nil
+	}
+	res.Skill = path
+	dir := filepath.Dir(path)
+	changed := false
+	existed := false
+	for _, file := range skillFiles {
+		target := filepath.Join(dir, file.name)
+		existing, readErr := os.ReadFile(target)
+		if readErr == nil {
+			existed = true
+			if bytes.Equal(existing, file.data) {
+				continue
+			}
+		}
+		if opts.Remove {
+			changed = true
+			continue
+		}
+		changed = true
+	}
+	if opts.Remove {
+		switch {
+		case !existed:
+			res.SkillAction = "absent"
+			return res, nil
+		case opts.DryRun:
+			res.SkillAction = "removed"
+			return res, nil
+		}
+		for _, file := range skillFiles {
+			_ = os.Remove(filepath.Join(dir, file.name))
+		}
+		_ = os.Remove(dir)
+		res.Changed = true
+		res.SkillAction = "removed"
+		return res, nil
+	}
+	if !changed {
+		res.SkillAction = "unchanged"
+		return res, nil
+	}
+	if existed {
+		res.SkillAction = "updated"
+	} else {
+		res.SkillAction = "added"
+	}
+	if opts.DryRun {
+		return res, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return res, err
+	}
+	for _, file := range skillFiles {
+		if err := os.WriteFile(filepath.Join(dir, file.name), file.data, 0o644); err != nil {
+			return res, err
+		}
+	}
+	res.Changed = true
+	return res, nil
 }
 
 // backup 在覆盖已有配置文件前保存一份副本。首次写入（文件不存在）不备份。

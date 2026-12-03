@@ -246,6 +246,55 @@ func TestRecordReplayFrontDoorAndDrift(t *testing.T) {
 	}
 }
 
+// 文档里新增、但没有录制用例覆盖的示例必须出现在 drift 的 new 里（rust 的
+// app::unrecorded_examples）；已录制的示例不能重复报告。
+func TestDriftReportsUnrecordedDocsExamples(t *testing.T) {
+	repo, run := fixture(t)
+	readme := filepath.Join(repo, "README.md")
+	if err := os.WriteFile(readme, []byte("~~~sh\npython3 cli.py hello\n~~~\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30, NoTraps: true}); err != nil {
+		t.Fatal(err)
+	}
+	drift, err := Drift(repo, nil, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drift.New) != 0 || drift.Drifted {
+		t.Fatalf("已录制的示例不应算漂移：%#v", drift)
+	}
+
+	f, err := os.OpenFile(readme, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("~~~sh\npython3 cli.py 'two words'\n~~~\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	drift, err = Drift(repo, nil, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !drift.Drifted || len(drift.New) != 1 {
+		t.Fatalf("new = %v, drifted = %v", drift.New, drift.Drifted)
+	}
+	if !strings.Contains(drift.New[0], "'two words'") {
+		t.Fatalf("new = %q，参数应被 shell 引用", drift.New[0])
+	}
+	report, err := os.ReadFile(drift.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(report), "New examples") || !strings.Contains(string(report), "two words") {
+		t.Fatalf("报告没有列出新增示例：\n%s", report)
+	}
+}
+
 func TestReplayDetectsChangedOriginal(t *testing.T) {
 	repo, run := fixture(t)
 	if _, err := Record(RecordOptions{Repo: repo, Run: run, Timeout: 30, NoTraps: true}); err != nil {

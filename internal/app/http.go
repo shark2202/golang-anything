@@ -413,12 +413,26 @@ func recordHTTP(repo string, config *Config, opts RecordOptions, effects *Effect
 		}
 	}
 	var inputs []HTTPInput
+	inputCount := 0
 	if opts.Inputs != "" {
 		var err error
 		inputs, err = readHTTPInputs(opts.Inputs)
 		if err != nil {
 			return RecordResult{}, err
 		}
+		inputCount = len(inputs)
+	}
+	examples := 0
+	var skippedExamples []string
+	if !opts.NoDocs {
+		docs, skipped, err := harvestCurlExamples(repo)
+		if err != nil {
+			return RecordResult{}, err
+		}
+		examples = len(docs)
+		skippedExamples = skipped
+		// rust 的顺序是文档示例在前、显式输入在后。
+		inputs = append(docs, inputs...)
 	}
 	if len(inputs) == 0 {
 		inputs = []HTTPInput{
@@ -504,10 +518,10 @@ func recordHTTP(repo string, config *Config, opts RecordOptions, effects *Effect
 		Schema: "golang-anything/app-record@1", Repo: repo, Name: config.Name, Run: run,
 		Cases: len(cases), Config: ConfigPath(repo),
 		CasesFile: filepath.Join(CasesPath(repo), "http", "cases.jsonl"),
-		Dir:       repo, Examples: 0, Inputs: len(inputs), Traps: 0,
+		Dir:       repo, Examples: examples, Inputs: inputCount, Traps: 0,
 		TrapsDropped: 0, Noisy: []string{}, Noise: []any{}, TimedOut: []string{},
 		Recorded: recorded, Stale: []string{}, Kept: []string{}, Unstable: []string{},
-		NoArgs: 0, SkippedExamples: []string{},
+		NoArgs: 0, SkippedExamples: skippedExamples,
 	}, nil
 }
 

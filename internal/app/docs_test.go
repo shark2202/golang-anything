@@ -132,3 +132,55 @@ func TestNoDocsLeavesOnlyDefaultCase(t *testing.T) {
 		t.Fatalf("--no-docs 结果 = %#v", cases)
 	}
 }
+
+// shellQuote 只给含歧义字符的参数加引号；单引号按 POSIX 规则拆开再转义。
+func TestShellQuote(t *testing.T) {
+	cases := map[string]string{
+		"":             "''",
+		"plain":        "plain",
+		"--name=a-b_1": "--name=a-b_1",
+		"two words":    "'two words'",
+		"it's":         `'it'\''s'`,
+		"$HOME":        "'$HOME'",
+	}
+	for in, want := range cases {
+		if got := shellQuote(in); got != want {
+			t.Fatalf("shellQuote(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// 文档示例也来自 .sh 文件，不只是 README/docs 的 Markdown（rust 的 scan_examples）。
+func TestDocsHarvestsShellFiles(t *testing.T) {
+	repo, run := fixture(t)
+	scripts := filepath.Join(repo, "scripts")
+	if err := os.MkdirAll(scripts, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scripts, "run.sh"),
+		[]byte("#!/bin/sh\npython3 cli.py from-sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := Record(RecordOptions{
+		Repo: repo, Run: run, Timeout: 10, NoTraps: true, NoFresh: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recorded.Examples != 1 {
+		t.Fatalf("Examples = %d, want 1", recorded.Examples)
+	}
+	cases, err := ReadCases(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range cases {
+		if len(c.Args) == 1 && c.Args[0] == "from-sh" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf(".sh 示例没有变成用例：%+v", cases)
+	}
+}

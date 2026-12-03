@@ -92,7 +92,7 @@ func Run(args []string) int {
 	case "go":
 		return cmdGo(args[1:])
 	case "mcp":
-		if err := mcp.Serve(Version); err != nil {
+		if err := mcp.Serve(Version, mcpCall); err != nil {
 			return fail("%v", err)
 		}
 		return 0
@@ -1791,6 +1791,10 @@ func cmdAppRecord(args []string) int {
 		return printJSON(res)
 	}
 	fmt.Printf("已录制 %d 条整应用用例：%s\n", res.Cases, res.CasesFile)
+	if len(res.SkippedExamples) > 0 {
+		fmt.Printf("跳过 %d 条无法录制的 curl 示例：%s\n",
+			len(res.SkippedExamples), strings.Join(res.SkippedExamples, " | "))
+	}
 	if len(res.Unstable) > 0 {
 		fmt.Printf("输出不稳定（回放忽略 stdout/stderr）：%s\n", strings.Join(res.Unstable, ", "))
 	}
@@ -1888,9 +1892,15 @@ func cmdAppDrift(args []string) int {
 		if res.BuildResult.Cases > 0 {
 			fmt.Printf("Go 构建：%d/%d\n", res.BuildResult.Passed, res.BuildResult.Cases)
 		}
+		if len(res.New) > 0 {
+			fmt.Println("文档新增示例（未录制）：")
+			for _, example := range res.New {
+				fmt.Println("- " + example)
+			}
+		}
 		fmt.Printf("报告：%s\n", res.Report)
 	}
-	if res.OriginalChanged || res.BuildFailed {
+	if res.Drifted {
 		return 1
 	}
 	return 0
@@ -2492,11 +2502,17 @@ func cmdSetup(args []string) int {
 	for _, res := range report.Results {
 		if *dry {
 			fmt.Print(res.Config)
+			if res.Skill != "" {
+				fmt.Printf("skill：%s（%s）\n", res.Skill, res.SkillAction)
+			}
 			continue
 		}
 		fmt.Printf("已写入 %s（%s）\n", res.Path, res.Note)
 		if res.Backup != "" {
 			fmt.Printf("  备份：%s\n", res.Backup)
+		}
+		if res.Skill != "" {
+			fmt.Printf("  skill：%s（%s）\n", res.Skill, res.SkillAction)
 		}
 	}
 	return 0

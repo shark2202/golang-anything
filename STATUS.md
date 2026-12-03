@@ -58,9 +58,9 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 | `clean` | 已验证 | 删除 `.golang-anything`；`--dry-run`、`--json` |
 | `report` | 已验证 | Markdown+SVG+bench 卡片；`--min-ms`、`--resolve-from`/`--node-arg`（TS/JS 原程序）、`--no-diff`、`--json`；无 bench 时用 `BuildReport` 包装 |
 | `rules` | 已验证 | `RULES.md` add/列出/去重；`--json` 同时输出 `file`/`skipped`（rust 同形） |
-| `mcp` | 已验证 | stdio initialize/tools/list/tools/call/prompts/list/prompts/get；analyze/diff/gate/report/map/doctor；prompts 为 port_unit/port_whole_app |
+| `mcp` | 已验证 | stdio initialize/tools/list/tools/call/prompts/list/prompts/get；28 个工具与 rust 同名、同参数（analyze/bridge/refresh/record/build/diff/profile/go/enable/disable/report/bench/fuzz/shadow/map/log/rules/package/gate/selftest/app_*/new/spec_check），外加 Go 的 doctor；工具调用映射到同一条 CLI（`mcpCall`），不另有一套语义；prompts 为 port_unit/port_whole_app |
 | `profile` | 已验证 | Python cProfile / Node CPU profile / Java JFR；`--timeout`、`--lang`（python/node/java）、`--json` |
-| `setup` | 已验证 | 项目本地 `.mcp.json` / `.codex/config.toml`；`--agent` 可重复/逗号分隔；`--dry-run`、`--remove`；覆盖前写 `.golang-anything.bak`，`--no-backup` 跳过；JSON 同时输出 `command`/`changes`/`dry_run`（rust 同形） |
+| `setup` | 已验证 | 项目本地 `.mcp.json` / `.codex/config.toml`，并为 claude/codex 写项目本地 workflow skill（`.claude/skills/golang-anything/SKILL.md` 等；Cursor 不读 skill）；`--agent` 可重复/逗号分隔；`--dry-run`、`--remove`；覆盖前写 `.golang-anything.bak`，`--no-backup` 跳过；JSON 同时输出 `command`/`changes`/`dry_run` 与 `skill`/`skill_action`（rust 同形） |
 | `log` | 已验证 | 读取 `go/audit.jsonl`：time/command/change/unit/crate/crate_dir/functions/files/forced/selection/skipped_gate/cases/gate/routes/units/version/commit/notes，与 rust 的 `rust/audit.jsonl` 同字段；enable/disable/gate/app wire/app lift 写入；`--json` 带 schema |
 | `selftest` | 已测试 | go/gofmt、checked-in schema 编译、MCP prompts；Python 与 TS/JS 各一套内置 fixture（Python `add`/`shout`/`half`，TS `shout`/`grade`/`half`；TS 的 held-out 固定 seed=1）。植入矩阵：**caught 30 / known-gap 4 / passed 8（42 行）**。TS 的 `differs-outside-recording` 与 `marked-legacy-recording` 由 `gate --held-out` 真正抓住；Python 侧按 rust 的期望记为 Gap（无 held-out）；`prints-extra-output` 两种语言都是 rust 同样的已知缺口。确定性清单见 SELFTEST_MATRIX.md；`--lang/--only/--keep/--strict/--json`；缺运行时记 skipped，不假通过 |
 | `new` | 已验证 | 空目录写 go.mod/main.go、spec/SPEC.md、spec/RULES.md、spec/cases（hello 示例）与 .gitignore；spec check 可立即运行 |
@@ -68,10 +68,10 @@ TypeScript 单元覆盖 Unicode 属性正则、默认参数、负 `maxLength` �
 | `go` | 已验证（引导式） | profile→bridge→record→gate；`--min-cases`（默认 20：不抛错的录制用例少于它就停下并说清差多少，不再往下 gate）；port.go 需实现后重跑 gate |
 | `analyze --whole-app` | 已验证 | 临时 Python CLI fixture；入口/依赖/分批/决策；作为 `whole_app` 字段嵌入普通 analyze JSON，依赖按对照表行合并并给出 `crates`/`fit`/`note`（Go 扩展 `go_module`）；Go 仓库读取 go.mod、`cmd/` 与 `func main`；没有包时 shape=library 给根入口是 Go 扩展 |
 | `app` | 已验证 | CLI/HTTP 整应用闭环；子命令见下（record/replay/drift/front-door/shadow/wire/lift） |
-| `app record` | 已验证 | CLI：7 条；HTTP：3 条（`--http --ready`）；effects http/smtp、effect-env/response、db-reset/dump、float-tolerance/float-file；sink 响应按 RFC 9110（204/205/304/HEAD 无正文/长度，CONNECT 记录并 502），SMTP MIME 解码移植 Rust（RFC 2047/2231、重复参数、非法 UTF-8 lossy），DATA 非法 UTF-8 中止会话；sink 环境同时提供 `GOLANG_ANYTHING_*`/`RUST_ANYTHING_*` 与大小写代理变量（`HTTPS_PROXY`/`NO_PROXY` 为文档化的 Go 超集），`--effect-env` 接受空变量名（Windows env dedup 有测试），DB 失败文本为 Rust 英文（含 XCPU/XFSZ/VTALRM/PROF/SYS/IO 与 Linux PWR/STKFLT 等信号名、core dump 后缀、shell 启动错误与 `RUST_ANYTHING_COMMAND_TIMEOUT` 超时文本）；Windows env dedup 测试由 `windows` CI job 运行；`--sandbox`；README.md/docs/**/*.md 示例扫描（`--no-docs`、去重）；Python 与 Node/JS/TS CLI `--pin-clock`/`--no-pin-clock`（保存到配置，回放沿用） |
+| `app record` | 已验证 | CLI：7 条；HTTP：3 条（`--http --ready`）；effects http/smtp、effect-env/response、db-reset/dump、float-tolerance/float-file；sink 响应按 RFC 9110（204/205/304/HEAD 无正文/长度，CONNECT 记录并 502），SMTP MIME 解码移植 Rust（RFC 2047/2231、重复参数、非法 UTF-8 lossy），DATA 非法 UTF-8 中止会话；sink 环境同时提供 `GOLANG_ANYTHING_*`/`RUST_ANYTHING_*` 与大小写代理变量（`HTTPS_PROXY`/`NO_PROXY` 为文档化的 Go 超集），`--effect-env` 接受空变量名（Windows env dedup 有测试），DB 失败文本为 Rust 英文（含 XCPU/XFSZ/VTALRM/PROF/SYS/IO 与 Linux PWR/STKFLT 等信号名、core dump 后缀、shell 启动错误与 `RUST_ANYTHING_COMMAND_TIMEOUT` 超时文本）；Windows env dedup 测试由 `windows` CI job 运行；`--sandbox`；仓库内 Markdown 与 .sh 示例扫描（`--no-docs`、去重）；HTTP 录制扫描 README/docs 与 .sh 的本机 curl（外部主机/未知选项跳过，CLI 打印）；Python 与 Node/JS/TS CLI `--pin-clock`/`--no-pin-clock`（保存到配置，回放沿用） |
 | `app replay` | 已验证 | CLI 7/7；HTTP 3/3；Go 前门 7/7；比较 effects 与浮点容差 |
-| `app front-door` | 已验证 | CLI 7/7；HTTP 反向代理前门 3/3；`--library` 生成可构建库包 |
-| `app drift` | 已验证 | CLI 原始 7/7 + Go 构建 7/7；HTTP 可复用 replay |
+| `app front-door` | 已验证 | CLI 7/7；HTTP 反向代理前门 3/3；`--library` 生成可构建库包；`--json` 的 `commands`/`flags` 从成功用例推断（rust 的 `infer_cli`） |
+| `app drift` | 已验证 | CLI 原始 7/7 + Go 构建 7/7；HTTP 可复用 replay；CLI 文档新增、未录制的示例与 HTTP 文档新增、未录制的本机 curl 列入 `new` 并让退出码为 1 |
 | `app shadow` | 已验证 | HTTP 3 个请求，客户端收到原程序原始响应字节（含 date/server/etag 等比较跳过的头），0 差异；客户端 Host 转给原程序与构建，客户端请求按原始字节转发（请求行/头顺序/大小写/重复头/正文，以及 chunked 的 chunk-size/扩展/trailer 分帧；分帧无法识别时才重建）；构建出站 HTTP/SMTP 走本地 sink，原程序保持 live；邮件计数测试证明构建不会发到原程序的 SMTP 服务器 |
 | `app lift` | 已验证 | 普通/严格回放；报告适配器数量与 scaffold；全部入口由单元适配器处理时可报告纯 Go；HTTP lift 已支持 |
 | `app wire` | 已验证 | 扫描 `//golang-anything:handle|route` 适配器生成真实分发并补 go.mod replace；无适配器入口保留 wired_impl.go glue；构建并回放 7/7 |
@@ -203,8 +203,9 @@ python3 scripts/cli_flows.py --check
 
 ## 退出码与整应用修复
 
-- 操作/用法错误统一 2；检查失败 1（diff/fuzz/gate/doctor/go）。`diff` 的端口构建/驱动失败是 2，
-  有差异、原始程序变化或 known-diffs 过期是 1；`gate --json` 失败退出 1。
+- 操作/用法错误统一 2；检查失败 1（diff/fuzz/gate/doctor/go/app drift）。`diff` 的端口构建/驱动失败是 2，
+  有差异、原始程序变化或 known-diffs 过期是 1；`gate --json` 失败退出 1；`app drift` 在原程序变化、
+  构建差异或文档新增未录制示例时退出 1。
 - HTTP 录制两遍去噪并应用 normalizer；无 `--fresh` 时原程序在仓库目录运行。
 - Shadow 只记录 path hash 和形状；前门默认拒绝覆盖不同 main.go。
 - 空 cases/无效 `--case`/错误仓库路径/超时用例不再静默成功。

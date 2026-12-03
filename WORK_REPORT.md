@@ -299,6 +299,12 @@ golang-anything selftest --lang python --json           passed=true；caught 14 
 | `gate --json` 数值 | 真实回放的 `behavior.matched/total` 与 `comparison.known_diffs` 固定，不再只校验结构 | `TestGateJSONBehaviorAndComparison` |
 | `log` 逐命令 | enable/disable 与 app wire/app lift 都断言审计条目（函数/文件/单元） | `TestSubstitutabilityS3EnableDisable`、`TestAppWireAndLiftWriteAuditLog` |
 | `app lift` 的 `units` | 从 wiring.json 的适配器模块名填充，审计里的 lift 条目不再为空 | 同上 |
+| `app drift` 的 `new` | 文档里新增、未录制的 CLI 示例列入 `new`（shell 引用），报告与退出码都体现；已录制的不重复报告 | `TestDriftReportsUnrecordedDocsExamples` |
+| HTTP curl 示例 | `app record --http` 扫描 README/docs 与 .sh 的本机 curl（方法/头/正文/@file/--json/表单），录成用例；外部主机/未知选项跳过并写入 `skipped_examples`；`app drift` 对 HTTP 同样报 `new` | `TestParseCurlLine`、`TestParseCurlMultipart`、`TestHarvestCurlExamples`、`TestHTTPDocsExamplesAndDrift` |
+| 前门命令/选项推断 | `app front-door --json` 的 `commands`/`flags` 从成功用例推断（rust 的 `infer_cli`），不再填录制用例名 | `TestInferCLI`、`TestFrontDoorReportsInferredCLI` |
+| 文档扫描范围 | CLI 示例扫描从 README/docs 扩到仓库内四层以内的 Markdown 与 .sh（rust 的 `scan_examples`） | `TestDocsHarvestsShellFiles` |
+| setup skill | `setup` 为 claude/codex 安装项目本地 workflow skill（内容相同不重写、`--remove` 删除、`--dry-run` 不落盘），JSON 增加 `skill`/`skill_action` | `TestSetupInstallsWorkflowSkill`、`TestSetupSkillPaths` |
+| MCP 工具面 | 28 个工具与 rust 同名同参数，调用映射到同一条 CLI；refresh 明确报不适用 | `TestMCPToolNamesMatchRustSurface`、`TestMCPCallRunsTheCLI`、`TestMCPCallErrors` |
 | Fuse held-out | 上游源码随 fixture（`src/`，Apache-2.0，`edf2fb6`，相对 import 补 `.ts`），held-out 真正运行 | `TestOfficialFuse`（3,414 + 50 seed 1） |
 | 文档一致 | `CONSISTENCY.md`/`consistency.html`、`ALIGNMENT.md` 的过期 ❌ 改为当前状态；补 E42–E45 证据 | `consistency_html.py --check`、`alignment_check.py` |
 

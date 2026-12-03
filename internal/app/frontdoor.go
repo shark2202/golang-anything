@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -105,9 +106,20 @@ func FrontDoor(opts FrontDoorOptions) (FrontDoorResult, error) {
 		}
 	}
 	binary := filepath.Join(dir, "app")
+	// CLI 前门的 commands/flags 从成功录制的用例推断（rust 的 infer_cli）；
+	// HTTP 应用没有子命令，只报告 routes。
+	commands, flags := []string{}, map[string]map[string]CLIFlag{}
+	if config.HTTP == nil {
+		if cases, err := ReadCases(repo); err == nil {
+			commands, flags = inferCLI(cases)
+		}
+	}
+	flagMap := make(map[string]any, len(flags))
+	for name, group := range flags {
+		flagMap[name] = group
+	}
 	result := FrontDoorResult{Schema: "golang-anything/app-front-door@1", Repo: repo, Main: targetPath, Binary: binary,
-		Dir: dir, Api: []any{}, Flags: map[string]any{}, Files: []string{}, Routes: []string{}, Commands: []string{}}
-	result.Commands = append(result.Commands, config.Recorded...)
+		Dir: dir, Api: []any{}, Flags: flagMap, Files: []string{}, Routes: []string{}, Commands: commands}
 	if config.HTTP != nil {
 		if cases, err := readHTTPCases(repo); err == nil {
 			seen := map[string]bool{}
@@ -163,6 +175,115 @@ func quoteList(words []string) string {
 		out[i] = strconv.Quote(word)
 	}
 	return strings.Join(out, ", ")
+}
+
+// CLIFlag 是从录制用例推断出的一个选项（rust 的 front_door::Flag）。
+type CLIFlag struct {
+	Long       string `json:"long,omitempty"`
+	Short      string `json:"short,omitempty"`
+	TakesValue bool   `json:"takes_value"`
+}
+
+// isCLIWord 报告参数是否像一个子命令：首字母开头，其余是字母/数字/`-`/`_`
+// （rust 的 app::is_word）。
+func isCLIWord(arg string) bool {
+	if arg == "" {
+		return false
+	}
+	for i, r := range arg {
+		if i == 0 {
+			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) {
+				return false
+			}
+			continue
+		}
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// inferCLI 从成功录制（exit 0）的用例推断前门的子命令与选项。命令按字母序；
+// 没有子命令时选项归在空名字下，与 rust 的 infer_cli 一致。
+func inferCLI(cases []Case) ([]string, map[string]map[string]CLIFlag) {
+	commandSet := map[string]bool{}
+	for _, c := range cases {
+		if c.Expect.Exit != 0 || len(c.Args) == 0 {
+			continue
+		}
+		if isCLIWord(c.Args[0]) {
+			commandSet[c.Args[0]] = true
+		}
+	}
+	flags := map[string]map[string]CLIFlag{}
+	for _, c := range cases {
+		if c.Expect.Exit != 0 {
+			continue
+		}
+		key := ""
+		rest := c.Args
+		if len(c.Args) > 0 && commandSet[c.Args[0]] {
+			key, rest = c.Args[0], c.Args[1:]
+		} else if len(commandSet) > 0 {
+			continue
+		}
+		entry := flags[key]
+		if entry == nil {
+			entry = map[string]CLIFlag{}
+			flags[key] = entry
+		}
+		for _, arg := range rest {
+			if arg == "--" {
+				break
+			}
+			if strings.HasPrefix(arg, "--") {
+				name, takes := arg[2:], false
+				if n, _, ok := strings.Cut(name, "="); ok {
+					name, takes = n, true
+				}
+				if !validCLIFlagName(name) {
+					continue
+				}
+				id := name
+				if name == "args" {
+					id = "flag-args"
+				}
+				f := entry[id]
+				f.Long = name
+				f.TakesValue = f.TakesValue || takes
+				entry[id] = f
+			} else if strings.HasPrefix(arg, "-") && len(arg) == 2 {
+				c := rune(arg[1])
+				if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+					id := "short-" + string(c)
+					f := entry[id]
+					f.Short = string(c)
+					entry[id] = f
+				}
+			}
+		}
+	}
+	commands := make([]string, 0, len(commandSet))
+	for command := range commandSet {
+		commands = append(commands, command)
+	}
+	sort.Strings(commands)
+	return commands, flags
+}
+
+func validCLIFlagName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 const libraryFrontDoorSource = `// 由 golang-anything app front-door --library 生成；可导入的 Go 包。

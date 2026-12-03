@@ -8,6 +8,41 @@ import (
 	"golang-anything/internal/audit"
 )
 
+// app drift 必须把文档里新增、未录制的示例报成漂移：退出码 1，且 --json 的 new
+// 里有它；已经录制的示例不能重复报告（rust 的 app::unrecorded_examples）。
+func TestAppDriftReportsNewExamples(t *testing.T) {
+	py := appPython(t)
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "cli.py"),
+		[]byte("import sys\nprint(*sys.argv[1:])\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readme := filepath.Join(repo, "README.md")
+	if err := os.WriteFile(readme, []byte("~~~sh\npython3 cli.py hello\n~~~\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "app", "record", repo, "--no-traps", "--no-fresh", "--", py, "cli.py"); code != 0 {
+		t.Fatalf("app record 退出码 = %d", code)
+	}
+	if code := run(t, "app", "drift", repo); code != 0 {
+		t.Fatalf("已录制时 app drift 退出码 = %d，期望 0", code)
+	}
+
+	f, err := os.OpenFile(readme, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("~~~sh\npython3 cli.py world\n~~~\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "app", "drift", repo); code != 1 {
+		t.Fatalf("新增示例后 app drift 退出码 = %d，期望 1", code)
+	}
+}
+
 // app wire 与 app lift 必须各自写一条审计账本（go/audit.jsonl）。log 是生产里
 // “什么在跑、何时改的”的唯一来源；只测 audit 包的 helper 不够，要证明命令真的调用了它。
 func TestAppWireAndLiftWriteAuditLog(t *testing.T) {

@@ -1,5 +1,34 @@
 # Changelog
 
+- MCP 工具面补齐到 rust-anything 的 28 个工具（analyze/bridge/refresh/record/build/
+  diff/profile/go/enable/disable/report/bench/fuzz/shadow/map/log/rules/package/gate/
+  selftest/app_*/new/spec_check）+ Go 的 doctor：工具名与参数用 rust 的 snake_case，
+  每个调用映射到同一条 CLI（`mcpCall`），stdio 只写 JSON-RPC。`refresh` 在 Go 目标上
+  明确报不适用。`TestMCPToolNamesMatchRustSurface`、`TestMCPCallRunsTheCLI`、
+  `TestMCPCallErrors`、`TestMCPCallSpecCheckReportsFailure`。
+- `setup` 现在同时安装项目本地的 workflow skill（`SKILL.md` 与 `whole-app.md`；claude 写
+  `.claude/skills/golang-anything/`，codex 写 `.codex/skills/golang-anything/`；
+  Cursor 不读 skill）：内容相同不重写，`--remove` 删除，`--dry-run` 只报告动作，JSON 增加
+  `skill`/`skill_action`。这是 rust `setup::skill` 的项目本地版本（rust 写全局目录）。
+  `TestSetupInstallsWorkflowSkill`、`TestSetupSkillPaths`。
+- CLI 文档示例的扫描范围与 rust 对齐：仓库内四层以内的 Markdown 与 .sh 都扫描
+  （之前只看 README.md 和 docs/**/*.md），带 shell 操作符的行仍跳过。
+  `TestDocsHarvestsShellFiles`。
+- `app front-door --json` 的 `commands`/`flags` 现在从成功录制（exit 0）的用例推断
+  （rust 的 `infer_cli`）：子命令按字母序，`--name`/`--name=value`/`-x` 的选项
+  与是否带值都报告；没有子命令时归到空名字下。之前 `commands` 填的是录制用例名，
+  不是应用真正的命令。`TestInferCLI`、`TestFrontDoorReportsInferredCLI`。
+- `app record --http` 现在扫描 README.md、docs/**/*.md 与仓库里的 .sh，把指向本机的
+  curl 示例录成 HTTP 用例（rust 的 `http::parse_curl`）：支持 `-X`、`-H`、`-d`
+  （含 `@file`）、`--json`、`-F`/`--form`、User-Agent/Cookie/Referer；外部主机、
+  shell 操作符和未知选项跳过并写进 `skipped_examples`（CLI 也会打印）。
+  `app drift` 对 HTTP 同样把文档里新增、未录制的 curl 报成 `new`。
+  `TestParseCurlLine`、`TestParseCurlMultipart`、`TestHarvestCurlExamples`、
+  `TestHTTPDocsExamplesAndDrift`。
+- `app drift` 现在把文档里新增、但没有录制用例覆盖的 CLI 示例列入 `new`（rust 的
+  `app::unrecorded_examples`），并在报告里给出可直接粘回 shell 的写法；有 `new` 时
+  退出码为 1。已录制的示例不会重复报告；HTTP 录制尚未扫描 curl 示例。
+  `TestDriftReportsUnrecordedDocsExamples`。
 - `app lift` 的 `units` 现在记录这次真正接过来的单元（wiring.json 里适配器的模块名），
   审计账本里的 lift 条目不再为空；`log` 的 enable/disable/app wire/app lift 每条命令
   都有端到端测试（`TestSubstitutabilityS3EnableDisable`、`TestAppWireAndLiftWriteAuditLog`），

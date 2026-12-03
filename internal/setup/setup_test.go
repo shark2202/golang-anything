@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,5 +79,61 @@ func TestApplyManyConfiguresEachAgent(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(repo, path)); err != nil {
 			t.Fatalf("%s：%v", path, err)
 		}
+	}
+}
+
+// setup 还会写项目本地的 workflow skill（rust 的 setup::skill）；dry-run 不落盘，
+// 内容相同不重写，--remove 删除，Cursor 不读 skill。
+func TestSetupInstallsWorkflowSkill(t *testing.T) {
+	repo := t.TempDir()
+	path := filepath.Join(repo, ".claude", "skills", "golang-anything", "SKILL.md")
+	res, err := Apply(Options{Agent: "claude", Repo: repo, Binary: "/tmp/golang-anything", DryRun: true})
+	if err != nil || res.Skill != path || res.SkillAction != "added" {
+		t.Fatalf("dry-run skill = %#v, %v", res, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("dry-run 写了 skill")
+	}
+	res, err = Apply(Options{Agent: "claude", Repo: repo, Binary: "/tmp/golang-anything"})
+	if err != nil || res.SkillAction != "added" || !res.Changed {
+		t.Fatalf("write skill = %#v, %v", res, err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte("golang-anything")) || !bytes.Contains(b, []byte("gate")) {
+		t.Fatalf("skill = %s", b)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "whole-app.md")); err != nil {
+		t.Fatalf("whole-app.md 未安装：%v", err)
+	}
+	res, err = Apply(Options{Agent: "claude", Repo: repo, Binary: "/tmp/golang-anything"})
+	if err != nil || res.SkillAction != "unchanged" || res.Changed {
+		t.Fatalf("second write = %#v, %v", res, err)
+	}
+	res, err = Apply(Options{Agent: "claude", Repo: repo, Remove: true})
+	if err != nil || res.SkillAction != "removed" {
+		t.Fatalf("remove skill = %#v, %v", res, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("skill 未被删除")
+	}
+}
+
+func TestSetupSkillPaths(t *testing.T) {
+	codex := t.TempDir()
+	res, err := Apply(Options{Agent: "codex", Repo: codex, Binary: "/tmp/golang-anything"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(codex, ".codex", "skills", "golang-anything", "SKILL.md")
+	if res.Skill != want || res.SkillAction != "added" {
+		t.Fatalf("codex skill = %#v", res)
+	}
+	cursor := t.TempDir()
+	res, err = Apply(Options{Agent: "cursor", Repo: cursor, Binary: "/tmp/golang-anything"})
+	if err != nil || res.Skill != "" || res.SkillAction != "" {
+		t.Fatalf("cursor skill = %#v, %v", res, err)
 	}
 }
