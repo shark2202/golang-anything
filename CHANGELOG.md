@@ -6,7 +6,8 @@
   （`options` 对象仍未枚举）；express 的 `route().get().post()` 链、路径数组、`app.use('/prefix', router)`
   的 mount 前缀组合；FastAPI/Flask 的 `Blueprint`/`APIRouter` 前缀、shorthand 方法、`include`
   前缀 site；argparse/optparse 的多个 alias、subparser、`REMAINDER`/`PARSER` site；click/typer 的 command/group/option/argument，typer 函数参数枚举为
-  flag/positional；Flask `add_url_rule`、FastAPI `api_route`、Django
+  flag/positional；Flask `add_url_rule`、FastAPI `api_route`、Starlette `Route`/`Mount`、aiohttp
+  `add_get`/`add_route`/`web.*`、Django
   `path`/`re_path`/`url`、`environ.setdefault`；`process.env` 解构和 `os.environ`/`getenv` 的 import 别名。
   未命名的动态路径/命令仍是 unresolved，家族保持 partial。`TestSourceSurfaceForms` 覆盖。
 - 新增 **Swift → Go** 支持：`internal/swiftparse` 读取顶层函数，类型映射覆盖

@@ -62,6 +62,12 @@ var (
 	pyFlaskRule  = regexp.MustCompile(`add_url_rule\s*\(\s*['"]([^'"]+)['"]`)
 	pyAPIRoute   = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.api_route\s*\(\s*['"]([^'"]+)['"]`)
 	pyDjangoURL  = regexp.MustCompile(`\burl\s*\(\s*r?['"]([^'"]+)['"]`)
+	pyStarlette  = regexp.MustCompile(`\bRoute\s*\(\s*['"]([^'"]+)['"]`)
+	pyStarMount  = regexp.MustCompile(`\bMount\s*\(\s*['"]([^'"]+)['"]`)
+	pyAioAdd     = regexp.MustCompile(`\.add_(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyAioRoute   = regexp.MustCompile(`\.add_route\s*\(\s*['"]([A-Za-z]+)['"]\s*,\s*['"]([^'"]+)['"]`)
+	pyWebRoute   = regexp.MustCompile(`\bweb\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyAioRoutes  = regexp.MustCompile(`\.add_routes\s*\(`)
 	pyTyperCmd   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command\s*\(\s*(?:name\s*=\s*)?['"]?([^'")\s,]*)`)
 	pyFlaskRoute = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.route\s*\(\s*['"]([^'"]+)['"]`)
 	pyFlaskShort = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
@@ -577,6 +583,43 @@ func scanPython(out *surfaceScan, file string, lines []string) {
 			path := joinRoute(prefix, normalizeRoutePath(hit[3]))
 			method := strings.ToUpper(hit[2])
 			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+		}
+		for _, hit := range pyStarlette.FindAllStringSubmatch(code, -1) {
+			methods := []string{"GET"}
+			if mm := pyMethodsRe.FindStringSubmatch(code); mm != nil {
+				methods = nil
+				for _, name := range strings.Split(mm[1], ",") {
+					name = strings.Trim(strings.TrimSpace(name), `"'`)
+					if name != "" {
+						methods = append(methods, strings.ToUpper(name))
+					}
+				}
+			}
+			path := normalizeRoutePath(hit[1])
+			for _, method := range methods {
+				addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+			}
+		}
+		if pyStarMount.MatchString(code) {
+			addSite(out, FamilyRoute, file, lineNo, "Starlette Mount prefix is not composed by this Go target")
+		}
+		for _, hit := range pyAioAdd.FindAllStringSubmatch(code, -1) {
+			method := strings.ToUpper(hit[1])
+			path := normalizeRoutePath(hit[2])
+			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+		}
+		for _, hit := range pyAioRoute.FindAllStringSubmatch(code, -1) {
+			method := strings.ToUpper(hit[1])
+			path := normalizeRoutePath(hit[2])
+			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+		}
+		for _, hit := range pyWebRoute.FindAllStringSubmatch(code, -1) {
+			method := strings.ToUpper(hit[1])
+			path := normalizeRoutePath(hit[2])
+			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+		}
+		if pyAioRoutes.MatchString(code) {
+			addSite(out, FamilyRoute, file, lineNo, "aiohttp add_routes table is not read by this Go target")
 		}
 		for _, hit := range pyFastAPI.FindAllStringSubmatch(code, -1) {
 			prefix := prefixes[hit[1]]

@@ -724,3 +724,42 @@ fastify.register(plugin, { prefix: '/v1' });
 		}
 	}
 }
+
+func TestStarletteAndAiohttpRoutes(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "src")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web.py"), []byte(`from starlette.routing import Route, Mount
+routes = [Route('/star', endpoint, methods=['GET', 'POST'])]
+app.router.add_get('/aio', handler)
+app.router.add_route('PUT', '/aio2', handler)
+web.post('/web', handler)
+Mount('/mounted', routes=[])
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{"route:GET /star", "route:POST /star", "route:GET /aio", "route:PUT /aio2", "route:POST /web"} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	foundMount := false
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyRoute && strings.Contains(u.Reason, "Mount") {
+			foundMount = true
+		}
+	}
+	if !foundMount {
+		t.Error("Mount did not leave a route site")
+	}
+}
