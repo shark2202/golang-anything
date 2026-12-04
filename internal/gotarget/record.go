@@ -852,7 +852,7 @@ func runSwiftCases(bin, work, casesIn, out string, opts RecordOptions) error {
 			return err
 		}
 		cmd = wrapped
-		output, runErr := proc.Run(cmd, opts.Timeout)
+		_, runErr := proc.Run(cmd, opts.Timeout)
 		if b, err := os.ReadFile(part); err == nil && len(strings.TrimSpace(string(b))) > 0 {
 			if _, err := f.Write(b); err != nil {
 				return err
@@ -872,17 +872,22 @@ func runSwiftCases(bin, work, casesIn, out string, opts RecordOptions) error {
 		_ = json.Unmarshal([]byte(line), &call)
 		status := "unknown"
 		if exit, ok := runErr.(*exec.ExitError); ok {
-			status = fmt.Sprintf("signal %d", exit.ExitCode())
+			status = fmt.Sprintf("exit %d", exit.ExitCode())
+			if ws, ok := exit.Sys().(interface {
+				Signaled() bool
+				Signal() os.Signal
+			}); ok && ws.Signaled() {
+				status = fmt.Sprintf("signal %v", ws.Signal())
+			}
 		}
 		if runErr == nil {
 			status = "no output"
 		}
+		// A Swift trap prints a backtrace with addresses; keep only the signal,
+		// so two recording runs agree.
 		trap := map[string]any{
 			"fn": call.Fn, "args": json.RawMessage(call.Args),
 			"err": "trap: stopped by " + status,
-		}
-		if len(output) > 0 && runErr != nil {
-			trap["err"] = "trap: " + tail(output, 1)
 		}
 		b, err := json.Marshal(trap)
 		if err != nil {
