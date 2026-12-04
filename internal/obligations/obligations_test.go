@@ -641,3 +641,45 @@ url(r'^legacy/$', view)
 		}
 	}
 }
+
+func TestTyperParameters(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "src")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cli.py"), []byte(`import typer
+app = typer.Typer()
+
+@app.command()
+def hello(name: str, count: int = typer.Option(1, '--count', '-c'), loud: bool = False):
+    pass
+
+@app.command('serve')
+def serve(
+    port: int = typer.Option(8000, '--port', '-p'),
+    target: str = typer.Argument('all'),
+):
+    pass
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{"command:hello", "command:serve", "flag:name", "flag:count", "flag:c", "flag:loud", "flag:port", "flag:p", "flag:target"} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyFlag {
+			t.Errorf("typer flags unexpectedly unresolved: %+v", u)
+		}
+	}
+}

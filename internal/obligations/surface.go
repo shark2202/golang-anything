@@ -52,6 +52,7 @@ var (
 	pyClickOpt   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(option|argument)\s*\((.*)$`)
 	pyOptparse   = regexp.MustCompile(`\.add_option\s*\((.*)$`)
 	pyTyperParam = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command.*$`)
+	pyDefLine    = regexp.MustCompile(`^\s*(?:async\s+)?def\s+[A-Za-z_][\w]*\s*\((.*)$`)
 	pyFlaskRule  = regexp.MustCompile(`add_url_rule\s*\(\s*['"]([^'"]+)['"]`)
 	pyAPIRoute   = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.api_route\s*\(\s*['"]([^'"]+)['"]`)
 	pyDjangoURL  = regexp.MustCompile(`\burl\s*\(\s*r?['"]([^'"]+)['"]`)
@@ -421,7 +422,14 @@ func scanPython(out *surfaceScan, file string, lines []string) {
 			}
 		}
 		if typerFile && pyTyperParam.MatchString(code) {
-			addSite(out, FamilyFlag, file, lineNo, "typer function parameters are not enumerated by this Go target")
+			params, ok := typerParams(lines, i)
+			if !ok {
+				addSite(out, FamilyFlag, file, lineNo, "typer command parameters could not be read from the signature")
+			} else {
+				for _, name := range params {
+					addScanItem(out, Obligation{ID: "flag:" + name, Family: FamilyFlag, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
 		}
 		for _, hit := range pyAddParser.FindAllStringSubmatch(code, -1) {
 			addScanItem(out, Obligation{ID: "command:" + firstWord(hit[1]), Family: FamilyCommand, Name: firstWord(hit[1]), Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
@@ -606,6 +614,120 @@ func quotedStrings(text string) []string {
 	re := regexp.MustCompile(`['"]([^'"]+)['"]`)
 	for _, m := range re.FindAllStringSubmatch(text, -1) {
 		out = append(out, m[1])
+	}
+	return out
+}
+
+// typerParams reads the flags a typer command's function signature declares:
+// every parameter becomes --name, and Option/Argument quotes add aliases.
+func typerParams(lines []string, at int) ([]string, bool) {
+	start := at + 1
+	for start < len(lines) && start <= at+3 {
+		if pyDefLine.MatchString(lines[start]) {
+			break
+		}
+		start++
+	}
+	if start >= len(lines) {
+		return nil, false
+	}
+	// Join lines until the signature's parentheses balance.
+	text := ""
+	depth := 0
+	seen := false
+	for i := start; i < len(lines) && i <= start+20; i++ {
+		line := stripLineComment(lines[i], "#")
+		text += strings.TrimSpace(line) + " "
+		for _, r := range line {
+			switch r {
+			case '(':
+				depth++
+				seen = true
+			case ')':
+				if depth > 0 {
+					depth--
+				}
+			}
+		}
+		if seen && depth == 0 {
+			break
+		}
+	}
+	open := strings.IndexByte(text, '(')
+	closeAt := strings.LastIndexByte(text, ')')
+	if open < 0 || closeAt <= open {
+		return nil, false
+	}
+	body := text[open+1 : closeAt]
+	var out []string
+	for _, part := range splitTopComma(body) {
+		part = strings.TrimSpace(part)
+		if part == "" || part == "*" || part == "**" || part == "/" {
+			continue
+		}
+		name := strings.TrimSpace(strings.SplitN(part, ":", 2)[0])
+		name = strings.TrimSpace(strings.SplitN(name, "=", 2)[0])
+		name = strings.TrimLeft(name, "*")
+		if name == "" || name == "self" || name == "ctx" || name == "context" {
+			continue
+		}
+		option := false
+		if strings.Contains(part, "typer.Option") || strings.Contains(part, "typer.Argument") {
+			option = true
+			for _, spec := range quotedStrings(part) {
+				if !strings.HasPrefix(strings.TrimSpace(spec), "-") {
+					continue
+				}
+				for _, alias := range pyFlagNames(spec) {
+					alias = strings.TrimLeft(alias, "-")
+					if alias != "" && !contains(out, alias) {
+						out = append(out, alias)
+					}
+				}
+			}
+		}
+		_ = option
+		flag := strings.ReplaceAll(name, "_", "-")
+		if flag != "" && !contains(out, flag) {
+			out = append(out, flag)
+		}
+	}
+	return out, true
+}
+
+func splitTopComma(s string) []string {
+	var out []string
+	depth := 0
+	start := 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote = c
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if start <= len(s) {
+		out = append(out, s[start:])
 	}
 	return out
 }
