@@ -393,3 +393,53 @@ func TestFallbacksClassifyWriteAndWaive(t *testing.T) {
 		t.Fatal("--inputs overwrote an existing file")
 	}
 }
+
+func TestErrorPathObligationsAndEvidence(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/a.py", "def fail(x):\n    if x < 0:\n        raise ValueError('negative')\n    return x\n")
+	port := filepath.Join(root, "go", "a")
+	if err := os.MkdirAll(port, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := gotarget.WriteManifest(port, model.Manifest{
+		Lang: model.Python, Root: root, Unit: "src/a.py", Module: "a", Package: "a",
+		Functions: []model.Func{{Name: "fail", Fallible: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	write("go/a/cases.jsonl", `{"fn":"fail","args":[-1],"err":"ValueError: negative"}`+"\n")
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errorID string
+	for _, o := range ledger.Obligations {
+		if o.Family == FamilyErrorPath {
+			errorID = o.ID
+		}
+	}
+	if errorID == "" {
+		t.Fatalf("no error-path obligation in %+v", ledger.Obligations)
+	}
+	ev, err := CollectEvidence(root, ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := ev.For(errorID); e == nil || e.Uncovered {
+		t.Fatalf("error evidence = %+v", e)
+	}
+	for _, f := range ledger.Families {
+		if f.Family == FamilyErrorPath && f.Completeness != Enumerated {
+			t.Fatalf("error-path family = %+v", f)
+		}
+	}
+}

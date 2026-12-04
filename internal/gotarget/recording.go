@@ -387,6 +387,104 @@ func NodeCoverage(dir string, m model.Manifest) *model.Coverage {
 	return cov
 }
 
+// PythonCoverage 读取 Python 驱动写出的 python-*.json：每个文件的可执行行与
+// 到达行取并集。
+func PythonCoverage(dir string, m model.Manifest) *model.Coverage {
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	root := m.Root
+	if root == "" {
+		root = m.SourceRoot
+	}
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	type reportFile struct {
+		Lines   []int `json:"lines"`
+		Reached []int `json:"reached"`
+	}
+	files := map[string]*reportFile{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "python-") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var report map[string]reportFile
+		if json.Unmarshal(b, &report) != nil {
+			continue
+		}
+		for path, data := range report {
+			f := files[path]
+			if f == nil {
+				f = &reportFile{}
+				files[path] = f
+			}
+			f.Lines = append(f.Lines, data.Lines...)
+			f.Reached = append(f.Reached, data.Reached...)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	cov := &model.Coverage{Files: []model.CoverageFile{}}
+	for path, data := range files {
+		lines := uniqueInts(data.Lines)
+		reached := uniqueInts(data.Reached)
+		inLines := map[int]bool{}
+		for _, n := range lines {
+			inLines[n] = true
+		}
+		var hit []int
+		for _, n := range reached {
+			if inLines[n] {
+				hit = append(hit, n)
+			}
+		}
+		var missed []int
+		hitSet := map[int]bool{}
+		for _, n := range hit {
+			hitSet[n] = true
+		}
+		for _, n := range lines {
+			if !hitSet[n] {
+				missed = append(missed, n)
+			}
+		}
+		label := path
+		if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
+			label = filepath.ToSlash(rel)
+		}
+		cov.Lines += len(lines)
+		cov.Reached += len(hit)
+		cov.Files = append(cov.Files, model.CoverageFile{
+			File: label, Lines: len(lines), Reached: len(hit), Missed: lineSpans(missed),
+		})
+	}
+	sort.Slice(cov.Files, func(i, j int) bool { return cov.Files[i].File < cov.Files[j].File })
+	return cov
+}
+
+func uniqueInts(in []int) []int {
+	seen := map[int]bool{}
+	out := make([]int, 0, len(in))
+	for _, n := range in {
+		if n > 0 && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
 func sameCoverageFile(rawURL, abs string) bool {
 	if !strings.HasPrefix(rawURL, "file://") {
 		return false

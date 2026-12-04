@@ -249,6 +249,9 @@ func TestPythonLoop(t *testing.T) {
 	if code := run(t, "gate", port); code != 0 {
 		t.Fatalf("gate 退出码 = %d", code)
 	}
+	if cov := gotarget.SavedCoverage(port); cov == nil || cov.Lines == 0 || cov.Reached == 0 {
+		t.Fatalf("Python coverage = %+v", cov)
+	}
 	ports, err := analyze.Ports(filepath.Dir(port))
 	if err != nil {
 		t.Fatal(err)

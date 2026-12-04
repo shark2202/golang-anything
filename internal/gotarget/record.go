@@ -155,11 +155,24 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return res, err
 	}
-	if m.Lang == model.Ts {
+	if m.Lang == model.Ts || m.Lang == model.Python {
 		opts.coverageDir = filepath.Join(work, "coverage")
 		_ = os.RemoveAll(opts.coverageDir)
 		if err := os.MkdirAll(opts.coverageDir, 0o755); err != nil {
 			return res, err
+		}
+		if m.Lang == model.Python {
+			files, err := pythonCoverageSources(m)
+			if err != nil {
+				return res, err
+			}
+			b, err := json.Marshal(files)
+			if err != nil {
+				return res, err
+			}
+			if err := os.WriteFile(filepath.Join(work, "python-coverage-sources.json"), b, 0o644); err != nil {
+				return res, err
+			}
 		}
 	}
 	calls := cases.Generate(m.Functions, opts.Count)
@@ -384,7 +397,11 @@ func Record(portDir string, opts RecordOptions) (RecordResult, error) {
 		return res, err
 	}
 	if opts.coverageDir != "" {
-		res.Coverage = NodeCoverage(opts.coverageDir, m)
+		if m.Lang == model.Python {
+			res.Coverage = PythonCoverage(opts.coverageDir, m)
+		} else {
+			res.Coverage = NodeCoverage(opts.coverageDir, m)
+		}
 	}
 	if err := SaveFingerprint(portDir, m, res.Coverage); err != nil {
 		return res, err
@@ -598,6 +615,12 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 		cmd := exec.Command(pythonBin(opts.Python), driver, m.SourceRoot, m.Module, casesIn, out)
 		cmd.Dir = work
 		cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1", "CI=1")
+		if opts.coverageDir != "" {
+			cmd.Env = append(cmd.Env,
+				"GOLANG_ANYTHING_COVERAGE="+opts.coverageDir,
+				"GOLANG_ANYTHING_COVERAGE_FILES="+filepath.Join(work, "python-coverage-sources.json"),
+			)
+		}
 		cmd.Env = pin.ApplyEnv(cmd.Env, opts.pin, opts.pinDir)
 		wrapped, err := sandboxCommand(cmd, m, work, opts)
 		if err != nil {
@@ -735,6 +758,24 @@ func pythonBin(preferred string) string {
 		return path
 	}
 	return "python"
+}
+
+// pythonCoverageSources 是单元所在目录里的 Python 文件；覆盖只看这些文件。
+func pythonCoverageSources(m model.Manifest) ([]string, error) {
+	unit := filepath.Join(m.Root, filepath.FromSlash(m.Unit))
+	dir := filepath.Dir(unit)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".py") {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func javaSources(root string) ([]string, error) {

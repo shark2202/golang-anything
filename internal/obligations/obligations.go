@@ -19,7 +19,12 @@ import (
 
 	"golang-anything/internal/analyze"
 	apppkg "golang-anything/internal/app"
+	"golang-anything/internal/csparse"
+	"golang-anything/internal/gotarget"
+	"golang-anything/internal/javaparse"
+	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
+	"golang-anything/internal/pyparse"
 )
 
 // Schema 是账本格式。
@@ -142,6 +147,7 @@ func Build(root string, lang model.Lang) (Ledger, error) {
 			})
 		}
 	}
+	errorCount, errorSites := addErrorPaths(abs, ledger.Language, report.FileUnits, add)
 	scanLang := lang
 	if scanLang == "" && len(report.FileUnits) > 0 {
 		scanLang = report.FileUnits[0].Lang
@@ -196,8 +202,17 @@ func Build(root string, lang model.Lang) (Ledger, error) {
 				report.Reason = "导出从源码完整读取"
 			}
 		case FamilyErrorPath:
-			report.Completeness = NoneFound
-			report.Reason = "Go 目标还没有源码级错误路径检测器；录制里看到的错误不作为完整证明，一个人需要 attest"
+			if errorSites > 0 {
+				report.Completeness = Unknown
+				report.Reason = "源码里还有无法命名的失败位置（例如动态 raise）"
+			} else if errorCount > 0 {
+				report.Completeness = Enumerated
+				report.Reason = "从源码扫描 raise/throw 位置；录制里的失败用例是证据"
+				report.Detectors = append(report.Detectors, "source scan (raise/throw)")
+			} else {
+				report.Completeness = NoneFound
+				report.Reason = "源码扫描没有找到 raise/throw；一个人需要 attest"
+			}
 		case FamilyEnv:
 			report.Completeness = NoneFound
 			report.Reason = "Go 目标还没有环境变量检测器；一个人需要 attest 这个家族为空"
@@ -270,6 +285,41 @@ func splitRoute(name string) (string, string) {
 		return "", name
 	}
 	return method, path
+}
+
+// addErrorPaths reads each unit's functions and records where the original
+// fails on purpose. It is the same line scanner gate uses, so the ledger and
+// the gate agree on what an error path is.
+func addErrorPaths(root string, lang model.Lang, units []analyze.UnitReport, add func(Obligation)) (int, int) {
+	count, sites := 0, 0
+	for _, unit := range units {
+		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(unit.Path)))
+		if err != nil {
+			continue
+		}
+		var funcs []model.Func
+		switch lang {
+		case model.Python:
+			funcs = pyparse.Parse(unit.Path, src).Funcs
+		case model.Java:
+			funcs = javaparse.Parse(unit.Path, src).Funcs
+		case model.Csharp:
+			funcs = csparse.Parse(unit.Path, src).Funcs
+		default:
+			if u, err := langpkg.Parse(lang, unit.Path, src); err == nil {
+				funcs = u.Funcs
+			}
+		}
+		for _, raise := range gotarget.Raises(lang, root, unit.Path, funcs) {
+			add(Obligation{
+				ID:     "error-path:" + unit.Path + "#" + raise.Export + "@" + raise.Site,
+				Family: FamilyErrorPath, Name: raise.Export, Site: raise.Site, Unit: unit.Path,
+				Detail: "raise",
+			})
+			count++
+		}
+	}
+	return count, sites
 }
 
 func addCLISurface(root string, add func(Obligation), counts map[Family]int) (Completeness, Completeness, error) {

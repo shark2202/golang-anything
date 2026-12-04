@@ -1,5 +1,13 @@
 # Changelog
 
+- Python 覆盖：`record` 驱动在导入模块前开始 `sys.settrace`（3.10+ 用 `co_lines`，更早用
+  `dis.findlinestarts` 计算可执行行），每个用例后把 python-*.json 写到工作目录；
+  `PythonCoverage` 汇总行/到达/未运行区间，`CoverageLine` 与 `recorded-from.json` 和 Node V8
+  覆盖走同一套结构。`TestPythonLoop` 断言覆盖非空。
+- obligations 的 error-path 也对齐源码扫描：对每个单元的导出函数用
+  `gotarget.Raises` 找 `raise`/`throw` 位置，写成 `error-path:<file>#<fn>@<site>`；
+  录制中该函数的失败用例成为证据，家族为 enumerated（仍需 attest）。
+  `TestErrorPathObligationsAndEvidence` 覆盖。
 - fallback journal 与 lift 集成：生成的 CLI/HTTP 前门在
   `GOLANG_ANYTHING_FALLBACK_JOURNAL`/`RUST_ANYTHING_FALLBACK_JOURNAL` 指向的文件里写
   `{"v":1,"kind":"cli|http",...}` 行（行长/文件大小有界，超长写 skipped）；新增

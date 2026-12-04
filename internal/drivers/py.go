@@ -14,7 +14,9 @@ import inspect
 import io
 import json
 import math
+import os
 import sys
+import types
 
 
 def dec(v):
@@ -70,8 +72,74 @@ def enc(v):
     return {"$repr": repr(v)}
 
 
+def coverage_start():
+    out_dir = os.environ.get("GOLANG_ANYTHING_COVERAGE") or os.environ.get("RUST_ANYTHING_COVERAGE")
+    files_path = os.environ.get("GOLANG_ANYTHING_COVERAGE_FILES") or os.environ.get("RUST_ANYTHING_COVERAGE_FILES")
+    if not out_dir or not files_path:
+        return None
+    try:
+        watched_files = {os.path.realpath(f) for f in json.load(open(files_path, encoding="utf-8"))}
+    except (OSError, ValueError):
+        return None
+    hit = {f: set() for f in watched_files}
+    names = {}
+
+    def watched(filename):
+        if filename not in names:
+            real = os.path.realpath(filename) if filename and filename[0] != "<" else None
+            names[filename] = real if real in hit else None
+        return names[filename]
+
+    def trace(frame, event, arg):
+        if event == "line":
+            f = watched(frame.f_code.co_filename)
+            if f is not None:
+                hit[f].add(frame.f_lineno)
+        return trace
+
+    def executable(path):
+        try:
+            code = compile(open(path, encoding="utf-8").read(), path, "exec")
+        except (OSError, SyntaxError):
+            return set()
+        lines, todo = set(), [code]
+        while todo:
+            c = todo.pop()
+            if hasattr(c, "co_lines"):
+                lines.update(n for _, _, n in c.co_lines() if n is not None and n > 0)
+            else:  # Python before 3.10
+                import dis
+                lines.update(n for _, n in dis.findlinestarts(c) if n is not None and n > 0)
+            todo.extend(k for k in c.co_consts if isinstance(k, types.CodeType))
+        return lines
+
+    total = {f: executable(f) for f in watched_files}
+    reported = [set()]
+    sys.settrace(trace)
+
+    def save():
+        reached = sum(len(hit[f]) for f in hit)
+        if reached == reported[0] and reported[0]:
+            return
+        reported[0] = reached
+        report = {}
+        for f in watched_files:
+            report[f] = {"lines": sorted(total[f]), "reached": sorted(hit[f] & total[f])}
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+            with open(os.path.join(out_dir, "python-%d.json" % os.getpid()), "w", encoding="utf-8") as fh:
+                json.dump(report, fh)
+        except OSError:
+            pass
+
+    import atexit
+    atexit.register(save)
+    return save
+
+
 def main():
     source_root, module, cases_in, cases_out = sys.argv[1:5]
+    save_coverage = coverage_start()
     sys.path.insert(0, source_root)
     try:
         mod = importlib.import_module(module)
@@ -168,6 +236,8 @@ def main():
                 if traces:
                     case["callbacks"] = traces
             out.write(json.dumps(case, ensure_ascii=False, allow_nan=False) + "\n")
+            if save_coverage:
+                save_coverage()
 
 
 def bench():

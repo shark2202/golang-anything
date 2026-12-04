@@ -63,11 +63,20 @@ func CollectEvidence(root string, ledger Ledger) (Evidence, error) {
 			continue
 		}
 		for i, rec := range recs {
-			id := "export:" + m.Unit + "#" + rec.Fn
-			if idx, ok := byID[id]; ok {
-				ref := fmt.Sprintf("%s/cases.jsonl:%d", filepath.ToSlash(port.Dir), i+1)
+			ref := fmt.Sprintf("%s/cases.jsonl:%d", filepath.ToSlash(port.Dir), i+1)
+			if idx, ok := byID["export:"+m.Unit+"#"+rec.Fn]; ok {
 				if !contains(ev.Obligations[idx].Covered, ref) {
 					ev.Obligations[idx].Covered = append(ev.Obligations[idx].Covered, ref)
+				}
+			}
+			if rec.Err == nil {
+				continue
+			}
+			for idx, o := range ledger.Obligations {
+				if o.Family == FamilyErrorPath && o.Unit == m.Unit && o.Name == rec.Fn {
+					if !contains(ev.Obligations[idx].Covered, ref) {
+						ev.Obligations[idx].Covered = append(ev.Obligations[idx].Covered, ref)
+					}
 				}
 			}
 		}
