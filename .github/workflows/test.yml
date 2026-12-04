@@ -14,11 +14,11 @@ jobs:
       - uses: actions/checkout@v4
       # 对齐门禁（cli_parity/ast_contract/schema_parity/alignment_check）判的是"与哪一版
       # rust-anything 对齐"，没有参考检出就判不了。版本必须与 ALIGNMENT_BASE.md 一致：
-      # 基准是 5.1.0 的提交 e38671a，不是 v5.1.0 这个 tag（tag 指向 b854acf，AST 函数数
-      # 与文档不一致）。换基准时三处一起改：ALIGNMENT_BASE.md、重新生成的生成文档、这里的 SHA。
+      # 基准是 5.1.1 的提交 5d5d3fe5（包含 obligations registry）。换基准时三处一起改：
+      # ALIGNMENT_BASE.md、重新生成的生成文档、这里的 SHA。
       - name: Check out the rust-anything reference
         env:
-          RUST_ANYTHING_SHA: "e38671affffbd46b5fa59170aa7c9a0f1ca6b9d0"
+          RUST_ANYTHING_SHA: "5d5d3fe57b121181c496b036e80d156e76f333d3"
         run: |
           git init -q ../rust-anything
           git -C ../rust-anything remote add origin https://github.com/erkamyaman/rust-anything.git

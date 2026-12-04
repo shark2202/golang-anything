@@ -15,22 +15,22 @@
 
 | 指标 | 数值 |
 | --- | ---: |
-| Rust 模块（可见） | 98 |
-| Rust 公共函数（可见） | 620 |
-| Rust 公共类型/项（可见） | 372 |
-| 名字匹配（name） | 99 |
-| 语义匹配（semantic） | 164 |
-| 设计适配（adapted） | 144 |
-| 目标不适用（not_applicable） | 162 |
+| Rust 模块（可见） | 155 |
+| Rust 公共函数（可见） | 700 |
+| Rust 公共类型/项（可见） | 439 |
+| 名字匹配（name） | 101 |
+| 语义匹配（semantic） | 165 |
+| 设计适配（adapted） | 220 |
+| 目标不适用（not_applicable） | 163 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
-| 其中：未实现模块 | 0 个模块 / 0 个公共函数 |
+| 其中：未实现模块 | 37 个模块 / 0 个公共函数 |
 | 测试项（忽略） | 2 |
-| Rust 字符串中的代码片段（忽略） | 151 |
+| Rust 字符串中的代码片段（忽略） | 163 |
 | Go 字符串中的代码片段（忽略） | 15 |
 | stale 语义别名（必须为 0） | 0 |
 | Go 导出函数/方法（按包，含重名） | 349 |
-| Go 函数/方法（含未导出） | 1629 |
+| Go 函数/方法（含未导出） | 1635 |
 
 ## 模块映射
 
@@ -39,11 +39,11 @@
 | `analyze` | mapped | 7 | 9 | `internal/analyze`, `internal/wholeapp` | 2 | 2 | 2 | 0 | 1 | 0 | 单元/风险/起点/整应用 |
 | `android` | not_applicable | 7 | 7 | — | 0 | 0 | 0 | 7 | 0 | 0 | Android 目标专属 |
 | `android_device` | not_applicable | 3 | 0 | — | 0 | 0 | 0 | 3 | 0 | 0 | Android 设备专属 |
-| `app` | mapped | 10 | 16 | `internal/app` | 2 | 5 | 1 | 0 | 2 | 0 | 整应用录制/回放/漂移/文档示例/固定时钟（Python/Node） |
+| `app` | mapped | 11 | 17 | `internal/app` | 3 | 5 | 1 | 0 | 2 | 0 | 整应用录制/回放/漂移/文档示例/固定时钟（Python/Node） |
 | `app_shadow` | mapped | 1 | 6 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 整应用 shadow |
 | `audit` | mapped | 9 | 5 | `internal/audit` | 9 | 0 | 0 | 0 | 0 | 0 | 审计账本 go/audit.jsonl（字段与 rust audit::Entry 相同） |
 | `batch_check` | not_applicable | 11 | 2 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 的 batch 类在 Go 包内生成并由 go test 编译，没有 Rust batch_check 的生成代码检查/清理 |
-| `bridge` | mapped | 32 | 13 | `internal/gotarget`, `internal/model` | 5 | 11 | 9 | 0 | 7 | 0 | 桥接/签名/保留 |
+| `bridge` | mapped | 33 | 13 | `internal/gotarget`, `internal/model` | 5 | 12 | 9 | 0 | 7 | 0 | 桥接/签名/保留 |
 | `cache` | adapted | 6 | 2 | — | 0 | 0 | 6 | 0 | 0 | 0 | Go 使用自身构建缓存 |
 | `card` | mapped | 5 | 4 | `internal/gotarget` | 0 | 5 | 0 | 0 | 0 | 0 | 报告卡片 |
 | `codegen` | mapped | 15 | 7 | `internal/gotarget` | 0 | 2 | 13 | 0 | 0 | 0 | port.go 桩/驱动 |
@@ -66,8 +66,8 @@
 | `drift` | mapped | 1 | 4 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | 漂移检查 |
 | `effects` | mapped | 11 | 4 | `internal/app` | 5 | 5 | 1 | 0 | 0 | 0 | HTTP/SMTP/DB effects |
 | `enable` | mapped | 10 | 1 | `internal/switchunit` | 3 | 3 | 4 | 0 | 0 | 0 | 原位切换：标记块/方法守卫 + kill switch |
-| `error_paths` | mapped | 4 | 3 | `internal/gotarget` | 0 | 4 | 0 | 0 | 0 | 0 | 错误路径/panic 检查 |
-| `from_tests` | mapped | 2 | 3 | `internal/pyparse`, `internal/gotarget` | 2 | 0 | 0 | 0 | 0 | 0 | 执行测试命令捕获调用；无命令时静态解析字面量 |
+| `error_paths` | mapped | 6 | 4 | `internal/gotarget` | 0 | 4 | 2 | 0 | 0 | 0 | 错误路径/panic 检查 |
+| `from_tests` | mapped | 7 | 5 | `internal/pyparse`, `internal/gotarget` | 3 | 0 | 4 | 0 | 0 | 0 | 执行测试命令捕获调用；无命令时静态解析字面量 |
 | `front_door` | mapped | 4 | 11 | `internal/app` | 2 | 1 | 1 | 0 | 0 | 0 | CLI/库前门 |
 | `front_door_http` | mapped | 2 | 0 | `internal/app` | 0 | 1 | 0 | 0 | 1 | 0 | HTTP 前门 |
 | `fuzz` | mapped | 8 | 6 | `internal/gotarget`, `internal/cases` | 1 | 4 | 3 | 0 | 0 | 0 | 新种子输入 |
@@ -85,35 +85,92 @@
 | `harness_ruby` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | Ruby 用例 |
 | `harness_swift` | adapted | 5 | 1 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 0 | 0 | 5 | 0 | 0 | 0 | Swift 录制驱动（每用例独立进程，trap 记 error）；bench/coverage 未实现 |
 | `http` | mapped | 1 | 3 | `internal/app` | 0 | 1 | 0 | 0 | 0 | 0 | HTTP 录制/回放 |
-| `lang` | mapped | 20 | 16 | `internal/lang`, `internal/model` | 3 | 9 | 7 | 0 | 1 | 0 | 语言枚举/类型方言 |
+| `lang` | mapped | 21 | 17 | `internal/lang`, `internal/model` | 3 | 9 | 8 | 0 | 1 | 0 | 语言枚举/类型方言 |
 | `lang/c` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/csharp` | adapted | 10 | 0 | `internal/csparse`, `internal/model` | 0 | 0 | 10 | 0 | 0 | 0 | C# 导出/类型：csparse 与 rust 的 csharp.rs 同口径 |
 | `lang/effects` | mapped | 9 | 2 | `internal/lang`, `internal/model` | 0 | 0 | 0 | 9 | 0 | 0 | 语言枚举/类型方言 |
 | `lang/go` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 源语言插件对 Go 目标不适用 |
 | `lang/java` | mapped | 9 | 0 | `internal/javaparse`, `internal/model` | 1 | 8 | 0 | 0 | 0 | 0 | Java 导出/类型 |
 | `lang/kotlin` | not_applicable | 8 | 0 | — | 0 | 0 | 0 | 8 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
-| `lang/php` | not_applicable | 6 | 0 | — | 0 | 0 | 0 | 6 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
+| `lang/php` | not_applicable | 7 | 0 | — | 0 | 0 | 0 | 7 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/powershell` | not_applicable | 8 | 0 | — | 0 | 0 | 0 | 8 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/python` | mapped | 10 | 2 | `internal/pyparse`, `internal/model` | 1 | 7 | 2 | 0 | 0 | 0 | Python 导出/类型 |
 | `lang/ruby` | mapped | 8 | 0 | `internal/lang`, `internal/model` | 0 | 8 | 0 | 0 | 0 | 0 | Ruby 导出 |
 | `lang/swift` | adapted | 8 | 2 | `internal/swiftparse`, `internal/model` | 0 | 0 | 8 | 0 | 0 | 0 | Swift 顶层函数/类型映射（默认参数、泛型、async、inout、闭包和自定义类型保留） |
 | `lang/syntax` | adapted | 9 | 0 | `internal/tsparse` | 0 | 0 | 9 | 0 | 0 | 0 | 共享的纯 Go tree-sitter AST 适配层 |
-| `lib` | mapped | 0 | 75 | `internal/cli` | 0 | 0 | 0 | 0 | 0 | 0 | crate 根/入口 |
+| `lib` | mapped | 0 | 76 | `internal/cli` | 0 | 0 | 0 | 0 | 0 | 0 | crate 根/入口 |
 | `library` | mapped | 0 | 1 | `internal/app` | 0 | 0 | 0 | 0 | 0 | 0 | 库前门 |
-| `lift` | mapped | 2 | 4 | `internal/app` | 1 | 0 | 0 | 1 | 0 | 0 | 纯 Go 检查 |
+| `lift` | mapped | 4 | 5 | `internal/app` | 1 | 0 | 2 | 1 | 0 | 0 | 纯 Go 检查 |
 | `mcp` | mapped | 4 | 1 | `internal/mcp` | 1 | 1 | 2 | 0 | 0 | 0 | MCP stdio |
 | `mcp_prompts` | mapped | 2 | 0 | `internal/mcp` | 0 | 2 | 0 | 0 | 0 | 0 | MCP prompts |
 | `mime` | mapped | 1 | 0 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | SMTP MIME 解析 |
 | `mismatch` | mapped | 13 | 4 | `internal/cases` | 0 | 8 | 0 | 0 | 5 | 0 | 值比较/聚类/redact |
 | `nested` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
+| `obligations` | adapted | 10 | 16 | `internal/obligations` | 0 | 0 | 10 | 0 | 0 | 0 | 义务账本/证据/standing/waive/attest/bind；surface 从整应用录制枚举，源码级检测器未移植 |
+| `obligations/closure` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | 导入闭包与未知包检测未移植；Go 从整应用录制枚举 |
+| `obligations/evidence` | adapted | 6 | 9 | `internal/obligations` | 0 | 0 | 6 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/evidence/bindings` | adapted | 0 | 0 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/evidence/cli` | adapted | 5 | 0 | `internal/obligations` | 0 | 0 | 5 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/evidence/lens` | adapted | 6 | 0 | `internal/obligations` | 0 | 0 | 6 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/evidence/routes` | adapted | 4 | 0 | `internal/obligations` | 0 | 0 | 4 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/evidence/sources` | adapted | 3 | 0 | `internal/obligations` | 0 | 0 | 3 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/evidence/unit` | adapted | 3 | 0 | `internal/obligations` | 0 | 0 | 3 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
+| `obligations/facts` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | surface 检测器的文件事实层未移植；Go 从整应用录制枚举 |
+| `obligations/gaps` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | 检测缺口分类未移植 |
+| `obligations/py_file` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python 文件级 surface 检测未移植 |
+| `obligations/python` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/argparse` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/argv` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/ast` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/click` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/config` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/env` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/expand` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/hand` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/leak` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/libs` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/manifest` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/mounts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/packages` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/routes` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/scope` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/typer` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/standing` | adapted | 5 | 11 | `internal/obligations` | 0 | 0 | 5 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
+| `obligations/standing/act` | adapted | 2 | 2 | `internal/obligations` | 0 | 0 | 2 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
+| `obligations/standing/adr` | adapted | 0 | 1 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
+| `obligations/standing/decisions` | adapted | 3 | 5 | `internal/obligations` | 0 | 0 | 3 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
+| `obligations/standing/fallbacks` | adapted | 2 | 10 | — | 0 | 0 | 2 | 0 | 0 | 0 | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
+| `obligations/standing/fallbacks/classify` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
+| `obligations/standing/fallbacks/entry` | adapted | 7 | 0 | — | 0 | 0 | 7 | 0 | 0 | 0 | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
+| `obligations/standing/wildcard` | adapted | 0 | 0 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
+| `obligations/surface` | adapted | 0 | 3 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | Family/Obligation/Completeness 模型 |
+| `obligations/ts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/bindings` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/cli` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/constants` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/env` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/imports` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/leak_tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/leaks` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/manual` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/mounts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/packages` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/parsed` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/routes` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/strings` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/syntax` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts_file` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS 文件级 surface 检测未移植 |
 | `package` | adapted | 4 | 6 | `internal/gotarget` | 0 | 0 | 4 | 0 | 0 | 0 | c-shared 库 + 宿主 wrapper 安装到显式项目并回放 |
 | `package/cli` | adapted | 0 | 0 | `internal/gotarget` | 0 | 0 | 0 | 0 | 0 | 0 | c-shared 库 + 宿主 wrapper 安装到显式项目并回放 |
 | `path_params` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
 | `pin` | mapped | 4 | 8 | `internal/pin`, `internal/gotarget` | 0 | 3 | 1 | 0 | 0 | 0 | Python/Node 单元固定时钟/种子 |
 | `port_map` | mapped | 6 | 7 | `internal/analyze` | 0 | 4 | 2 | 0 | 0 | 0 | 端口映射 |
 | `process` | mapped | 10 | 5 | `internal/proc` | 0 | 6 | 0 | 0 | 4 | 0 | 超时/捕获 |
-| `profile` | mapped | 7 | 11 | `internal/profile` | 3 | 1 | 1 | 1 | 1 | 0 | Python/Node/Java profiler，子进程等待归属（Python/Node） |
-| `recording` | mapped | 20 | 8 | `internal/gotarget`, `internal/model` | 0 | 11 | 9 | 0 | 0 | 0 | 源码/用例指纹 |
+| `process/drain_io` | mapped | 0 | 0 | `internal/proc` | 0 | 0 | 0 | 0 | 0 | 0 | 超时/捕获 |
+| `profile` | mapped | 8 | 11 | `internal/profile` | 3 | 1 | 2 | 1 | 1 | 0 | Python/Node/Java profiler，子进程等待归属（Python/Node） |
+| `recording` | mapped | 24 | 9 | `internal/gotarget`, `internal/model` | 0 | 11 | 13 | 0 | 0 | 0 | 源码/用例指纹 |
 | `report` | mapped | 1 | 0 | `internal/gotarget` | 0 | 1 | 0 | 0 | 0 | 0 | Markdown/SVG 报告 |
 | `risks` | mapped | 10 | 3 | `internal/pyparse`, `internal/javaparse`, `internal/risks` | 2 | 1 | 0 | 0 | 7 | 0 | 风险表 |
 | `rules` | mapped | 5 | 2 | `internal/gotarget` | 0 | 3 | 0 | 0 | 2 | 0 | RULES.md |
@@ -128,7 +185,7 @@
 | `ts/discover` | mapped | 2 | 4 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/exports` | mapped | 5 | 4 | `internal/lang` | 0 | 4 | 0 | 1 | 0 | 0 | TS 读取/导出 |
 | `ts/jsdoc` | mapped | 6 | 2 | `internal/lang` | 0 | 6 | 0 | 0 | 0 | 0 | TS 读取/导出 |
-| `ts/scan` | mapped | 2 | 3 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
+| `ts/scan` | mapped | 2 | 5 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/shape` | mapped | 2 | 1 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `ts/tsconfig` | mapped | 2 | 1 | `internal/lang` | 0 | 2 | 0 | 0 | 0 | 0 | TS 读取/导出 |
 | `walk` | adapted | 7 | 1 | `internal/walk` | 0 | 0 | 7 | 0 | 0 | 0 | `internal/walk` 读取 .gitignore/.ignore（对应 ignore crate 的 parents(false) 与仓库根检查）；file_url_path 等进程辅助不适用 |
@@ -154,6 +211,7 @@
 | `bridge::lib_name` | `internal/model.LibName` | 端口库/包名 |
 | `bridge::load` | `internal/gotarget.ReadManifest` | 读取 manifest |
 | `bridge::name` | `internal/model.EndStateName` | end-state 序列化名 |
+| `bridge::parse` | `internal/gotarget.ReadManifest` | 读取 manifest，并把相对 root 解析成绝对路径 |
 | `bridge::resolve_aliases` | `internal/lang.expandAlias` | 展开类型别名 |
 | `bridge::save` | `internal/gotarget.WriteManifest` | 写入 manifest |
 | `bridge::ts_functions` | `internal/lang.Parse` | 按语言解析导出函数 |
@@ -338,6 +396,12 @@
 | `enable::original_only` | Go 用 GOLANG_ANYTHING_MODE=old / UNIT=original 环境变量保留原实现，不生成原实现的回退层 |
 | `enable::select_matching` | Go 在 EnableWith 里按 --only/--partial 选择函数，没有独立函数 |
 | `enable::supported` | Go 按 manifest 的 kind/lang 判断，没有独立函数 |
+| `error_paths::raise_sites` | Go 的 gate 以录制中的失败用例判定错误路径，没有从源码扫描 raise/throw 位置 |
+| `error_paths::reads_raises` | Go 没有按语言的 raise 扫描表；错误路径证据来自录制 |
+| `from_tests::capped_notice` | Go 的捕获按函数限 1000 条，但不写按字节截断的提示 |
+| `from_tests::format_bytes` | Go 的捕获不使用字节阈值格式化 |
+| `from_tests::new` | Go 的测试捕获直接写端口工作目录，没有 Rust 的临时 scope 跟踪器 |
+| `from_tests::publish_test_inputs` | Go 的捕获直接写 inputs 文件，不做原子发布 |
 | `front_door::kill_switch` | Go 前门用 GOLANG_ANYTHING_NO_FALLBACK/回退日志控制，不生成每单元 kill switch |
 | `fuzz::failed` | Go 用 FuzzResult.Failed 字段，没有 HeldOutOutcome 类型 |
 | `fuzz::total` | Go 用 FuzzResult.Cases 字段，没有 HeldOutOutcome 类型 |
@@ -369,21 +433,43 @@
 | `lang::reads_singleton` | Go 在 javaparse.stateReason 里内联识别单例，没有独立函数 |
 | `lang::resolve_cached` | Go 解析器直接解析，不做跨调用缓存 |
 | `lang::skip_dirs` | Go 在 walk/analyze 内部维护 skipDirs 表 |
+| `lang::skips_dir` | Go 的 analyze 用一套全局跳过名单，C# 额外跳过 bin/obj；没有按语言拆分的 skips_dir |
 | `lang::uses_class` | Go 用 S6 类句柄承载类实例，不使用 rust 的 uses-the-class 理由（目标模型差异） |
 | `lang::without_bom` | Go 解析器在读取时统一剥离 BOM |
 | `lang/python::new` | Go 的 Python 插件没有构造函数分析 |
 | `lang/python::resolve_with` | Go 用 model.ParsePyType 直接解析注解 |
+| `lift::is_obligation_blocker` | Go 的 lift 以 fallback 计数判定，不解析义务 blocker 文本 |
+| `lift::refresh_cases_test` | Go 没有生成 Rust 的 tests/app_cases.rs，lift 不刷新它 |
 | `mcp::cancelled` | Go MCP 是同步 stdio 循环，没有取消请求 |
 | `mcp::track` | Go MCP 不跟踪进度通知 |
+| `obligations/closure::follow` | Go 的 surface 从整应用录制枚举，没有导入闭包分析 |
+| `obligations/closure::owns` | Go 的 surface 从整应用录制枚举，没有包归属分析 |
+| `obligations/facts::at` | Go 的 surface 从整应用录制枚举，没有文件事实层 |
+| `obligations/facts::new` | Go 的 surface 从整应用录制枚举，没有文件事实层 |
+| `obligations/standing/fallbacks::run` | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
+| `obligations/standing/fallbacks/classify::blocks` | Go 没有逐条 fallback 分类 |
+| `obligations/standing/fallbacks/classify::case_name` | Go 没有逐条 fallback 分类 |
+| `obligations/standing/fallbacks/entry::digest` | Go 没有逐条 fallback 条目 |
+| `obligations/standing/fallbacks/entry::id` | Go 没有逐条 fallback 条目 |
+| `obligations/standing/fallbacks/entry::is_unreadable` | Go 没有逐条 fallback 条目 |
+| `obligations/standing/fallbacks/entry::kind_name` | Go 没有逐条 fallback 条目 |
+| `obligations/standing/fallbacks/entry::served` | Go 没有逐条 fallback 条目 |
+| `obligations/standing/fallbacks/entry::stored_line` | Go 没有逐条 fallback 条目 |
+| `obligations/standing/fallbacks/entry::summary` | Go 没有逐条 fallback 条目 |
 | `pin::set` | Go 用 pin.Config 与环境变量固定时钟/种子，不写 pinned.json 或 Rust helper |
 | `port_map::markdown_with` | Go map 直接输出 Markdown，没有 untrusted 标记 |
 | `port_map::untrusted` | Go map 不区分未验证端口 |
 | `profile::notes` | Go profile 直接生成 notes 字段，没有独立函数 |
+| `profile::profile_for` | Go 的 profile.Run 同时接受 caller/root/command，不拆 profile_for |
+| `recording::entry_label` | Go 的 known-diffs 输出不构造这种标签 |
 | `recording::is_exact` | Go 用 diffNotes 生成松紧说明 |
 | `recording::line` | Go 用 diffNotes/notes 字段生成松紧说明 |
+| `recording::listed` | Go 的 known-diffs 读取直接比较 fn/args/actual |
+| `recording::messages_line` | Go 的 gate 在 --error-messages 关闭时只比较类型，不打印这行提示 |
 | `recording::ok` | Go 用 Compare/Equal 返回布尔 |
 | `recording::put_back` | Go fuzz 用临时恢复目录 |
 | `recording::put_back_after` | Go fuzz 用临时恢复目录 |
+| `recording::python_coverage` | Go 的 coverage 只报告 Node V8 覆盖；Python 覆盖尚未实现 |
 | `recording::read` | Go 用 ReadRecordedFrom/KnownDiffs 读取 |
 | `recording::refusal` | Go 用 recordingCheck 生成拒绝原因 |
 | `recording::save` | Go 用 WriteRecordedFrom |
@@ -464,20 +550,20 @@
 ## 字符串中的代码片段（不是公共 API，已忽略）
 
 Rust：
-- `bridge`：`byte_offset`, `index_of`, `last_index_of`, `port`, `slice`, `slice_units`, `units`, `utf16_offset`
+- `bridge`：`arr_length`, `byte_offset`, `index_of`, `last_index_of`, `port`, `slice`, `slice_units`, `str_length`, `units`, `utf16_offset`
 - `codegen`：`PathBuf`, `Payload`, `Value`, `as_number`, `from_json`, `from_plain_json`, `fuzzy_score`, `is_undefined`, `js`, `locate`, `merge`, `new`, `number`, `port`, `rank`, `raw`, `sort`, `string_units`, `to_json`, `to_plain_json`, `typed`, `undefined`, `utf16`, `utf16_string`
 - `codegen_batch`：`FuzzyScoreIndex`, `JoinedStrings`, `add`, `from_float64`, `from_joined`, `new`, `rank`, `run`, `run_joined`
 - `codegen_c`：`CChars`, `new`, `peek`, `port`, `to_bytes`
 - `codegen_ffi`：`call_json`, `port`
 - `codegen_go`：`echo`, `pong`, `pure_pong`
 - `codegen_java`：`echo`, `pong`, `pure_pong`
-- `codegen_py`：`FromPy`, `Num`, `ToPy`, `arg`, `f`, `from_py`, `js`, `max`, `min`, `modulo`, `port`, `pyconv`, `to_py`, `true_div`, `utf16`
+- `codegen_py`：`FromPy`, `Num`, `ToPy`, `arg`, `argument`, `f`, `from_py`, `given`, `into_py`, `js`, `max`, `min`, `modulo`, `one_a`, `optional_type`, `port`, `pyconv`, `to_py`, `true_div`, `utf16`
 - `codegen_ruby`：`arg`, `echo`, `from_rb`, `pong`, `port`, `pure_pong`, `to_rb`
 - `codegen_tswire`：`rust_anything_wire_flush`, `rust_anything_wire_in`, `rust_anything_wire_init`, `rust_anything_wire_memory`, `rust_anything_wire_out`
 - `error_paths`：`parse_port`
 - `front_door`：`ROOT`, `command`, `dispatch`, `report_fallbacks`, `run`, `run_with_stdin`
 - `front_door_http`：`Original`, `handle`, `proxy`, `report_fallbacks`, `router`, `shutdown_signal`, `start`, `stop`
-- `gate`：`D`, `a`, `add`, `b`, `c`, `d`, `f`, `g`, `greet`, `h`, `i`, `label`, `ok`, `ratio`, `t`, `table`
+- `gate`：`D`, `O`, `SUM`, `T`, `a`, `add`, `b`, `c`, `d`, `f`, `g`, `gpu`, `greet`, `h`, `i`, `label`, `ok`, `open`, `ratio`, `t`, `table`
 - `harness`：`f`
 - `lift`：`js`
 - `pin`：`getrandbits`, `next_u32`, `now_ms`, `now_secs`, `randbelow`, `random`
@@ -510,9 +596,46 @@ Go：
 | `lang/c` | not_applicable | 11 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/go` | not_applicable | 11 | Go 源语言插件对 Go 目标不适用 |
 | `lang/kotlin` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
-| `lang/php` | not_applicable | 6 | 非当前支持语言（仅 Python/Java/JS-TS） |
+| `lang/php` | not_applicable | 7 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/powershell` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `nested` | not_applicable | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
+| `obligations/gaps` | unimplemented | 0 | 检测缺口分类未移植 |
+| `obligations/py_file` | unimplemented | 0 | Python 文件级 surface 检测未移植 |
+| `obligations/python` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/argparse` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/argv` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/ast` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/click` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/config` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/env` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/expand` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/hand` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/leak` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/libs` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/manifest` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/mounts` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/packages` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/routes` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/scope` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/tests` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/python/typer` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/bindings` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/cli` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/constants` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/env` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/imports` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/leak_tests` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/leaks` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/manual` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/mounts` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/packages` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/parsed` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/routes` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/strings` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/syntax` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts/tests` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/ts_file` | unimplemented | 0 | TS/JS 文件级 surface 检测未移植 |
 | `path_params` | not_applicable | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
 
 ## 按函数不适用（目标模型不需要）
@@ -544,7 +667,6 @@ Go：
 未映射模块：无。
 
 未被任何 Rust 模块映射的 Go 包：
-- `internal/obligations`
 - `internal/sandbox`
 - `internal/schema`
 - `internal/version`

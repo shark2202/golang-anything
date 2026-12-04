@@ -1,5 +1,13 @@
 # Changelog
 
+- 对齐基准升到 rust-anything **5.1.1**（`5d5d3fe5`，包含 obligations registry）；CI 参考检出
+  和 `ALIGNMENT_BASE.md` 同步更新，静态契约仍为 CLI/AST/schema 0 缺口。
+- obligations 的 TS/Python surface 检测器扩展：commander/yargs 的 `new Command`/`new Option`、
+  yargs options；express 的 `route().get().post()` 链、路径数组、`app.use('/prefix', router)`
+  的 mount 前缀组合；FastAPI/Flask 的 `Blueprint`/`APIRouter` 前缀、shorthand 方法、`include`
+  前缀 site；argparse 的多个 alias、subparser、`REMAINDER`/`PARSER` site；click/typer 的
+  command/group/option/argument；`process.env` 解构和 `os.environ`/`getenv` 的 import 别名。
+  未命名的动态路径/命令仍是 unresolved，家族保持 partial。`TestSourceSurfaceForms` 覆盖。
 - 新增 **Swift → Go** 支持：`internal/swiftparse` 读取顶层函数，类型映射覆盖
   `String`、整数、`Double`/`Float`、`Bool`、optional、数组和 `[String: T]` 字典；默认参数、
   泛型、async、`inout`、闭包、`Set`、`Character`、Foundation/自定义类型留在 Swift。

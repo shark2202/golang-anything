@@ -12,8 +12,6 @@ import (
 	walkpkg "golang-anything/internal/walk"
 )
 
-// surfaceScan is what reading the source found: named obligations and the
-// places where surface exists in a form the scanners cannot name.
 type surfaceScan struct {
 	items []Obligation
 	sites []Unresolved
@@ -21,35 +19,44 @@ type surfaceScan struct {
 
 var (
 	tsEnvRe        = regexp.MustCompile(`process\.env(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])`)
+	tsEnvDestruct  = regexp.MustCompile(`(?:const|let|var)\s*\{([^}]+)\}\s*=\s*process\.env`)
 	tsCommandRe    = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*['"]([^'"]+)['"]`)
+	tsNewCommandRe = regexp.MustCompile(`new\s+Command\s*\(\s*['"]([^'"]+)['"]`)
 	tsOptionRe     = regexp.MustCompile(`\.(?:option|requiredOption|options)\s*\(\s*['"]([^'"]+)['"]`)
+	tsNewOptionRe  = regexp.MustCompile(`new\s+Option\s*\(\s*['"]([^'"]+)['"]`)
 	tsArgumentRe   = regexp.MustCompile(`\.arguments?\s*\(\s*['"]([^'"]+)['"]`)
-	tsRouteRe      = regexp.MustCompile(`\b(?:app|router|server|fastify|api)\.(get|post|put|patch|delete|all)\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
-	tsUseRe        = regexp.MustCompile(`\b(?:app|router)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
+	tsRouteRe      = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all)\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
+	tsArrayRouteRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all)\s*\(\s*\[([^\]]+)\]`)
+	tsRouteChainRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
+	tsUseRe        = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
+	tsRouterDecl   = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express\.)?(?:Router|express\.Router)\s*\(`)
+	tsFastifyReg   = regexp.MustCompile(`\.register\s*\(([^)]*)\{\s*prefix\s*:`)
 	tsDynamicCmd   = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*[^'"\s]`)
 	tsDynamicOpt   = regexp.MustCompile(`\.(?:option|requiredOption)\s*\(\s*[^'"\s]`)
-	tsDynamicRoute = regexp.MustCompile(`\b(?:app|router|server|fastify|api)\.(?:get|post|put|patch|delete|all|route)\s*\(\s*[^'"` + "`" + `]`)
+	tsDynamicRoute = regexp.MustCompile(`\b[A-Za-z_$][\w$]*\.(?:get|post|put|patch|delete|all|route)\s*\(\s*[^'"` + "`" + `\[]`)
 	tsArgv         = regexp.MustCompile(`\bprocess\.argv\b`)
 	tsEnvAny       = regexp.MustCompile(`\bprocess\.env\b`)
+	tsCLIImport    = regexp.MustCompile(`(?:from\s+['"](?:commander|yargs|minimist|cac|meow)['"]|require\s*\(\s*['"](?:commander|yargs|minimist|cac|meow)['"]\s*\))`)
 
-	pyEnvRe        = regexp.MustCompile(`(?:os\.environ(?:\.get)?\s*[\[\(]\s*|os\.getenv\s*\(\s*)['"]([^'"]+)['"]`)
-	pyAddArgRe     = regexp.MustCompile(`\.add_argument\s*\(\s*['"]([^'"]+)['"]`)
-	pyAddParserRe  = regexp.MustCompile(`\.add_parser\s*\(\s*['"]([^'"]+)['"]`)
-	pyClickOptRe   = regexp.MustCompile(`@\w+\.(?:option|argument)\s*\(\s*['"]([^'"]+)['"]`)
-	pyCommandRe    = regexp.MustCompile(`@\w+\.command\s*\(\s*['"]?([^'")\s,]+)`)
-	pyFlaskRe      = regexp.MustCompile(`@\w+\.route\s*\(\s*['"]([^'"]+)['"]`)
-	pyFastAPIRe    = regexp.MustCompile(`@\w+\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
-	pyDjangoRe     = regexp.MustCompile(`\b(?:path|re_path)\s*\(\s*['"]([^'"]+)['"]`)
-	pyArgv         = regexp.MustCompile(`\bsys\.argv\b`)
-	pyEnvAny       = regexp.MustCompile(`\bos\.environ\b|os\.getenv\b`)
-	pyDynamicArg   = regexp.MustCompile(`\.add_argument\s*\(\s*[^'"\s]`)
-	pyDynamicRoute = regexp.MustCompile(`@\w+\.route\s*\(\s*[^'"\s]`)
-	pyMethodsRe    = regexp.MustCompile(`methods\s*=\s*\[([^\]]+)\]`)
+	pyEnvBase    = `(?:os\.)?(?:environ(?:\.get)?\s*[\[\(]\s*|getenv\s*\(\s*)['"]([^'"]+)['"]`
+	pyFromOSRe   = regexp.MustCompile(`^from\s+os\s+import\s+(.+)$`)
+	pyAddArgRe   = regexp.MustCompile(`\.add_argument\s*\((.*)$`)
+	pyAddParser  = regexp.MustCompile(`\.add_parser\s*\(\s*['"]([^'"]+)['"]`)
+	pyClickCmd   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(?:command|group)\s*(?:\(\s*['"]([^'"]+)['"]|\()?`)
+	pyClickOpt   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(option|argument)\s*\((.*)$`)
+	pyTyperCmd   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command\s*\(\s*(?:name\s*=\s*)?['"]?([^'")\s,]*)`)
+	pyFlaskRoute = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.route\s*\(\s*['"]([^'"]+)['"]`)
+	pyFlaskShort = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyFastAPI    = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyDjango     = regexp.MustCompile(`\b(?:path|re_path)\s*\(\s*['"]([^'"]+)['"]`)
+	pyDjangoIncl = regexp.MustCompile(`\binclude\s*\(`)
+	pyArgv       = regexp.MustCompile(`\bsys\.argv\b`)
+	pyEnvAny     = regexp.MustCompile(`\b(?:os\.environ|os\.getenv|environ|getenv)\b`)
+	pyDynamicArg = regexp.MustCompile(`\.add_argument\s*\(\s*[^'"\s]`)
+	pyDynamicRt  = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(?:route|get|post|put|patch|delete)\s*\(\s*[^'"\s]`)
+	pyMethodsRe  = regexp.MustCompile(`methods\s*=\s*\[([^\]]+)\]`)
 )
 
-// scanSurface reads the source files of the supported detector languages.
-// Only forms the scanner names become obligations; every other form it sees is
-// a site, so the family stays partial and cannot be attested away.
 func scanSurface(root string, lang model.Lang) (surfaceScan, error) {
 	var out surfaceScan
 	exts := map[string]bool{}
@@ -100,113 +107,288 @@ func addScanItem(out *surfaceScan, o Obligation) {
 }
 
 func addSite(out *surfaceScan, family Family, file string, line int, reason string) {
-	out.sites = append(out.sites, Unresolved{Family: family, Site: fmt.Sprintf("%s:%d", file, line), Reason: reason})
+	at := fmt.Sprintf("%s:%d", file, line)
+	for _, u := range out.sites {
+		if u.Family == family && u.Site == at {
+			return
+		}
+	}
+	out.sites = append(out.sites, Unresolved{Family: family, Site: at, Reason: reason})
 }
 
 func scanTS(out *surfaceScan, file string, lines []string) {
-	cliFile := false
+	cliLib := false
 	for _, line := range lines {
-		if strings.Contains(line, "commander") || strings.Contains(line, "yargs") || strings.Contains(line, "minimist") || strings.Contains(line, "process.argv") {
-			cliFile = true
+		if tsCLIImport.MatchString(line) {
+			cliLib = true
 			break
+		}
+	}
+	routerPrefix := map[string]string{}
+	for _, line := range lines {
+		code := stripLineComment(line, "//")
+		if m := tsRouterDecl.FindStringSubmatch(code); len(m) > 1 {
+			routerPrefix[m[1]] = ""
+		}
+		if m := tsUseRe.FindStringSubmatch(code); len(m) > 3 {
+			if _, ok := routerPrefix[m[3]]; ok {
+				routerPrefix[m[3]] = joinRoute(routerPrefix[m[1]], m[2])
+			}
+		}
+	}
+	// Resolve nested prefixes once more.
+	for i := 0; i < 4; i++ {
+		for _, line := range lines {
+			code := stripLineComment(line, "//")
+			if m := tsUseRe.FindStringSubmatch(code); len(m) > 3 {
+				if _, ok := routerPrefix[m[3]]; ok {
+					routerPrefix[m[3]] = joinRoute(routerPrefix[m[1]], m[2])
+				}
+			}
 		}
 	}
 	for i, line := range lines {
 		code := stripLineComment(line, "//")
-		if m := tsEnvRe.FindAllStringSubmatch(code, -1); m != nil {
+		lineNo := i + 1
+		if m := tsEnvDestruct.FindStringSubmatch(code); len(m) > 1 {
+			for _, part := range strings.Split(m[1], ",") {
+				name := strings.TrimSpace(strings.SplitN(part, ":", 2)[0])
+				name = strings.TrimSpace(strings.Trim(name, "..."))
+				if validCLIName(name) {
+					addScanItem(out, Obligation{ID: "env:" + name, Family: FamilyEnv, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
+		} else if m := tsEnvRe.FindAllStringSubmatch(code, -1); m != nil {
 			for _, hit := range m {
 				name := hit[1]
 				if name == "" {
 					name = hit[2]
 				}
-				addScanItem(out, Obligation{ID: "env:" + name, Family: FamilyEnv, Name: name, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+				addScanItem(out, Obligation{ID: "env:" + name, Family: FamilyEnv, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 			}
 		} else if tsEnvAny.MatchString(code) {
-			addSite(out, FamilyEnv, file, i+1, "reads process.env in a form the scanner cannot name")
+			addSite(out, FamilyEnv, file, lineNo, "reads process.env in a form the scanner cannot name")
 		}
-		if cliFile {
+		if cliLib {
 			for _, hit := range tsCommandRe.FindAllStringSubmatch(code, -1) {
 				name := firstWord(hit[1])
 				if name != "" {
-					addScanItem(out, Obligation{ID: "command:" + name, Family: FamilyCommand, Name: name, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+					addScanItem(out, Obligation{ID: "command:" + name, Family: FamilyCommand, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
+			for _, hit := range tsNewCommandRe.FindAllStringSubmatch(code, -1) {
+				name := firstWord(hit[1])
+				if name != "" {
+					addScanItem(out, Obligation{ID: "command:" + name, Family: FamilyCommand, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 				}
 			}
 			for _, hit := range tsOptionRe.FindAllStringSubmatch(code, -1) {
 				for _, flag := range flagNames(hit[1]) {
-					addScanItem(out, Obligation{ID: "flag:" + flag, Family: FamilyFlag, Name: flag, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+					addScanItem(out, Obligation{ID: "flag:" + flag, Family: FamilyFlag, Name: flag, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
+			for _, hit := range tsNewOptionRe.FindAllStringSubmatch(code, -1) {
+				for _, flag := range flagNames(hit[1]) {
+					addScanItem(out, Obligation{ID: "flag:" + flag, Family: FamilyFlag, Name: flag, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 				}
 			}
 			for _, hit := range tsArgumentRe.FindAllStringSubmatch(code, -1) {
 				for _, arg := range flagNames(hit[1]) {
-					addScanItem(out, Obligation{ID: "flag:" + arg, Family: FamilyFlag, Name: arg, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "positional"})
+					addScanItem(out, Obligation{ID: "flag:" + arg, Family: FamilyFlag, Name: arg, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "positional"})
 				}
 			}
 			if tsDynamicCmd.MatchString(code) {
-				addSite(out, FamilyCommand, file, i+1, "declares a command whose name is not a string literal")
+				addSite(out, FamilyCommand, file, lineNo, "declares a command whose name is not a string literal")
 			}
 			if tsDynamicOpt.MatchString(code) {
-				addSite(out, FamilyFlag, file, i+1, "declares an option whose name is not a string literal")
+				addSite(out, FamilyFlag, file, lineNo, "declares an option whose name is not a string literal")
 			}
-			if tsArgv.MatchString(code) {
-				addSite(out, FamilyCommand, file, i+1, "reads process.argv directly; the commands and flags are built by hand")
+			if tsArgv.MatchString(code) && !cliLib {
+				addSite(out, FamilyCommand, file, lineNo, "reads process.argv directly; the commands and flags are built by hand")
 			}
 		}
 		for _, hit := range tsRouteRe.FindAllStringSubmatch(code, -1) {
-			method := strings.ToUpper(hit[1])
-			path := normalizeRoutePath(hit[2])
-			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+			receiver, method, path := hit[1], strings.ToUpper(hit[2]), normalizeRoutePath(hit[3])
+			if method == "ALL" {
+				method = "ANY"
+			}
+			if prefix, ok := routerPrefix[receiver]; ok {
+				path = joinRoute(prefix, path)
+			}
+			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 		}
-		if tsUseRe.MatchString(code) && strings.Contains(code, "use") {
-			addSite(out, FamilyRoute, file, i+1, "mounts a router under a prefix; this Go target does not compose mount prefixes")
+		for _, hit := range tsArrayRouteRe.FindAllStringSubmatch(code, -1) {
+			receiver, method := hit[1], strings.ToUpper(hit[2])
+			if method == "ALL" {
+				method = "ANY"
+			}
+			for _, item := range strings.Split(hit[3], ",") {
+				item = strings.TrimSpace(item)
+				if s, ok := unquoteLiteral(item); ok {
+					path := normalizeRoutePath(s)
+					if prefix, ok := routerPrefix[receiver]; ok {
+						path = joinRoute(prefix, path)
+					}
+					addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
+		}
+		if m := tsRouteChainRe.FindStringSubmatch(code); len(m) > 2 {
+			path := joinRoute(routerPrefix[m[1]], m[2])
+			tail := code[strings.Index(code, m[2])+len(m[2]):]
+			for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+				if strings.Contains(strings.ToLower(tail), "."+strings.ToLower(method)+"(") {
+					addScanItem(out, Obligation{ID: "route:" + method + " " + normalizeRoutePath(path), Family: FamilyRoute, Name: method + " " + normalizeRoutePath(path), Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
+			if !strings.Contains(tail, ".get(") && !strings.Contains(tail, ".post(") && !strings.Contains(tail, ".put(") && !strings.Contains(tail, ".patch(") && !strings.Contains(tail, ".delete(") {
+				addSite(out, FamilyRoute, file, lineNo, "route() chain whose methods are not on this line")
+			}
 		}
 		if tsDynamicRoute.MatchString(code) {
-			addSite(out, FamilyRoute, file, i+1, "declares a route whose path is not a string literal")
+			addSite(out, FamilyRoute, file, lineNo, "declares a route whose path is not a string literal")
+		}
+		if tsFastifyReg.MatchString(code) {
+			addSite(out, FamilyRoute, file, lineNo, "registers a plugin with a prefix; this Go target does not compose plugin prefixes")
 		}
 	}
 }
 
 func scanPython(out *surfaceScan, file string, lines []string) {
+	alias := map[string]string{"environ": "environ", "getenv": "getenv"}
+	hasParser := false
+	for _, line := range lines {
+		code := stripLineComment(line, "#")
+		if m := pyFromOSRe.FindStringSubmatch(strings.TrimSpace(code)); len(m) > 1 {
+			for _, item := range strings.Split(m[1], ",") {
+				parts := strings.Fields(strings.TrimSpace(item))
+				if len(parts) == 0 {
+					continue
+				}
+				canonical := parts[0]
+				local := canonical
+				if len(parts) >= 3 && parts[1] == "as" {
+					local = parts[2]
+				}
+				if canonical == "environ" || canonical == "getenv" {
+					alias[local] = canonical
+				}
+			}
+		}
+		if strings.Contains(code, "add_argument(") || strings.Contains(code, "ArgumentParser(") || strings.Contains(code, "add_parser(") ||
+			strings.Contains(code, "import click") || strings.Contains(code, "import typer") {
+			hasParser = true
+		}
+	}
+	// Flask/FastAPI router prefixes by variable.
+	prefixes := map[string]string{}
+	constructor := regexp.MustCompile(`([A-Za-z_][\w]*)\s*=\s*(?:Flask|FastAPI|APIRouter|Blueprint)\s*\((.*)$`)
+	blueprint := regexp.MustCompile(`register_blueprint\s*\(\s*([A-Za-z_][\w]*)[^)]*url_prefix\s*=\s*['"]([^'"]+)['"]`)
+	includeRouter := regexp.MustCompile(`include_router\s*\(\s*([A-Za-z_][\w]*)[^)]*prefix\s*=\s*['"]([^'"]+)['"]`)
 	for i, line := range lines {
 		code := stripLineComment(line, "#")
-		if m := pyEnvRe.FindAllStringSubmatch(code, -1); m != nil {
+		window := code
+		for j := i + 1; j < len(lines) && j <= i+3; j++ {
+			window += strings.TrimSpace(stripLineComment(lines[j], "#"))
+		}
+		if m := constructor.FindStringSubmatch(window); len(m) > 2 {
+			if p := kwargString(m[2], "url_prefix"); p != "" {
+				prefixes[m[1]] = p
+			} else if p := kwargString(m[2], "prefix"); p != "" {
+				prefixes[m[1]] = p
+			}
+		}
+		if m := blueprint.FindStringSubmatch(code); len(m) > 2 {
+			prefixes[m[1]] = m[2]
+		}
+		if m := includeRouter.FindStringSubmatch(code); len(m) > 2 {
+			// include_router's prefix sits before the router's own prefix.
+			prefixes[m[1]] = joinRoute(m[2], prefixes[m[1]])
+		}
+	}
+	for i, line := range lines {
+		code := stripLineComment(line, "#")
+		lineNo := i + 1
+		envRe := regexp.MustCompile(`(?:` + pyEnvBase + `)|(?:` + aliasPattern(alias) + `)(?:\.get)?\s*[\[\(]\s*['"]([^'"]+)['"]`)
+		if m := envRe.FindAllStringSubmatch(code, -1); m != nil {
 			for _, hit := range m {
-				addScanItem(out, Obligation{ID: "env:" + hit[1], Family: FamilyEnv, Name: hit[1], Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
-			}
-		} else if pyEnvAny.MatchString(code) {
-			addSite(out, FamilyEnv, file, i+1, "reads the environment in a form the scanner cannot name")
-		}
-		for _, hit := range pyAddArgRe.FindAllStringSubmatch(code, -1) {
-			for _, name := range pyFlagNames(hit[1]) {
-				detail := "source"
-				if !strings.HasPrefix(name, "-") {
-					detail = "positional"
+				name := ""
+				for _, g := range hit[1:] {
+					if g != "" {
+						name = g
+						break
+					}
 				}
-				name = strings.TrimLeft(name, "-")
 				if name != "" {
-					addScanItem(out, Obligation{ID: "flag:" + name, Family: FamilyFlag, Name: name, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: detail})
+					addScanItem(out, Obligation{ID: "env:" + name, Family: FamilyEnv, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+				}
+			}
+		} else if pyEnvAny.MatchString(code) && !strings.Contains(code, "os.environ.get") {
+			addSite(out, FamilyEnv, file, lineNo, "reads the environment in a form the scanner cannot name")
+		}
+		if m := pyAddArgRe.FindStringSubmatch(code); len(m) > 1 {
+			names := quotedStrings(m[1])
+			if len(names) == 0 {
+				addSite(out, FamilyFlag, file, lineNo, "declares an argument whose name is not a string literal")
+			}
+			for _, spec := range names {
+				for _, name := range pyFlagNames(spec) {
+					detail := "source"
+					if !strings.HasPrefix(strings.TrimSpace(spec), "-") {
+						detail = "positional"
+					}
+					name = strings.TrimLeft(name, "-")
+					if name != "" {
+						addScanItem(out, Obligation{ID: "flag:" + name, Family: FamilyFlag, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: detail})
+					}
+				}
+			}
+			if strings.Contains(m[1], "REMAINDER") || strings.Contains(m[1], "PARSER") || strings.Contains(m[1], `nargs="..."`) || strings.Contains(m[1], "nargs='...'") {
+				addSite(out, FamilyFlag, file, lineNo, "argument takes the rest of the line; the scanner cannot bound it")
+			}
+		}
+		for _, hit := range pyAddParser.FindAllStringSubmatch(code, -1) {
+			addScanItem(out, Obligation{ID: "command:" + firstWord(hit[1]), Family: FamilyCommand, Name: firstWord(hit[1]), Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+		}
+		if m := pyClickCmd.FindStringSubmatch(code); len(m) > 1 {
+			name := m[1]
+			if name == "" {
+				name = nextDefName(lines, i)
+			}
+			if name != "" {
+				addScanItem(out, Obligation{ID: "command:" + name, Family: FamilyCommand, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+			}
+		}
+		if m := pyTyperCmd.FindStringSubmatch(code); len(m) > 1 {
+			name := m[1]
+			if name == "" {
+				name = nextDefName(lines, i)
+			}
+			if name != "" {
+				addScanItem(out, Obligation{ID: "command:" + name, Family: FamilyCommand, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+			}
+		}
+		for _, hit := range pyClickOpt.FindAllStringSubmatch(code, -1) {
+			detail := "source"
+			if hit[1] == "argument" {
+				detail = "positional"
+			}
+			for _, spec := range quotedStrings(hit[2]) {
+				for _, name := range pyFlagNames(spec) {
+					name = strings.TrimLeft(name, "-")
+					if name != "" {
+						addScanItem(out, Obligation{ID: "flag:" + name, Family: FamilyFlag, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: detail})
+					}
 				}
 			}
 		}
-		if pyDynamicArg.MatchString(code) {
-			addSite(out, FamilyFlag, file, i+1, "declares an argument whose name is not a string literal")
-		}
-		for _, hit := range pyAddParserRe.FindAllStringSubmatch(code, -1) {
-			addScanItem(out, Obligation{ID: "command:" + firstWord(hit[1]), Family: FamilyCommand, Name: firstWord(hit[1]), Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
-		}
-		for _, hit := range pyClickOptRe.FindAllStringSubmatch(code, -1) {
-			for _, name := range pyFlagNames(hit[1]) {
-				name = strings.TrimLeft(name, "-")
-				if name != "" {
-					addScanItem(out, Obligation{ID: "flag:" + name, Family: FamilyFlag, Name: name, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
-				}
-			}
-		}
-		if m := pyCommandRe.FindStringSubmatch(code); m != nil && m[1] != "" && m[1] != ")" {
-			addScanItem(out, Obligation{ID: "command:" + m[1], Family: FamilyCommand, Name: m[1], Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
-		}
-		for _, hit := range pyFlaskRe.FindAllStringSubmatch(code, -1) {
+		for _, hit := range pyFlaskRoute.FindAllStringSubmatch(code, -1) {
 			methods := []string{"GET"}
-			if mm := pyMethodsRe.FindStringSubmatch(code); mm != nil {
+			window := code
+			for j := i + 1; j < len(lines) && j <= i+4; j++ {
+				window += stripLineComment(lines[j], "#")
+			}
+			if mm := pyMethodsRe.FindStringSubmatch(window); mm != nil {
 				methods = nil
 				for _, method := range strings.Split(mm[1], ",") {
 					method = strings.Trim(strings.TrimSpace(method), `"'`)
@@ -215,27 +397,104 @@ func scanPython(out *surfaceScan, file string, lines []string) {
 					}
 				}
 			}
+			prefix := prefixes[hit[1]]
 			for _, method := range methods {
-				path := normalizeRoutePath(hit[1])
-				addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+				path := joinRoute(prefix, normalizeRoutePath(hit[2]))
+				addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 			}
 		}
-		if pyDynamicRoute.MatchString(code) {
-			addSite(out, FamilyRoute, file, i+1, "declares a route whose path is not a string literal")
+		for _, hit := range pyFlaskShort.FindAllStringSubmatch(code, -1) {
+			prefix := prefixes[hit[1]]
+			path := joinRoute(prefix, normalizeRoutePath(hit[3]))
+			method := strings.ToUpper(hit[2])
+			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 		}
-		for _, hit := range pyFastAPIRe.FindAllStringSubmatch(code, -1) {
-			method := strings.ToUpper(hit[1])
-			path := normalizeRoutePath(hit[2])
-			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+		for _, hit := range pyFastAPI.FindAllStringSubmatch(code, -1) {
+			prefix := prefixes[hit[1]]
+			path := joinRoute(prefix, normalizeRoutePath(hit[3]))
+			method := strings.ToUpper(hit[2])
+			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 		}
-		for _, hit := range pyDjangoRe.FindAllStringSubmatch(code, -1) {
+		for _, hit := range pyDjango.FindAllStringSubmatch(code, -1) {
 			path := normalizeRoutePath(hit[1])
-			addScanItem(out, Obligation{ID: "route:GET " + path, Family: FamilyRoute, Name: "GET " + path, Site: fmt.Sprintf("%s:%d", file, i+1), Detail: "source"})
+			addScanItem(out, Obligation{ID: "route:GET " + path, Family: FamilyRoute, Name: "GET " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 		}
-		if pyArgv.MatchString(code) {
-			addSite(out, FamilyCommand, file, i+1, "reads sys.argv directly; the commands and flags are built by hand")
+		if pyDjangoIncl.MatchString(code) {
+			addSite(out, FamilyRoute, file, lineNo, "includes another URLconf; this Go target does not compose include prefixes")
+		}
+		if pyDynamicArg.MatchString(code) {
+			addSite(out, FamilyFlag, file, lineNo, "declares an argument whose name is not a string literal")
+		}
+		if pyDynamicRt.MatchString(code) {
+			addSite(out, FamilyRoute, file, lineNo, "declares a route whose path is not a string literal")
+		}
+		if pyArgv.MatchString(code) && !hasParser {
+			addSite(out, FamilyCommand, file, lineNo, "reads sys.argv directly; the commands and flags are built by hand")
 		}
 	}
+}
+
+func aliasPattern(alias map[string]string) string {
+	var names []string
+	for name := range alias {
+		if name != "environ" && name != "getenv" {
+			names = append(names, regexp.QuoteMeta(name))
+		}
+	}
+	sort.Strings(names)
+	base := `(?:os\.)?(?:environ|getenv)`
+	if len(names) > 0 {
+		base = "(?:" + base + "|" + strings.Join(names, "|") + ")"
+	}
+	return base
+}
+
+func kwargString(text, key string) string {
+	re := regexp.MustCompile(key + `\s*=\s*['"]([^'"]+)['"]`)
+	if m := re.FindStringSubmatch(text); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+func quotedStrings(text string) []string {
+	var out []string
+	re := regexp.MustCompile(`['"]([^'"]+)['"]`)
+	for _, m := range re.FindAllStringSubmatch(text, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+func nextDefName(lines []string, at int) string {
+	re := regexp.MustCompile(`^\s*(?:async\s+)?def\s+([A-Za-z_][\w]*)`)
+	for i := at + 1; i < len(lines) && i <= at+3; i++ {
+		if m := re.FindStringSubmatch(lines[i]); len(m) > 1 {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+func unquoteLiteral(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if len(s) < 2 {
+		return "", false
+	}
+	q := s[0]
+	if (q != '\'' && q != '"' && q != '`') || s[len(s)-1] != q {
+		return "", false
+	}
+	return s[1 : len(s)-1], true
+}
+
+func joinRoute(prefix, path string) string {
+	prefix = normalizeRoutePath(prefix)
+	path = normalizeRoutePath(path)
+	if prefix == "/" {
+		return path
+	}
+	return strings.TrimRight(prefix, "/") + path
 }
 
 func stripLineComment(line, marker string) string {
@@ -264,7 +523,6 @@ func stripLineComment(line, marker string) string {
 	return line
 }
 
-// flagNames reads the aliases in a CLI option spec: `-p, --port <number>`.
 func flagNames(spec string) []string {
 	var out []string
 	for _, part := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == '|' || r == ' ' || r == '\t' }) {
@@ -285,7 +543,6 @@ func flagNames(spec string) []string {
 	return out
 }
 
-// pyFlagNames also reads positionals (a Python argument without leading -).
 func pyFlagNames(spec string) []string {
 	var out []string
 	for _, part := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == '|' }) {
@@ -329,8 +586,6 @@ func normalizeRoutePath(path string) string {
 	return path
 }
 
-// routeMatches reports whether a concrete recorded path is served by a source
-// route template.
 func routeMatches(template, path string) bool {
 	t := strings.Split(normalizeRoutePath(template), "/")
 	p := strings.Split(normalizeRoutePath(path), "/")

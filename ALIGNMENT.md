@@ -12,11 +12,11 @@ JSON 字段差异见 [SCHEMA_PARITY.md](SCHEMA_PARITY.md)。
 逐命令的流程图/序列图见 [CLI_FLOWS.md](CLI_FLOWS.md)（由 `scripts/cli_flows.py` 生成）；
 必须共同保持的不变量见 [INVARIANTS.md](INVARIANTS.md)。
 
-基准：本文的缺口数字对照 **rust-anything 5.1.0**（`e38671a`）；本仓库与 5.0.1（`6617916`）
+基准：本文的缺口数字对照 **rust-anything 5.1.1**（`5d5d3fe5`）；本仓库与上一版 5.1.0（`e38671a`）
 已完全对齐（三项缺口都是 0），见 [ALIGNMENT_BASE.md](ALIGNMENT_BASE.md)。
 
 当前结论：核心闭环（analyze → bridge → record → diff → gate）的**语义**已经对齐；
-AST 契约真实缺口为 0。rust-anything 5.1.0 的 CLI 面已补齐：34 个入口、缺失命令 0、
+AST 契约真实缺口为 0。rust-anything 5.1.1 的 CLI 面已补齐：35 个入口、缺失命令 0、
 缺失参数 0、默认值/位置参数不一致 0（`CLI_PARITY.md`）；15 个 JSON 契约缺口 0
 （`SCHEMA_PARITY.md`）。`--batch` 与 rust 一样写成 `function:param`（生成批处理类），
 旧的“一次 bridge 多个单元”改名为 Go 扩展 `--units`。

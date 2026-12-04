@@ -3,6 +3,7 @@ package obligations
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang-anything/internal/gotarget"
@@ -441,5 +442,131 @@ func TestErrorPathObligationsAndEvidence(t *testing.T) {
 		if f.Family == FamilyErrorPath && f.Completeness != Enumerated {
 			t.Fatalf("error-path family = %+v", f)
 		}
+	}
+}
+
+func TestSourceSurfaceForms(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/app.ts", `import express from 'express';
+import { Command } from 'commander';
+const router = express.Router();
+app.use('/api', router);
+router.get('/users/:id', h);
+app.route('/health').get(h).post(h2);
+app.get(['/a', '/b'], h);
+new Command('serve').option('-p, --port <n>');
+const { API_TOKEN, HOME: home } = process.env;
+`)
+	ledger, err := Build(root, model.Ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{
+		"command:serve", "flag:p", "flag:port", "env:API_TOKEN", "env:HOME",
+		"route:GET /api/users/:id", "route:GET /health", "route:POST /health",
+		"route:GET /a", "route:GET /b",
+	} {
+		if !ids[id] {
+			t.Errorf("TS missing %s in %v", id, ids)
+		}
+	}
+
+	root2 := t.TempDir()
+	write2 := func(rel, text string) {
+		path := filepath.Join(root2, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write2("src/app.py", `import argparse, sys
+from flask import Flask, Blueprint
+from fastapi import APIRouter, FastAPI
+from os import environ as env, getenv
+
+parser = argparse.ArgumentParser()
+sub = parser.add_subparsers()
+serve = sub.add_parser('serve')
+serve.add_argument('-p', '--port', type=int)
+serve.add_argument('target')
+
+@click.command('run')
+@click.option('-v', '--verbose', is_flag=True)
+def run(): pass
+
+@click.group()
+def tools(): pass
+
+app = Flask(__name__)
+bp = Blueprint('bp', __name__, url_prefix='/v1')
+
+@bp.route('/users/<id>', methods=['GET', 'POST'])
+def user(id): return id
+
+@bp.get('/short')
+def short(): pass
+
+api = APIRouter(prefix='/api')
+@api.delete('/item')
+def item(): pass
+app.include_router(api, prefix='/v2')
+
+path('home/', view)
+include('other.urls')
+
+token = env['TOKEN']
+other = getenv('OTHER')
+args = sys.argv[1:]
+parser.parse_args(args)
+`)
+	ledger2, err := Build(root2, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids2 := map[string]bool{}
+	for _, o := range ledger2.Obligations {
+		ids2[o.ID] = true
+	}
+	for _, id := range []string{
+		"command:serve", "command:run", "command:tools",
+		"flag:p", "flag:port", "flag:target", "flag:v", "flag:verbose",
+		"route:GET /v1/users/<id>", "route:POST /v1/users/<id>", "route:GET /v1/short",
+		"route:DELETE /v2/api/item", "route:GET /home",
+		"env:TOKEN", "env:OTHER",
+	} {
+		if !ids2[id] {
+			t.Errorf("Python missing %s in %v", id, ids2)
+		}
+	}
+	// include() and the raw sys.argv read must be sites; argparse itself is not.
+	var hasInclude, hasArgv bool
+	for _, u := range ledger2.Unresolved {
+		if u.Family == FamilyRoute {
+			hasInclude = true
+		}
+		if u.Family == FamilyCommand && strings.Contains(u.Reason, "sys.argv") {
+			hasArgv = true
+		}
+	}
+	if !hasInclude {
+		t.Error("include() did not leave a route site")
+	}
+	if hasArgv {
+		t.Error("sys.argv with argparse should not be a site")
 	}
 }
