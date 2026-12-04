@@ -277,4 +277,10 @@ Console.WriteLine($"{sum} {moved.X} {moved.Y}");
 	if got := strings.TrimSpace(string(out)); got != "5 4 6" {
 		t.Fatalf("wrapper output = %q", got)
 	}
+	if code := run(t, "record", port, "--dotnet", dotnet, "--count", "5"); code != 0 {
+		t.Fatalf("record 退出码 = %d", code)
+	}
+	if code := run(t, "gate", port); code != 0 {
+		t.Fatalf("gate 退出码 = %d", code)
+	}
 }

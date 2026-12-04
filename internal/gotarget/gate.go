@@ -398,13 +398,16 @@ func abiCheck(portDir string, m model.Manifest) Check {
 			return failABI("头文件缺少 "+symbol, "检查 cabi 的 //export 声明")
 		}
 	}
-	python, ok := proc.FindPython()
-	if !ok {
-		return failABI("没有可用的 Python 解释器（python3 或 python）", "安装 python3（或设置 GOLANG_ANYTHING_PYTHON）")
-	}
 	fn, required := firstABIFunction(m)
 	if fn == "" {
 		return failABI("没有可调用的导出函数", "恢复导出函数")
+	}
+	if m.Lang == model.Csharp {
+		return csharpABICheck(build, fn, required, failABI)
+	}
+	python, ok := proc.FindPython()
+	if !ok {
+		return failABI("没有可用的 Python 解释器（python3 或 python）", "安装 python3（或设置 GOLANG_ANYTHING_PYTHON）")
 	}
 	dir, err := os.MkdirTemp("", "golang-anything-abi-")
 	if err != nil {
