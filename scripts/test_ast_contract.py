@@ -296,10 +296,13 @@ class RepositoryTest(unittest.TestCase):
     def test_non_current_language_plugins_are_not_gaps(self):
         data = ac.build_data()
         rows = {row["module"]: row for row in data["modules"]}
-        for module in ["lang/c", "lang/csharp", "lang/kotlin", "lang/php", "lang/powershell"]:
+        for module in ["lang/c", "lang/kotlin", "lang/php", "lang/powershell"]:
             self.assertEqual(rows[module]["status"], ac.NA, module)
             self.assertEqual(rows[module]["counts"]["gap"], 0, module)
             self.assertEqual(rows[module]["counts"]["not_applicable"], rows[module]["fns"], module)
+        # C# is a supported source language now; its plugin is adapted, not absent.
+        self.assertEqual(rows["lang/csharp"]["status"], ac.ADAPTED)
+        self.assertEqual(rows["lang/csharp"]["counts"]["gap"], 0)
 
     def test_ts_internal_functions_have_real_targets(self):
         data = ac.build_data()

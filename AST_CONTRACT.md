@@ -20,8 +20,8 @@
 | Rust 公共类型/项（可见） | 372 |
 | 名字匹配（name） | 99 |
 | 语义匹配（semantic） | 164 |
-| 设计适配（adapted） | 121 |
-| 目标不适用（not_applicable） | 185 |
+| 设计适配（adapted） | 131 |
+| 目标不适用（not_applicable） | 175 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
 | 其中：未实现模块 | 0 个模块 / 0 个公共函数 |
@@ -87,7 +87,7 @@
 | `http` | mapped | 1 | 3 | `internal/app` | 0 | 1 | 0 | 0 | 0 | 0 | HTTP 录制/回放 |
 | `lang` | mapped | 20 | 16 | `internal/lang`, `internal/model` | 3 | 9 | 7 | 0 | 1 | 0 | 语言枚举/类型方言 |
 | `lang/c` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
-| `lang/csharp` | not_applicable | 10 | 0 | — | 0 | 0 | 0 | 10 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
+| `lang/csharp` | adapted | 10 | 0 | `internal/csparse`, `internal/model` | 0 | 0 | 10 | 0 | 0 | 0 | C# 导出/类型：csparse 与 rust 的 csharp.rs 同口径 |
 | `lang/effects` | mapped | 9 | 2 | `internal/lang`, `internal/model` | 0 | 0 | 0 | 9 | 0 | 0 | 语言枚举/类型方言 |
 | `lang/go` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | Go 源语言插件对 Go 目标不适用 |
 | `lang/java` | mapped | 9 | 0 | `internal/javaparse`, `internal/model` | 1 | 8 | 0 | 0 | 0 | 0 | Java 导出/类型 |
@@ -509,7 +509,6 @@ Go：
 | `codegen_tswire` | not_applicable | 4 | Go 目标不生成 TS wire 绑定 |
 | `harness_swift` | not_applicable | 5 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `lang/c` | not_applicable | 11 | 非当前支持语言（仅 Python/Java/JS-TS） |
-| `lang/csharp` | not_applicable | 10 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/go` | not_applicable | 11 | Go 源语言插件对 Go 目标不适用 |
 | `lang/kotlin` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/php` | not_applicable | 6 | 非当前支持语言（仅 Python/Java/JS-TS） |
@@ -547,7 +546,6 @@ Go：
 未映射模块：无。
 
 未被任何 Rust 模块映射的 Go 包：
-- `internal/csparse`
 - `internal/obligations`
 - `internal/sandbox`
 - `internal/schema`

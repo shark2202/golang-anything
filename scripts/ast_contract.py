@@ -138,7 +138,7 @@ MAPPING = {
     "lang/c": ([], "非当前支持语言（仅 Python/Java/JS-TS）", NA),
     "lang/kotlin": ([], "非当前支持语言（仅 Python/Java/JS-TS）", NA),
     "lang/php": ([], "非当前支持语言（仅 Python/Java/JS-TS）", NA),
-    "lang/csharp": ([], "非当前支持语言（仅 Python/Java/JS-TS）", NA),
+    "lang/csharp": (["internal/csparse", "internal/model"], "C# 导出/类型：csparse 与 rust 的 csharp.rs 同口径", ADAPTED),
     "lang/powershell": ([], "非当前支持语言（仅 Python/Java/JS-TS）", NA),
     "lang/go": ([], "Go 源语言插件对 Go 目标不适用", NA),
     "android": ([], "Android 目标专属", NA),
