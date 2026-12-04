@@ -30,7 +30,13 @@ var (
 	tsRouteChainRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
 	tsUseRe        = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
 	tsRouterDecl   = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express\.)?(?:Router|express\.Router)\s*\(`)
-	tsFastifyReg   = regexp.MustCompile(`\.register\s*\(([^)]*)\{\s*prefix\s*:`)
+	tsFastifyReg   = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.register\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*\{[^}]*prefix\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsKoaRouter    = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Router\s*\(\s*\{[^}]*prefix\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsKoaPrefix    = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.prefix\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsHonoBase     = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.basePath\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsHonoDecl     = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Hono\s*\(`)
+	tsRoutesMount  = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)\.routes\s*\(`)
+	tsHonoMount    = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
 	tsDynamicCmd   = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*[^'"\s]`)
 	tsDynamicOpt   = regexp.MustCompile(`\.(?:option|requiredOption)\s*\(\s*[^'"\s]`)
 	tsDynamicRoute = regexp.MustCompile(`\b[A-Za-z_$][\w$]*\.(?:get|post|put|patch|delete|all|route)\s*\(\s*[^'"` + "`" + `\[]`)
@@ -144,6 +150,39 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 		code := stripLineComment(line, "//")
 		if m := tsRouterDecl.FindStringSubmatch(code); len(m) > 1 {
 			routerPrefix[m[1]] = ""
+		}
+		if m := tsKoaRouter.FindStringSubmatch(code); len(m) > 2 {
+			routerPrefix[m[1]] = m[2]
+		}
+		if m := tsHonoDecl.FindStringSubmatch(code); len(m) > 1 {
+			routerPrefix[m[1]] = ""
+		}
+		if m := tsKoaPrefix.FindStringSubmatch(code); len(m) > 2 {
+			if _, ok := routerPrefix[m[1]]; ok {
+				routerPrefix[m[1]] = joinRoute(routerPrefix[m[1]], m[2])
+			}
+		}
+		if m := tsHonoBase.FindStringSubmatch(code); len(m) > 2 {
+			if _, ok := routerPrefix[m[1]]; ok {
+				routerPrefix[m[1]] = joinRoute(routerPrefix[m[1]], m[2])
+			} else {
+				routerPrefix[m[1]] = m[2]
+			}
+		}
+		if m := tsRoutesMount.FindStringSubmatch(code); len(m) > 3 {
+			if _, ok := routerPrefix[m[3]]; ok {
+				routerPrefix[m[3]] = joinRoute(routerPrefix[m[1]], m[2])
+			}
+		}
+		if m := tsHonoMount.FindStringSubmatch(code); len(m) > 3 {
+			if _, ok := routerPrefix[m[3]]; ok {
+				routerPrefix[m[3]] = joinRoute(routerPrefix[m[1]], m[2])
+			}
+		}
+		if m := tsFastifyReg.FindStringSubmatch(code); len(m) > 3 {
+			if param := fastifyPluginParam(lines, m[2]); param != "" {
+				routerPrefix[param] = m[3]
+			}
 		}
 		if m := tsUseRe.FindStringSubmatch(code); len(m) > 3 {
 			if _, ok := routerPrefix[m[3]]; ok {
@@ -288,8 +327,13 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 			}
 		}
 		if m := tsRouteChainRe.FindStringSubmatch(code); len(m) > 2 {
-			path := joinRoute(routerPrefix[m[1]], m[2])
 			tail := code[strings.Index(code, m[2])+len(m[2]):]
+			tail = strings.TrimLeft(tail, "'\"`")
+			if strings.HasPrefix(strings.TrimSpace(tail), ",") {
+				// app.route('/sub', child): a mount, composed in the prepass.
+				continue
+			}
+			path := joinRoute(routerPrefix[m[1]], m[2])
 			for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
 				if strings.Contains(strings.ToLower(tail), "."+strings.ToLower(method)+"(") {
 					addScanItem(out, Obligation{ID: "route:" + method + " " + normalizeRoutePath(path), Family: FamilyRoute, Name: method + " " + normalizeRoutePath(path), Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
@@ -302,8 +346,10 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 		if tsDynamicRoute.MatchString(code) {
 			addSite(out, FamilyRoute, file, lineNo, "declares a route whose path is not a string literal")
 		}
-		if tsFastifyReg.MatchString(code) {
-			addSite(out, FamilyRoute, file, lineNo, "registers a plugin with a prefix; this Go target does not compose plugin prefixes")
+		if m := tsFastifyReg.FindStringSubmatch(code); len(m) > 3 {
+			if fastifyPluginParam(lines, m[2]) == "" {
+				addSite(out, FamilyRoute, file, lineNo, "registers a plugin with a prefix; this Go target does not compose plugin prefixes")
+			}
 		}
 	}
 }
@@ -559,6 +605,23 @@ func scanPython(out *surfaceScan, file string, lines []string) {
 			addSite(out, FamilyCommand, file, lineNo, "reads sys.argv directly; the commands and flags are built by hand")
 		}
 	}
+}
+
+// fastifyPluginParam finds the parameter a plugin function in the same file
+// receives, so routes on it can be prefixed.
+func fastifyPluginParam(lines []string, plugin string) string {
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`(?:async\s+)?function\s+` + regexp.QuoteMeta(plugin) + `\s*\(\s*([A-Za-z_$][\w$]*)`),
+		regexp.MustCompile(`(?:const|let|var)\s+` + regexp.QuoteMeta(plugin) + `\s*=\s*(?:async\s*)?(?:function\s*)?\(\s*([A-Za-z_$][\w$]*)`),
+	}
+	for _, line := range lines {
+		for _, re := range patterns {
+			if m := re.FindStringSubmatch(line); len(m) > 1 && m[1] != ")" && m[1] != "(" {
+				return m[1]
+			}
+		}
+	}
+	return ""
 }
 
 func yargsOptionKeys(window string) []string {

@@ -683,3 +683,44 @@ def serve(
 		}
 	}
 }
+
+func TestMountPrefixComposition(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "src")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "server.ts"), []byte(`import Router from '@koa/router';
+import { Hono } from 'hono';
+import Fastify from 'fastify';
+const koa = new Router({ prefix: '/koa' });
+koa.get('/one', h);
+const app = new Hono();
+const sub = new Hono();
+app.route('/sub', sub);
+sub.get('/two', h);
+const fastify = Fastify();
+async function plugin(f) { f.get('/three', h); }
+fastify.register(plugin, { prefix: '/v1' });
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{"route:GET /koa/one", "route:GET /sub/two", "route:GET /v1/three"} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyRoute {
+			t.Errorf("mount unexpectedly unresolved: %+v", u)
+		}
+	}
+}
