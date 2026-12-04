@@ -2,8 +2,8 @@
 
 - 对齐基准升到 rust-anything **5.1.1**（`5d5d3fe5`，包含 obligations registry）；CI 参考检出
   和 `ALIGNMENT_BASE.md` 同步更新，静态契约仍为 CLI/AST/schema 0 缺口。
-- obligations 的 TS/Python surface 检测器扩展：commander/yargs 的 `new Command`/`new Option`、
-  yargs options；express 的 `route().get().post()` 链、路径数组、`app.use('/prefix', router)`
+- obligations 的 TS/Python surface 检测器扩展：commander/yargs 的 `new Command`/`new Option`、`.command`/`.option` 字符串形式
+  （`options` 对象仍未枚举）；express 的 `route().get().post()` 链、路径数组、`app.use('/prefix', router)`
   的 mount 前缀组合；FastAPI/Flask 的 `Blueprint`/`APIRouter` 前缀、shorthand 方法、`include`
   前缀 site；argparse 的多个 alias、subparser、`REMAINDER`/`PARSER` site；click/typer 的
   command/group/option/argument；`process.env` 解构和 `os.environ`/`getenv` 的 import 别名。
