@@ -219,7 +219,7 @@ func usage() {
       维护 RULES.md 移植规则。
 
   profile <repo> [--timeout SECS] [--json] -- <command...>
-      运行 workload 并提取 Python/Node 热点函数。
+      运行 workload 并提取 Python/Node/Java/Ruby 热点函数。
 
   setup [--agent claude|cursor|codex]... [--repo DIR] [--dry-run] [--remove] [--no-backup] [--json]
       --agent 可重复或逗号分隔；写入项目本地 MCP 配置，覆盖前默认保存 .golang-anything.bak 副本。

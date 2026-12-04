@@ -563,7 +563,7 @@ JSON 无法表达 NaN、Infinity、-0 或 bytes，所以值使用标记，与 ru
   已覆盖 Python/Java/Node c-shared 单元（SUB4/5/6 与宿主条目），S4 的 `package`
   已支持 Python/Java/Node c-shared 单元的安装与回放（SUB7/SUB8），S5 的 WASM 后端
   支持 Node/TS 的 JSON 回桥与安装回放（SUB1/2/3/7/8-WASM，不需要 ffi-napi）；`profile` 支持
-  Python/Node/Java，Python/Node 会把子进程等待归属到函数（`childPct`），Java 的 JFR
+  Python/Node/Java/Ruby，Python/Node 会把子进程等待归属到函数（`childPct`），Ruby 的 TracePoint 只追踪主线程，Java 的 JFR
   不暴露阻塞等待并在 `notes` 中说明，`report` 生成 Markdown/SVG 和 bench 卡片、`rules` 仅
   add/列出、`mcp` 提供工具与 `port_unit`/`port_whole_app` prompts、
   `setup` 仅项目本地 MCP 配置。整应用已支持 CLI/HTTP 的

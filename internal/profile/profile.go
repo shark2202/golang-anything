@@ -79,8 +79,10 @@ func Run(opts Options) (Result, error) {
 			return runNode(repo, opts)
 		case "java":
 			return runJava(repo, opts)
+		case "ruby", "rb":
+			return runRuby(repo, opts)
 		default:
-			return Result{}, fmt.Errorf("profile --lang 支持 python/node/java，收到 %q", opts.Lang)
+			return Result{}, fmt.Errorf("profile --lang 支持 python/node/java/ruby，收到 %q", opts.Lang)
 		}
 	}
 	switch {
@@ -90,8 +92,10 @@ func Run(opts Options) (Result, error) {
 		return runNode(repo, opts)
 	case base == "java":
 		return runJava(repo, opts)
+	case base == "ruby":
+		return runRuby(repo, opts)
 	}
-	return Result{}, fmt.Errorf("profile 暂支持 python/node，收到 %q", opts.Command[0])
+	return Result{}, fmt.Errorf("profile 暂支持 python/node/java/ruby，收到 %q", opts.Command[0])
 }
 
 func runPython(repo string, opts Options) (Result, error) {

@@ -67,3 +67,37 @@ func TestProfileJavaCommand(t *testing.T) {
 		t.Fatalf("JFR 没有归属到热点函数：%#v", res.Hot)
 	}
 }
+
+func TestProfileRubyCommand(t *testing.T) {
+	ruby, err := exec.LookPath("ruby")
+	if err != nil {
+		t.Skip("ruby 不可用")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "work.rb")
+	if err := os.WriteFile(script, []byte(`def slow(n)
+  total = 0
+  n.times { |i| total += i }
+  total
+end
+200.times { slow(1000) }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Options{Repo: dir, Lang: "ruby", Command: []string{ruby, script}, Timeout: 60 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Tool != "ruby-tracer" || res.Exit != 0 || len(res.Hot) == 0 {
+		t.Fatalf("profile = %#v", res)
+	}
+	found := false
+	for _, h := range res.Hot {
+		if h.Name == "slow" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("slow not in %#v", res.Hot)
+	}
+}

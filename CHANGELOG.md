@@ -1,5 +1,8 @@
 # Changelog
 
+- `profile` 增加 Ruby：通过 `RUBYOPT=-r` 载入 TracePoint tracer，记录主线程每个
+  Ruby 方法调用的 inclusive/self 时间，按 cum 排序输出；`--lang ruby` 与 `ruby ...`
+  命令都可用，`notes` 说明只追踪主线程且会拖慢程序。`TestProfileRubyCommand` 覆盖。
 - Python 覆盖：`record` 驱动在导入模块前开始 `sys.settrace`（3.10+ 用 `co_lines`，更早用
   `dis.findlinestarts` 计算可执行行），每个用例后把 python-*.json 写到工作目录；
   `PythonCoverage` 汇总行/到达/未运行区间，`CoverageLine` 与 `recorded-from.json` 和 Node V8
