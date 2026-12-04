@@ -94,6 +94,26 @@ func runs(path string) bool {
 
 // FindDotnet 返回可运行的 .NET SDK。`dotnet --version` 必须在超时内回答，
 // 这样只有运行时没有 SDK 的机器不会被当成可录制 C#。
+// FindSwift 返回可运行的 swiftc。
+func FindSwift() (string, bool) {
+	var candidates []string
+	if override := os.Getenv("GOLANG_ANYTHING_SWIFT"); override != "" {
+		candidates = append(candidates, override)
+	}
+	candidates = append(candidates, "swiftc", "/usr/bin/swiftc")
+	for _, name := range candidates {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		cmd := exec.Command(path, "--version")
+		if output, err := Run(cmd, 20*time.Second); err == nil && strings.Contains(output, "Swift") {
+			return path, true
+		}
+	}
+	return "", false
+}
+
 func dotnetRootPath() string {
 	if root := os.Getenv("DOTNET_ROOT"); root != "" {
 		return root + "/dotnet"

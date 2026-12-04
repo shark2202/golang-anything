@@ -18,6 +18,7 @@ import (
 	langpkg "golang-anything/internal/lang"
 	"golang-anything/internal/model"
 	"golang-anything/internal/pyparse"
+	"golang-anything/internal/swiftparse"
 	walkpkg "golang-anything/internal/walk"
 )
 
@@ -218,13 +219,13 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		Packages: []PackageReport{}, Dependencies: []DependencyReport{},
 	}
 	if !analyzable(lang) {
-		// 本工具解析 TS/JS、Python、Java、Ruby、C#。C/Go/Kotlin/PHP/
+		// 本工具解析 TS/JS、Python、Java、Ruby、C#、Swift。C/Go/Kotlin/PHP/
 		// PowerShell 能被识别，但不假装有 tree-sitter 解析器：给出空计划和
 		// 明确说明，而不是把每个文件记成 parse error。
-		reason := fmt.Sprintf("%s source files under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java, Ruby and C#",
+		reason := fmt.Sprintf("%s source files under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java, Ruby, C# and Swift",
 			rustLangName(lang), root)
 		if lang == model.Go {
-			reason = fmt.Sprintf("Go is the target language of this tool, not a source language; nothing under %s is analyzed. Analyze the TypeScript/JavaScript, Python, Java, Ruby or C# code instead", root)
+			reason = fmt.Sprintf("Go is the target language of this tool, not a source language; nothing under %s is analyzed. Analyze the TypeScript/JavaScript, Python, Java, Ruby, C# or Swift code instead", root)
 		}
 		report.Warnings = append(report.Warnings, reason)
 		for _, other := range otherLanguages(counts, lang, analyzable) {
@@ -251,6 +252,12 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 		if lang == model.Csharp {
 			switch name {
 			case "bin", "obj", ".vs", "TestResults", "artifacts":
+				return true
+			}
+		}
+		if lang == model.Swift {
+			switch name {
+			case ".build", ".swiftpm", "DerivedData", "Pods", "Carthage", "artifacts":
 				return true
 			}
 		}
@@ -382,7 +389,7 @@ func Analyze(root string, lang model.Lang) (Report, error) {
 	}
 	for _, other := range unsupportedLanguageList(counts, lang) {
 		report.Warnings = append(report.Warnings, fmt.Sprintf(
-			"%d %s source file(s) under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java, Ruby and C#",
+			"%d %s source file(s) under %s are not analyzable by this tool; analyze reads TypeScript/JavaScript, Python, Java, Ruby, C# and Swift",
 			other.count, rustLangName(other.lang), root))
 	}
 
@@ -667,6 +674,8 @@ func parseUnit(lang model.Lang, rel string, src []byte) (model.Unit, error) {
 		return javaparse.Parse(rel, src), nil
 	case model.Csharp:
 		return csparse.Parse(rel, src), nil
+	case model.Swift:
+		return swiftparse.Parse(rel, src), nil
 	default:
 		return langpkg.Parse(lang, rel, src)
 	}
@@ -694,6 +703,8 @@ func rustLangName(lang model.Lang) string {
 		return "php"
 	case model.Csharp:
 		return "csharp"
+	case model.Swift:
+		return "swift"
 	case model.Powershell:
 		return "powershell"
 	}
@@ -948,6 +959,8 @@ func CrateFor(lang model.Lang, name string) *crates.CrateMatch {
 		return crates.Find("java", name)
 	case model.Csharp:
 		return crates.Find("csharp", name)
+	case model.Swift:
+		return crates.Find("swift", name)
 	}
 	return nil
 }
@@ -1039,7 +1052,7 @@ func Detect(unit string) (model.Lang, error) {
 }
 
 // languageOf 按扩展名识别语言。Go/C/Kotlin/PHP/PowerShell 只能被识别，
-// analyze 目前解析 TS/JS、Python、Java、Ruby 和 C#。
+// analyze 目前解析 TS/JS、Python、Java、Ruby、C# 和 Swift。
 func languageOf(file string) (model.Lang, bool) {
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".py":
@@ -1060,6 +1073,8 @@ func languageOf(file string) (model.Lang, bool) {
 		return model.Php, true
 	case ".cs":
 		return model.Csharp, true
+	case ".swift":
+		return model.Swift, true
 	case ".ps1", ".psm1", ".psd1":
 		return model.Powershell, true
 	}
@@ -1068,7 +1083,7 @@ func languageOf(file string) (model.Lang, bool) {
 
 // analyzable 是 analyze 真正能解析为单元的语言。
 func analyzable(lang model.Lang) bool {
-	return lang == model.Ts || lang == model.Python || lang == model.Java || lang == model.Ruby || lang == model.Csharp
+	return lang == model.Ts || lang == model.Python || lang == model.Java || lang == model.Ruby || lang == model.Csharp || lang == model.Swift
 }
 
 // extensionsOf 是语言的源文件扩展名（不带点），用于统计 ignore 规则隐藏
@@ -1085,6 +1100,8 @@ func extensionsOf(lang model.Lang) []string {
 		return []string{"rb"}
 	case model.Csharp:
 		return []string{"cs"}
+	case model.Swift:
+		return []string{"swift"}
 	case model.C:
 		return []string{"c", "h"}
 	case model.Go:
@@ -1199,7 +1216,7 @@ func mostCommon(counts map[model.Lang]int, want func(model.Lang) bool) model.Lan
 }
 
 var languageOrder = []model.Lang{model.Ts, model.Python, model.C, model.Go, model.Ruby,
-	model.Java, model.Kotlin, model.Php, model.Csharp, model.Powershell}
+	model.Java, model.Kotlin, model.Php, model.Csharp, model.Swift, model.Powershell}
 
 // otherLanguages 返回未分析语言中存在的每一种及其文件数，按数量降序、
 // 语言顺序稳定排序。

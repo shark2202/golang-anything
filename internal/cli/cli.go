@@ -30,6 +30,7 @@ import (
 	"golang-anything/internal/selftest"
 	"golang-anything/internal/setup"
 	"golang-anything/internal/spec"
+	"golang-anything/internal/swiftparse"
 	"golang-anything/internal/switchunit"
 	"golang-anything/internal/version"
 	"golang-anything/internal/wholeapp"
@@ -119,11 +120,11 @@ func usage() {
 
 用法：golang-anything <命令> [参数]
 
-  analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--whole-app] [--json]
+  analyze <repo> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|swift|powershell] [--whole-app] [--json]
       列出单元、导出函数、风险和建议起点；遍历读取 .gitignore/.ignore；--whole-app 把整应用计划
       放进 JSON 的 whole_app 字段（与 rust-anything 相同）。
 
-  bridge <repo> <unit> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|powershell] [--kind c-shared|wasm] [--out DIR] [--package NAME] [--force]
+  bridge <repo> <unit> [--lang typescript|python|ruby|java|c|kotlin|php|csharp|swift|powershell] [--kind c-shared|wasm] [--out DIR] [--package NAME] [--force]
       写出带 port.go 桩和 golang-anything.json 的 Go 模块。--kind c-shared 额外生成
       cabi/（cgo C ABI 共享库，GoCall/GoFree + C 头文件）和 wrapper/（Python ctypes
       门面，保持原模块调用点 API），并构建 .so/.dylib/.dll。--kind wasm（仅
@@ -132,7 +133,7 @@ func usage() {
 
   record <port-dir> [--runs 2] [--timeout 10m] [--count 200] [--inputs FILE] [--from-tests [-- TEST-COMMAND...]]
          [--ignore-key-order] [--module FILE] [--resolve-from DIR] [--node-arg ARG]
-         [--pin-clock|--no-pin-clock] [--node PATH] [--ruby PATH] [--python PATH] [--java PATH] [--javac PATH] [--clang PATH] [--php PATH] [--pwsh PATH] [--kotlin PATH] [--dotnet PATH]
+         [--pin-clock|--no-pin-clock] [--node PATH] [--ruby PATH] [--python PATH] [--java PATH] [--javac PATH] [--clang PATH] [--php PATH] [--pwsh PATH] [--kotlin PATH] [--dotnet PATH] [--swiftc PATH]
       在生成的用例上运行原始程序，保存 cases.jsonl；--from-tests 不带命令时静态解析 pytest 字面量调用，
       带 “-- <command>” 时执行测试并捕获真实调用；
       --ignore-key-order 把“对象按键比较”写入 manifest；--module/--resolve-from/--node-arg 只用于
@@ -305,10 +306,12 @@ func parseLang(s string) (model.Lang, error) {
 		return model.Php, nil
 	case "csharp", "cs", "c#":
 		return model.Csharp, nil
+	case "swift", "sw":
+		return model.Swift, nil
 	case "powershell", "pwsh", "ps1":
 		return model.Powershell, nil
 	}
-	return "", fmt.Errorf("未知语言 %q；请使用 python、java、typescript、c、ruby、kotlin、php、csharp 或 powershell", s)
+	return "", fmt.Errorf("未知语言 %q；请使用 python、java、typescript、c、ruby、kotlin、php、csharp、swift 或 powershell", s)
 }
 
 func reorder(args []string, boolFlags ...string) []string {
@@ -596,6 +599,8 @@ func cmdBridge(args []string) int {
 		unit = javaparse.Parse(unitPath, src)
 	case model.Csharp:
 		unit = csparse.ParseWith(unitPath, src, csharpShapes)
+	case model.Swift:
+		unit = swiftparse.Parse(unitPath, src)
 	default:
 		u, err := langpkg.Parse(lang, unitPath, src)
 		if err != nil {
@@ -720,6 +725,8 @@ func cmdBridge(args []string) int {
 		sourceRoot = javaparse.SourceRoot(root, unitPath)
 	case model.Csharp:
 		sourceRoot = csparse.SourceRoot(root, unitPath)
+	case model.Swift:
+		sourceRoot = swiftparse.SourceRoot(root, unitPath)
 	default:
 		sourceRoot = langpkg.SourceRoot(lang, root, unitPath)
 	}
@@ -1096,6 +1103,7 @@ func cmdRecord(args []string) int {
 	pwsh := fs.String("pwsh", "", "pwsh 可执行文件")
 	kotlin := fs.String("kotlin", "", "kotlin 可执行文件")
 	dotnet := fs.String("dotnet", "", "dotnet 可执行文件")
+	swiftc := fs.String("swiftc", "", "swiftc 可执行文件")
 	if err := fs.Parse(reorder(left, "json", "force", "from-tests", "pin-clock", "no-pin-clock", "messages", "no-messages", "ignore-key-order", "no-ignore-key-order", "sandbox")); err != nil {
 		return 2
 	}
@@ -1157,6 +1165,7 @@ func cmdRecord(args []string) int {
 		Module:         *module, ResolveFrom: *resolveFrom, NodeArgs: nodeArgs,
 		Timeout: *timeout, Python: *python, Java: *java, Javac: *javac,
 		Node: *node, Ruby: *ruby, Clang: *clang, Php: *php, Pwsh: *pwsh, Kotlin: *kotlin, Dotnet: *dotnet,
+		Swift: *swiftc,
 	})
 	if err != nil {
 		return fail("%v", err)

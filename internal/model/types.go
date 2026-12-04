@@ -21,6 +21,7 @@ const (
 	Kotlin     Lang = "kotlin"
 	Php        Lang = "php"
 	Csharp     Lang = "csharp"
+	Swift      Lang = "swift"
 	Powershell Lang = "powershell"
 )
 

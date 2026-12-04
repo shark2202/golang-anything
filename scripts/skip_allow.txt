@@ -25,3 +25,6 @@ golang-anything/internal/profile::TestProfileJavaCommand
 golang-anything/internal/cli::TestCSharpLoop                      # dotnet not installed
 golang-anything/internal/cli::TestCSharpEffectsCatchWrongPort     # dotnet not installed
 golang-anything/internal/cli::TestCSharpLoneSurrogateIsCompared   # dotnet not installed
+
+# Swift is installed on the macOS runner; other runners skip the loop.
+golang-anything/internal/cli::TestSwiftLoop                         # swiftc not installed

@@ -1,5 +1,12 @@
 # Changelog
 
+- 新增 **Swift → Go** 支持：`internal/swiftparse` 读取顶层函数，类型映射覆盖
+  `String`、整数、`Double`/`Float`、`Bool`、optional、数组和 `[String: T]` 字典；默认参数、
+  泛型、async、`inout`、闭包、`Set`、`Character`、Foundation/自定义类型留在 Swift。
+  `record` 生成按签名分派的 Swift 驱动并编译，每个用例在独立进程里运行：trap（如 Int
+  溢出）记成 `trap: ...`，不会带走后面的用例。`bridge/analyze/diff/gate` 与 SwiftPM
+  `Package.swift` 基础支持已接入；`testdata/swift` 214/214，`TestSwiftLoop` 覆盖。
+  Swift 暂不支持 effects、bench/profile/coverage、c-shared 宿主 wrapper 和 held-out。
 - C# 的 `bridge --kind c-shared` 现在生成 P/Invoke 宿主 wrapper
   `wrapper/csharp/GolangAnything.cs`：原类的 public static 方法保留在 `<namespace>.Rust` 下，
   record/POCO 原类型、默认参数、nullable、List/Dictionary 和完整异常名都保留；运行时通过

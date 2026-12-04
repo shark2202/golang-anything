@@ -20,8 +20,8 @@
 | Rust 公共类型/项（可见） | 372 |
 | 名字匹配（name） | 99 |
 | 语义匹配（semantic） | 164 |
-| 设计适配（adapted） | 131 |
-| 目标不适用（not_applicable） | 175 |
+| 设计适配（adapted） | 144 |
+| 目标不适用（not_applicable） | 162 |
 | 内部辅助（internal） | 51 |
 | **真实缺口（gap）** | **0** |
 | 其中：未实现模块 | 0 个模块 / 0 个公共函数 |
@@ -29,8 +29,8 @@
 | Rust 字符串中的代码片段（忽略） | 151 |
 | Go 字符串中的代码片段（忽略） | 15 |
 | stale 语义别名（必须为 0） | 0 |
-| Go 导出函数/方法（按包，含重名） | 344 |
-| Go 函数/方法（含未导出） | 1603 |
+| Go 导出函数/方法（按包，含重名） | 349 |
+| Go 函数/方法（含未导出） | 1629 |
 
 ## 模块映射
 
@@ -83,7 +83,7 @@
 | `harness_powershell` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | PowerShell 用例 |
 | `harness_py` | mapped | 5 | 1 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | Python 用例 |
 | `harness_ruby` | mapped | 5 | 0 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 3 | 0 | 2 | 0 | 0 | 0 | Ruby 用例 |
-| `harness_swift` | not_applicable | 5 | 1 | — | 0 | 0 | 0 | 5 | 0 | 0 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
+| `harness_swift` | adapted | 5 | 1 | `internal/cases`, `internal/gotarget`, `internal/drivers` | 0 | 0 | 5 | 0 | 0 | 0 | Swift 录制驱动（每用例独立进程，trap 记 error）；bench/coverage 未实现 |
 | `http` | mapped | 1 | 3 | `internal/app` | 0 | 1 | 0 | 0 | 0 | 0 | HTTP 录制/回放 |
 | `lang` | mapped | 20 | 16 | `internal/lang`, `internal/model` | 3 | 9 | 7 | 0 | 1 | 0 | 语言枚举/类型方言 |
 | `lang/c` | not_applicable | 11 | 1 | — | 0 | 0 | 0 | 11 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
@@ -96,7 +96,7 @@
 | `lang/powershell` | not_applicable | 8 | 0 | — | 0 | 0 | 0 | 8 | 0 | 0 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/python` | mapped | 10 | 2 | `internal/pyparse`, `internal/model` | 1 | 7 | 2 | 0 | 0 | 0 | Python 导出/类型 |
 | `lang/ruby` | mapped | 8 | 0 | `internal/lang`, `internal/model` | 0 | 8 | 0 | 0 | 0 | 0 | Ruby 导出 |
-| `lang/swift` | not_applicable | 8 | 2 | — | 0 | 0 | 0 | 8 | 0 | 0 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
+| `lang/swift` | adapted | 8 | 2 | `internal/swiftparse`, `internal/model` | 0 | 0 | 8 | 0 | 0 | 0 | Swift 顶层函数/类型映射（默认参数、泛型、async、inout、闭包和自定义类型保留） |
 | `lang/syntax` | adapted | 9 | 0 | `internal/tsparse` | 0 | 0 | 9 | 0 | 0 | 0 | 共享的纯 Go tree-sitter AST 适配层 |
 | `lib` | mapped | 0 | 75 | `internal/cli` | 0 | 0 | 0 | 0 | 0 | 0 | crate 根/入口 |
 | `library` | mapped | 0 | 1 | `internal/app` | 0 | 0 | 0 | 0 | 0 | 0 | 库前门 |
@@ -507,13 +507,11 @@ Go：
 | `codegen_ruby` | not_applicable | 7 | Go 目标不生成 Ruby 绑定 |
 | `codegen_swift` | not_applicable | 8 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `codegen_tswire` | not_applicable | 4 | Go 目标不生成 TS wire 绑定 |
-| `harness_swift` | not_applicable | 5 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `lang/c` | not_applicable | 11 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/go` | not_applicable | 11 | Go 源语言插件对 Go 目标不适用 |
 | `lang/kotlin` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/php` | not_applicable | 6 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `lang/powershell` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
-| `lang/swift` | not_applicable | 8 | Swift 源语言尚未实现（当前 Python/Java/TS 等） |
 | `nested` | not_applicable | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
 | `path_params` | not_applicable | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
 

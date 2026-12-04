@@ -226,7 +226,8 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | Ruby | `src/lang/ruby.rs`、magnus | `internal/lang/ruby.go` + `internal/drivers/ruby.go` | ✅ 核心 |
 | Kotlin | `src/lang/kotlin.rs`、JNI | — | ❌ |
 | PHP | `src/lang/php.rs`、FFI | — | ❌ |
-| C# | `src/lang/csharp.rs`、P/Invoke | `internal/csparse` + `internal/drivers/csharp.go`（JSON 反射驱动） | ✅ 核心（纯 Go 端口；无 P/Invoke wrapper） |
+| C# | `src/lang/csharp.rs`、P/Invoke | `internal/csparse` + `internal/drivers/csharp.go` + `internal/gotarget/csharp_wrapper.go` | ✅ 核心（纯 Go 端口 + c-shared P/Invoke wrapper） |
+| Swift | `src/lang/swift.rs`、module map | `internal/swiftparse` + `internal/gotarget/swift_driver.go` | ✅ 核心（顶层函数；无宿主 wrapper） |
 | PowerShell | `src/lang/powershell.rs`、P/Invoke | — | ❌ |
 | 目标 | Rust（`Cargo.toml`、`lib.rs`、`port.rs`） | Go（`go.mod`、`port.go`，diff 直接 import） | ✅/🟡 |
 
@@ -448,12 +449,13 @@ CodeGraph 按名称匹配会命中不同概念；以下行必须按文件上下�
 | Kotlin | ❌ 待实现 | 同上 |
 | PHP | ❌ 待实现 | 同上 |
 | C# | ✅ 406/406 | `internal/csparse`、`internal/drivers/csharp.go`、`TestCSharpLoop`（需要 .NET SDK） |
+| Swift | ✅ 214/214 | `internal/swiftparse`、`internal/gotarget/swift_driver.go`、`TestSwiftLoop`（需要 swiftc） |
 | PowerShell | ❌ 待实现 | 同上 |
 | Go | ➖ 用户要求排除 | — |
 | Rust | ➖ 目标语言 | — |
 
 `--lang` 与 `record` 的运行时参数已接入；C/Kotlin/PHP/PowerShell 的解析器、录制驱动
-和 gate 尚未实现。C# 只支持纯 Go 端口，不生成 P/Invoke 宿主 wrapper。
+和 gate 尚未实现。C# 支持纯 Go 与 c-shared P/Invoke wrapper；Swift 只支持纯 Go 端口。
 
 
 ## 16. 官方案例验证（当前目标）

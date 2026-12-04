@@ -54,6 +54,7 @@ type RecordOptions struct {
 	Pwsh           string
 	Kotlin         string
 	Dotnet         string
+	Swift          string
 	// ErrorMessages 是 record --messages/--no-messages 的选择；nil 表示不改。
 	ErrorMessages *bool
 	// Module 是 TypeScript/JavaScript 单元要导入的替代模块（如构建产物），
@@ -710,6 +711,20 @@ func runDriver(m model.Manifest, work, casesIn, out string, opts RecordOptions) 
 			return fmt.Errorf("C# 驱动失败：%w\n%s", err, tail(output, 30))
 		}
 		return nil
+	case model.Swift:
+		swiftc := opts.Swift
+		if swiftc == "" {
+			path, ok := proc.FindSwift()
+			if !ok {
+				return fmt.Errorf("没有可运行的 Swift 编译器（swiftc）；Swift 单元需要 swiftc 才能 record")
+			}
+			swiftc = path
+		}
+		bin, err := prepareSwiftDriver(m, work, swiftc, opts.Timeout)
+		if err != nil {
+			return err
+		}
+		return runSwiftCases(bin, work, casesIn, out, opts)
 	}
 	return langpkg.Record(m.Lang, work, m, casesIn, out, langpkg.Options{
 		Timeout:     opts.Timeout,
@@ -801,6 +816,92 @@ func javaSources(root string) ([]string, error) {
 	return out, nil
 }
 
+// runSwiftCases 每个用例起一个进程：Swift 的 overflow/! nil 会终止整个进程，
+// 一条用例的 trap 不能带走后面的用例。没有写出结果的那条记成 trap。
+func runSwiftCases(bin, work, casesIn, out string, opts RecordOptions) error {
+	data, err := os.ReadFile(casesIn)
+	if err != nil {
+		return err
+	}
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for i, line := range lines {
+		caseFile := filepath.Join(work, fmt.Sprintf("swift-case-%d.jsonl", i))
+		part := filepath.Join(work, fmt.Sprintf("swift-out-%d.jsonl", i))
+		_ = os.Remove(part)
+		if err := os.WriteFile(caseFile, []byte(line+"\n"), 0o644); err != nil {
+			return err
+		}
+		cmd := exec.Command(bin, caseFile, part)
+		cmd.Dir = work
+		cmd.Env = append(os.Environ(), "CI=1")
+		wrapped, err := sandboxCommand(cmd, mFromWork(work), work, opts)
+		if err != nil {
+			return err
+		}
+		cmd = wrapped
+		output, runErr := proc.Run(cmd, opts.Timeout)
+		if b, err := os.ReadFile(part); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+			if _, err := f.Write(b); err != nil {
+				return err
+			}
+			if len(b) > 0 && b[len(b)-1] != '\n' {
+				if _, err := f.WriteString("\n"); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		// 没有结果：进程被 trap/信号终止，或驱动没有写文件。
+		var call struct {
+			Fn   string          `json:"fn"`
+			Args json.RawMessage `json:"args"`
+		}
+		_ = json.Unmarshal([]byte(line), &call)
+		status := "unknown"
+		if exit, ok := runErr.(*exec.ExitError); ok {
+			status = fmt.Sprintf("signal %d", exit.ExitCode())
+		}
+		if runErr == nil {
+			status = "no output"
+		}
+		trap := map[string]any{
+			"fn": call.Fn, "args": json.RawMessage(call.Args),
+			"err": "trap: stopped by " + status,
+		}
+		if len(output) > 0 && runErr != nil {
+			trap["err"] = "trap: " + tail(output, 1)
+		}
+		b, err := json.Marshal(trap)
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(append(b, '\n')); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mFromWork(work string) model.Manifest {
+	if m, err := ReadManifest(filepath.Dir(work)); err == nil {
+		return m
+	}
+	return model.Manifest{}
+}
+
 func sourceExt(l model.Lang, ext string) bool {
 	switch l {
 	case model.Python:
@@ -816,6 +917,8 @@ func sourceExt(l model.Lang, ext string) bool {
 		return ext == ".rb"
 	case model.Csharp:
 		return ext == ".cs"
+	case model.Swift:
+		return ext == ".swift"
 	}
 	return false
 }

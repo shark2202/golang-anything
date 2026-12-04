@@ -1,6 +1,6 @@
 # golang-anything
 
-把 Python、Java 和 C# 翻译成 Go，并用录制行为证明端口仍然一致。
+把 Python、Java、C# 和 Swift 翻译成 Go，并用录制行为证明端口仍然一致。
 
 `golang-anything` 遵循与 [rust-anything](https://github.com/erkamyaman/rust-anything) 相同的原则：
 原始程序始终是事实来源。`record` 在生成或指定的边界输入上运行原始程序，保存每次调用返回或
@@ -18,10 +18,11 @@ Go 端口保留原始程序的函数、参数和错误形状，因此 `diff` 能
 | Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`（Ruby 2.6.10，macOS arm64） | 251/251 条用例，gate 通过 |
 | Java | 已验证 | `testdata/java/.../TextKit.java`（OpenJDK 27，macOS arm64） | 299/299 条用例，gate 通过 |
 | C# | 已验证 | `testdata/csharp/Slug.cs`（.NET SDK 11.0.100，macOS arm64） | 406/406 条用例，gate 通过 |
+| Swift | 已验证 | `testdata/swift/Slug.swift`（Swift 6.4，macOS arm64） | 214/214 条用例，gate 通过 |
 | Whole-app CLI | 已验证 | 临时 Python CLI fixture | 7/7 录制/回放，Go 前门 7/7，drift 通过 |
 | Whole-app HTTP | 已验证 | 临时 Python HTTP fixture | 3/3 录制/回放、HTTP 前门 3/3、shadow 3 请求 0 差异 |
 
-**当前目标语言：TypeScript/JavaScript、Python、Java、C#。** Ruby 作为额外适配器保留；
+**当前目标语言：TypeScript/JavaScript、Python、Java、C#、Swift。** Ruby 作为额外适配器保留；
 C、Kotlin、PHP、PowerShell 不在当前目标，`--lang` 接受名字但会明确报“尚不支持”。
 
 C# 单元是 public 类（或 record/struct）的 **public static 方法**，与 rust-anything 的
@@ -34,7 +35,14 @@ C# 插件同口径：实例方法、泛型、async、`ref`/`out`/`in`、`params`
 `PackageReference`/`ProjectReference` 编进一个临时控制台驱动（缺少的设置从
 `Directory.Build.props` 继承，没有 `Version` 的包从 `Directory.Packages.props` 取版本），
 再用反射调用导出的静态方法；省略的尾参按 C#
-默认值写回录制，因此 Go 端口收到的是原程序实际使用的那组参数。C# 既可生成纯 Go 端口，也可
+默认值写回录制，因此 Go 端口收到的是原程序实际使用的那组参数。Swift 单元是顶层函数：`String`、整数、`Double`/`Float`、`Bool`、optional、数组和
+`[String: T]` 字典可桥接；`throws` 的错误按类型比较，`Int` 溢出等 trap 记成 `trap: ...`，
+端口返回同类型错误即可匹配。默认参数、泛型、async、`inout`、闭包、`Set`、`Character`、
+Foundation 类型和自定义类型留在 Swift，并在 `kept` 里说明。`record` 需要 `swiftc`；每个
+用例在独立进程里运行，一条 trap 不会带走后面的用例。Swift 只支持纯 Go 端口，不生成宿主
+wrapper，也没有 bench/profile/coverage。
+
+C# 既可生成纯 Go 端口，也可
 `bridge --kind c-shared` 生成 `wrapper/csharp/GolangAnything.cs`：原类的 public static 方法保留
 在 `<namespace>.Rust` 下，通过 P/Invoke 调用 GoCall/GoFree（设置 `GOLANG_ANYTHING_LIB` 或把共享库
 放在程序目录旁）。`enable`/`disable`/`shadow`、`package` 宿主安装、`--batch` 与 held-out 输入
@@ -559,7 +567,7 @@ JSON 无法表达 NaN、Infinity、-0 或 bytes，所以值使用标记，与 ru
 - **浮点**默认精确匹配；传 `--float-tolerance` 才允许误差；NaN、Infinity 和 -0 按值比较。
 - **性能**：`bench` 的结果依函数、运行时和机器而定；不要预设 Go 一定更快或更慢，以实测为准。
 - **无法建模的值**（自定义类、集合、孤立代理项）录制为 `$repr`，`diff` 跳过。
-- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial；error-path 从源码扫描 raise/throw，并用录制失败用例作证据；前门可写 fallback journal，`obligations fallbacks` 分类并可用 `--write`/`--inputs` 处理，`app lift` 要求义务账本 standing；C# 支持 record/普通类作为 JSON 对象，以及 c-shared P/Invoke 宿主 wrapper，但不支持 `--batch`、switch/shadow、package 宿主安装与 held-out 输入；`go` 是引导式闭环，
+- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；Swift 只覆盖顶层函数与基础类型，没有 effects/bench/profile/coverage，且默认参数等留在 Swift；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial；error-path 从源码扫描 raise/throw，并用录制失败用例作证据；前门可写 fallback journal，`obligations fallbacks` 分类并可用 `--write`/`--inputs` 处理，`app lift` 要求义务账本 standing；C# 支持 record/普通类作为 JSON 对象，以及 c-shared P/Invoke 宿主 wrapper，但不支持 `--batch`、switch/shadow、package 宿主安装与 held-out 输入；Swift 只支持纯 Go 端口，默认参数/泛型/async/inout/闭包/Foundation 类型和自定义类型留在 Swift；`go` 是引导式闭环，
   port.go 仍需用户/agent 编写；S2 已为 Java/Node 生成 JNA/ffi-napi 原生宿主 wrapper
   并回放（SUB1/2/3-JAVA、SUB1/2/3-NODE），S3 的 `enable`/`disable`/单元级 `shadow`
   已覆盖 Python/Java/Node c-shared 单元（SUB4/5/6 与宿主条目），S4 的 `package`

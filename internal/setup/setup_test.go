@@ -105,7 +105,7 @@ func TestSetupInstallsWorkflowSkill(t *testing.T) {
 	if !bytes.Contains(b, []byte("golang-anything")) || !bytes.Contains(b, []byte("gate")) {
 		t.Fatalf("skill = %s", b)
 	}
-	for _, name := range []string{"whole-app.md", "new-app.md", filepath.Join("languages", "csharp.md"), filepath.Join("languages", "typescript.md")} {
+	for _, name := range []string{"whole-app.md", "new-app.md", filepath.Join("languages", "csharp.md"), filepath.Join("languages", "swift.md"), filepath.Join("languages", "typescript.md")} {
 		if _, err := os.Stat(filepath.Join(filepath.Dir(path), name)); err != nil {
 			t.Fatalf("%s 未安装：%v", name, err)
 		}

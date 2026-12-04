@@ -1,6 +1,6 @@
 # 当前语言覆盖对齐
 
-范围：**Python、Java、JavaScript/TypeScript、C#**。Ruby 作为额外适配器保留；C、Kotlin、PHP、PowerShell 不在当前目标。
+范围：**Python、Java、JavaScript/TypeScript、C#、Swift**。Ruby 作为额外适配器保留；C、Kotlin、PHP、PowerShell 不在当前目标。
 
 ## 状态
 
@@ -32,8 +32,11 @@ TestOfficialFuse            PASS
   默认参数只展开自包含表达式（字面量、运算、数组/对象、确定性内置调用）；依赖原模块
   运行时的默认值需显式传参。WASM 后端的 enable/disable/单元 shadow 与 c-shared 一致。
 - C#：只有 public 类的 public static 方法进入单元；实例方法、泛型、async、`ref`/`out`/`in`、
-  `params`、委托、元组、`decimal`、`char` 和自定义 record/class 类型保留。只支持纯 Go 端口
-  （`--kind c-shared`、`enable`/`disable`/`shadow`、`package`、held-out 不适用）。
+  `params`、委托、元组、`decimal`、`char` 和自定义 record/class 类型保留。支持纯 Go 和
+  c-shared P/Invoke wrapper；`enable`/`disable`/`shadow`、`package`、held-out 不适用。
+- Swift：只覆盖顶层函数和基础类型；默认参数、泛型、async/inout/闭包/Set/Character/
+  Foundation/自定义类型保留。trap 与端口返回的 `trap: ...` 错误按类型匹配；没有 effects、
+  bench/profile/coverage、c-shared 和 held-out。
 - 四种语言都要求 original runtime 可用；缺失时对应测试跳过（C# 需要 .NET SDK）。
 - 端口做 Unicode 大小写时用 `golang.org/x/text/cases`（`cases.Lower/Upper(language.Und)`）：
   Go 标准库的 `strings.ToLower/ToUpper` 不做 final sigma（`ΣΊΣΥΦΟΣ` -> `σίσυφος`）和

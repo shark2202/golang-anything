@@ -122,6 +122,8 @@ func isManifestFor(lang model.Lang, name string) bool {
 		return name == "Gemfile" || strings.HasSuffix(name, ".gemspec")
 	case model.Csharp:
 		return strings.HasSuffix(strings.ToLower(name), ".csproj")
+	case model.Swift:
+		return name == "Package.swift"
 	}
 	return false
 }
@@ -157,6 +159,10 @@ func defaultSrcRoot(root, dir string, lang model.Lang) string {
 	case model.Csharp:
 		// C# 源文件分布在项目目录下，没有固定的 src 子目录。
 		return dir
+	case model.Swift:
+		if exists(join("Sources")) {
+			return join("Sources")
+		}
 	default:
 		if exists(join("src")) {
 			return join("src")
@@ -200,6 +206,8 @@ func readManifest(path, name string, pkg *packageInfo) {
 	default:
 		if strings.HasSuffix(strings.ToLower(name), ".csproj") {
 			readCsharpProject(path, text, pkg)
+		} else if name == "Package.swift" {
+			readSwiftPackage(text, pkg)
 		} else if strings.HasSuffix(name, ".gemspec") {
 			pkg.Name = strings.TrimSuffix(name, ".gemspec")
 			deps, dev := gemNames(text)
@@ -330,6 +338,23 @@ func csharpBuildOnly(name string) bool {
 		}
 	}
 	return false
+}
+
+var swiftPackageNameRe = regexp.MustCompile(`name\s*:\s*"([^"]+)"`)
+var swiftPackageURLRe = regexp.MustCompile(`\.package\s*\(\s*(?:name\s*:\s*"[^"]+"\s*,\s*)?url\s*:\s*"([^"]+)"`)
+
+func readSwiftPackage(text string, pkg *packageInfo) {
+	if m := swiftPackageNameRe.FindStringSubmatch(text); len(m) > 1 && pkg.Name == "" {
+		pkg.Name = m[1]
+	}
+	for _, m := range swiftPackageURLRe.FindAllStringSubmatch(text, -1) {
+		url := strings.TrimSuffix(m[1], "/")
+		name := url[strings.LastIndex(url, "/")+1:]
+		name = strings.TrimSuffix(name, ".git")
+		if name != "" {
+			pkg.Deps = append(pkg.Deps, name)
+		}
+	}
 }
 
 func readPackageJSON(text string, pkg *packageInfo) {

@@ -681,3 +681,102 @@ func ParseRubyType(expr string) Type {
 	}
 	return Type{Kind: Any, Opaque: s}
 }
+
+// ParseSwiftType 把 Swift 类型映射到方言。整数与 rust-anything 的 Swift 插件
+// 一样按 64 位承载；无符号 64 位、Set、Character、Foundation 类型和自定义类型
+// 留在 Swift。
+func ParseSwiftType(expr string) Type {
+	s := strings.TrimSpace(expr)
+	if s == "" {
+		return Type{Kind: Any}
+	}
+	s = strings.TrimPrefix(s, "Swift.")
+	if strings.Contains(s, "->") {
+		return Type{Kind: Any, Opaque: s}
+	}
+	if strings.HasPrefix(s, "inout ") || strings.HasPrefix(s, "some ") || strings.HasPrefix(s, "any ") {
+		return Type{Kind: Any, Opaque: s}
+	}
+	if strings.HasSuffix(s, "?") || strings.HasSuffix(s, "!") {
+		e := ParseSwiftType(s[:len(s)-1])
+		return Type{Kind: Optional, Elem: &e}
+	}
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		inner := strings.TrimSpace(s[1 : len(s)-1])
+		if i := swiftTopLevelColon(inner); i >= 0 {
+			k := ParseSwiftType(inner[:i])
+			v := ParseSwiftType(inner[i+1:])
+			if k.Kind != String {
+				return Type{Kind: Any, Opaque: s}
+			}
+			return Type{Kind: Map, Key: &k, Elem: &v}
+		}
+		e := ParseSwiftType(inner)
+		return Type{Kind: List, Elem: &e}
+	}
+	if strings.HasPrefix(s, "(") {
+		if s == "()" {
+			return Type{Kind: Void}
+		}
+		return Type{Kind: Any, Opaque: s}
+	}
+	name, args := SplitGeneric(s)
+	switch name {
+	case "Void", "Never":
+		return Type{Kind: Void}
+	case "String":
+		return Type{Kind: String}
+	case "Int", "Int64", "Int32", "Int16", "Int8", "UInt32", "UInt16", "UInt8":
+		return Type{Kind: Int64}
+	case "UInt", "UInt64":
+		return Type{Kind: Any, Opaque: s}
+	case "Double", "Float64":
+		return Type{Kind: Float64}
+	case "Float", "Float32":
+		return Type{Kind: Float32}
+	case "Bool":
+		return Type{Kind: Bool}
+	case "Optional":
+		if len(args) == 1 {
+			e := ParseSwiftType(args[0])
+			return Type{Kind: Optional, Elem: &e}
+		}
+		return Type{Kind: Optional, Elem: &Type{Kind: Any}}
+	case "Array", "ContiguousArray":
+		if len(args) == 0 {
+			return Type{Kind: List, Elem: &Type{Kind: Any}}
+		}
+		e := ParseSwiftType(args[0])
+		return Type{Kind: List, Elem: &e}
+	case "Dictionary":
+		if len(args) < 2 {
+			return Type{Kind: Map, Key: &Type{Kind: String}, Elem: &Type{Kind: Any}}
+		}
+		k := ParseSwiftType(args[0])
+		v := ParseSwiftType(args[1])
+		if k.Kind != String {
+			return Type{Kind: Any, Opaque: s}
+		}
+		return Type{Kind: Map, Key: &k, Elem: &v}
+	}
+	return Type{Kind: Any, Opaque: s}
+}
+
+func swiftTopLevelColon(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '[', '<', '(':
+			depth++
+		case ']', '>', ')':
+			if depth > 0 {
+				depth--
+			}
+		case ':':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}

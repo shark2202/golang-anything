@@ -55,7 +55,7 @@ The original is the source of truth. Fix the port, never the recording.
   are returned as `error` (`fmt.Errorf("TypeName: message")`), never panics.
 - Before writing a port, read the file for the unit's language: [typescript.md](languages/typescript.md)
   (TS and JS), [python.md](languages/python.md), [java.md](languages/java.md),
-  [ruby.md](languages/ruby.md), [csharp.md](languages/csharp.md).
+  [ruby.md](languages/ruby.md), [csharp.md](languages/csharp.md), [swift.md](languages/swift.md).
 - C# is the widest case: public static methods of public classes, `record` needs the .NET SDK,
   omitted optional arguments are written back with their C# default, and public
   records/plain classes cross as JSON objects (`map[string]any`). Its language file has the full

@@ -520,6 +520,7 @@ extra_na = {
         "pwsh": "Go 扩展：覆盖宿主运行时路径",
         "kotlin": "Go 扩展：覆盖宿主运行时路径",
         "dotnet": "Go 扩展：覆盖宿主运行时路径",
+        "swiftc": "Go 扩展：Swift 编译器路径（5.1.0 基线没有 Swift 录制参数）",
     },
     "fuzz": {
         "generator": "Go 已实现后续版本的 --generator；对照 5.1.0 基线是扩展",

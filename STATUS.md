@@ -14,6 +14,7 @@
 | Ruby | 已验证 | `testdata/ruby/textkit/slug.rb`，macOS arm64，Ruby 2.6.10，Go 1.26.11 | 251/251 条用例，gate 通过 |
 | Java | 已验证 | `testdata/java/demo/src/main/java/com/example/TextKit.java`，macOS arm64，Homebrew OpenJDK 27，Go 1.26.11 | 299/299 条用例，gate 通过 |
 | C# | 已验证 | `testdata/csharp/Slug.cs`，macOS arm64，.NET SDK 11.0.100，Go 1.26.11 | 406/406 条用例，gate 通过 |
+| Swift | 已验证 | `testdata/swift/Slug.swift`，macOS arm64，Swift 6.4，Go 1.26.11 | 214/214 条用例，gate 通过 |
 | 类/实例方法（Python/Java/TS） | 已验证 | `testdata/sub6/{python,java,ts}`，macOS arm64，Python 3.9.6、Node 24.21.0、OpenJDK 27，Go 1.26.11 | 原调用点逐字节一致；构造/实例方法/字段 property、字符串枚举、`dict[str,list]`/`Map<string,T[]>`/`List<String>`；句柄 release/finalizer/Cleaner 与同句柄并发 |
 
 字符串语料与 rust-anything 的 `STRINGS` 对齐（含 `straße`、`İstanbul`、`ΣΊΣΥΦΟΣ`、
@@ -41,7 +42,7 @@ wrapper（`<namespace>.Rust`，保留原 static 方法签名）；
 | Python | CPython 3.13 `colorsys.py` | PSF-2.0 | 246 | 246/246，gate 通过 |
 | Java | JDK 21 `Jdk.java` facade | rust-anything 官方案例 | 392 | 392/392，gate 通过 |
 
-测试：`TestCSharpLoop` 覆盖 C# 的 bridge/record/diff/gate；`TestOfficialVercelMS`、
+测试：`TestCSharpLoop` 覆盖 C# 的 bridge/record/diff/gate；`TestSwiftLoop` 覆盖 Swift 的顶层函数、optional/list/dict/throws 和 overflow trap；`TestOfficialVercelMS`、
 `TestOfficialFuse`、`TestOfficialColorsys`、`TestOfficialJDK`；前三者同时运行 `bench --min-ms 10`。选择理由和复现命令见
 [`testdata/real/README.md`](testdata/real/README.md)。
 
@@ -183,7 +184,7 @@ WASM 构建在运行 `go build -o` 前把端口目录变成绝对路径，避免
 
 ## 当前语言覆盖
 
-Python、Java、JS/TS、C# 的 analyze/bridge/record/diff/gate 已对齐并通过测试；边界见
+Python、Java、JS/TS、C#、Swift 的 analyze/bridge/record/diff/gate 已对齐并通过测试；边界见
 `LANGUAGE_ALIGNMENT.md`。Ruby 额外保留；其他语言不在当前目标。C# 不支持实例类、自定义
 record/class 参数、c-shared 宿主 wrapper、switch/shadow、package 和 held-out 输入。
 

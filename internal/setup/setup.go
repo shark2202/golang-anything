@@ -36,6 +36,9 @@ var langRuby []byte
 //go:embed skill/languages/csharp.md
 var langCSharp []byte
 
+//go:embed skill/languages/swift.md
+var langSwift []byte
+
 var skillFiles = []struct {
 	name string
 	data []byte
@@ -48,6 +51,7 @@ var skillFiles = []struct {
 	{filepath.Join("languages", "java.md"), langJava},
 	{filepath.Join("languages", "ruby.md"), langRuby},
 	{filepath.Join("languages", "csharp.md"), langCSharp},
+	{filepath.Join("languages", "swift.md"), langSwift},
 }
 
 // Options 配置 setup。

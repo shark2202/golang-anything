@@ -17,8 +17,10 @@ type Param struct {
 	// 只保存能直接写回的简单字面量；其他表达式留空。
 	Default  string `json:"default,omitempty"`
 	Variadic bool   `json:"variadic,omitempty"`
-	// Native 是源语言的参数类型拼写（目前 C# 用来生成宿主 wrapper 的原签名）。
+	// Native 是源语言的参数类型拼写（C#/Swift 用来生成宿主 wrapper 或录制驱动）。
 	Native string `json:"native,omitempty"`
+	// Label 是 Swift 的外部参数标签；空表示 `_`。
+	Label string `json:"label,omitempty"`
 }
 
 // Func 是单元中一个导出的函数，已映射到类型方言。

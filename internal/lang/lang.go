@@ -24,6 +24,7 @@ type Options struct {
 	Pwsh    string
 	Kotlin  string
 	Dotnet  string
+	Swift   string
 	// Pin 与 PinDir 固定原始运行时的时钟和随机种子；目前 Node 驱动使用。
 	Pin    *pin.Config
 	PinDir string

@@ -17,6 +17,8 @@ func syntaxError(lang model.Lang, text string) bool {
 		return grammarError(tsparse.Java, text)
 	case model.Csharp:
 		return grammarError(tsparse.CSharp, text)
+	case model.Swift:
+		return grammarError(tsparse.Swift, text)
 	case model.Ts:
 		// The caller has only model.Ts for both TypeScript and JavaScript.
 		// Report an error only when every candidate grammar rejects the file,
@@ -60,6 +62,8 @@ func coarseSyntaxErrorFor(grammar tsparse.Lang, text string) bool {
 		return !balancedDelimiters(text, model.Java)
 	case tsparse.CSharp:
 		return !balancedDelimiters(text, model.Csharp)
+	case tsparse.Swift:
+		return !balancedDelimiters(text, model.Swift)
 	}
 	return false
 }

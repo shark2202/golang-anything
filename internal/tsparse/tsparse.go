@@ -17,6 +17,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars/java"
 	"github.com/odvcencio/gotreesitter/grammars/javascript"
 	"github.com/odvcencio/gotreesitter/grammars/python"
+	"github.com/odvcencio/gotreesitter/grammars/swift"
 	"github.com/odvcencio/gotreesitter/grammars/tsx"
 	"github.com/odvcencio/gotreesitter/grammars/typescript"
 )
@@ -34,6 +35,7 @@ const (
 	JavaScript
 	TSX
 	CSharp
+	Swift
 )
 
 // Language returns the grammar for lang.
@@ -51,6 +53,8 @@ func (l Lang) Language() *gotreesitter.Language {
 		return tsx.Language()
 	case CSharp:
 		return c_sharp.Language()
+	case Swift:
+		return swift.Language()
 	}
 	return nil
 }
@@ -69,6 +73,8 @@ func (l Lang) String() string {
 		return "tsx"
 	case CSharp:
 		return "csharp"
+	case Swift:
+		return "swift"
 	}
 	return "unknown"
 }

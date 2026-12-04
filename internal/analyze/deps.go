@@ -60,7 +60,8 @@ func classifyFile(rel string, lang model.Lang) sourceKind {
 			strings.HasSuffix(origBase, "Tests.java"),
 			strings.HasSuffix(origBase, "IT.java"),
 			strings.HasSuffix(origBase, "Test.cs"),
-			strings.HasSuffix(origBase, "Tests.cs"):
+			strings.HasSuffix(origBase, "Tests.cs"),
+			strings.HasSuffix(origBase, "Tests.swift"):
 			test = true
 		}
 	}
@@ -110,6 +111,8 @@ func importsOf(lang model.Lang, rel string, src []byte) []importRef {
 			out = append(out, importRef{spec: spec})
 		}
 		return out
+	case model.Swift:
+		return swiftImports(string(src))
 	}
 	return nil
 }
@@ -172,6 +175,22 @@ func isPyIdent(s string) bool {
 		return false
 	}
 	return true
+}
+
+func swiftImports(source string) []importRef {
+	var out []importRef
+	for _, raw := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		line = strings.TrimPrefix(line, "@testable ")
+		if !strings.HasPrefix(line, "import ") {
+			continue
+		}
+		spec := strings.TrimSpace(strings.TrimPrefix(line, "import "))
+		if spec != "" {
+			out = append(out, importRef{spec: strings.SplitN(spec, ".", 2)[0]})
+		}
+	}
+	return out
 }
 
 func javaImports(source string) []importRef {
@@ -298,6 +317,8 @@ func (r *resolver) resolve(from string, u unitMeta, ref importRef) resolution {
 		return r.resolveRuby(from, ref.spec)
 	case model.Csharp:
 		return r.resolveCsharp(ref.spec)
+	case model.Swift:
+		return r.resolveSwift(from, ref.spec)
 	}
 	return resolution{}
 }
@@ -461,6 +482,36 @@ func (r *resolver) javaModule(spec string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+var swiftSystemModules = map[string]bool{
+	"Swift": true, "Foundation": true, "FoundationEssentials": true, "FoundationNetworking": true,
+	"Dispatch": true, "Darwin": true, "Glibc": true, "Musl": true, "WinSDK": true,
+	"CoreFoundation": true, "os": true, "Combine": true, "Observation": true, "RegexBuilder": true,
+	"Synchronization": true, "XCTest": true, "Testing": true,
+}
+
+func (r *resolver) resolveSwift(from, spec string) resolution {
+	if swiftSystemModules[spec] {
+		return resolution{platform: true}
+	}
+	spec = strings.SplitN(spec, ".", 2)[0]
+	for base := spec; base != ""; base = path.Dir(base) {
+		prefix := "Sources/" + base + "/"
+		for name, i := range r.byPath {
+			if strings.HasPrefix(name, strings.ToLower(prefix)) {
+				return resolution{unit: i, internal: true, resolved: true}
+			}
+		}
+		if base == path.Dir(from) || base == "." {
+			break
+		}
+	}
+	external := spec
+	if p, ok := crates.LongestPrefix("swift", spec); ok {
+		external = p
+	}
+	return resolution{external: external, resolved: true}
 }
 
 func (r *resolver) resolveCsharp(spec string) resolution {
