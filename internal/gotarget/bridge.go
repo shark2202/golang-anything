@@ -464,7 +464,7 @@ const wireifySource = `func wireify(v any) any {
 // PYTHONPATH 前置替换而不改调用点）；Java/TypeScript 单元生成
 // JNA/ffi-napi wrapper，放在 wrapper/ 下并保留原始模块路径。
 func wrapperFiles(m model.Manifest) (map[string]string, error) {
-	if m.Lang == model.Java || m.Lang == model.Ts {
+	if m.Lang == model.Java || m.Lang == model.Ts || m.Lang == model.Csharp {
 		files, err := hostWrapperFiles(m)
 		if err != nil {
 			return nil, err

@@ -584,9 +584,6 @@ func cmdBridge(args []string) int {
 	if kind == "wasm" && lang != model.Ts {
 		return fail("--kind wasm 只支持 TypeScript/JavaScript 单元；%s 是 %s", unitPath, lang)
 	}
-	if lang == model.Csharp && kind == "c-shared" {
-		return fail("C# 单元不支持 --kind c-shared：Go 目标是直接 import 生成的 Go 代码，不生成 C# P/Invoke 宿主 wrapper；去掉 --kind 使用纯 Go 端口")
-	}
 	var unit model.Unit
 	var csharpShapes map[string]csparse.Shape
 	if lang == model.Csharp {

@@ -2,8 +2,11 @@
 
 A unit is the public static methods of public classes. `record` compiles the unit's project into
 a temporary console driver and calls the methods by reflection, so the .NET SDK is needed
-(`--dotnet PATH` when it is not on PATH). C# supports pure Go ports only: no `bridge --kind
-c-shared`, `--batch`, `shadow`, `enable`/`disable`, `package` or held-out inputs.
+(`--dotnet PATH` when it is not on PATH). `bridge --kind c-shared` also generates
+`wrapper/csharp/GolangAnything.cs`, keeping the original classes and static methods under
+`<namespace>.Rust` and calling the Go library through P/Invoke (set `GOLANG_ANYTHING_LIB` or put
+the library next to the program). `--batch`, `shadow`, `enable`/`disable`, `package` and held-out
+inputs do not apply.
 
 ## Constructs
 

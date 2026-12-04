@@ -93,7 +93,7 @@ func ParseWith(relPath string, src []byte, shapes map[string]Shape) model.Unit {
 				typ := shapeType(p.Type, shapes)
 				fn.Params = append(fn.Params, model.Param{
 					Name: p.Name, Type: typ, HasDefault: p.HasDefault,
-					Default: p.Default, Variadic: p.Variadic,
+					Default: p.Default, Variadic: p.Variadic, Native: p.Type,
 				})
 			}
 			if fn.Kept == "" {
@@ -105,6 +105,7 @@ func ParseWith(relPath string, src []byte, shapes map[string]Shape) model.Unit {
 				r := shapeType(m.Return, shapes)
 				if r.Kind != model.Void {
 					fn.Results = append(fn.Results, r)
+					fn.NativeResults = append(fn.NativeResults, strings.TrimSpace(m.Return))
 				}
 			}
 			unit.Funcs = append(unit.Funcs, fn)

@@ -295,6 +295,8 @@ func wrapperSourcePath(port string, m model.Manifest) (string, error) {
 			dir = filepath.ToSlash(filepath.Join(dir, strings.ReplaceAll(pkg, ".", "/")))
 		}
 		rel = filepath.ToSlash(filepath.Join(dir, class+".java"))
+	case model.Csharp:
+		rel = filepath.ToSlash(filepath.Join(WrapperDir, "csharp", "GolangAnything.cs"))
 	case model.Ts:
 		dir := "node"
 		if m.Kind == "wasm" {

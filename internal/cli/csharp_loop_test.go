@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -195,5 +196,85 @@ func Value() (string, error) { return "�", nil }
 	}
 	if code := run(t, "diff", port); code == 0 {
 		t.Fatal("diff skipped a lone-surrogate case instead of comparing it")
+	}
+}
+
+// The c-shared host wrapper keeps the original class API under <namespace>.Rust
+// and calls the Go library through P/Invoke. Compile and run it for real.
+func TestCSharpCSharedWrapper(t *testing.T) {
+	dotnet, ok := proc.FindDotnet()
+	if !ok {
+		t.Skip("no .NET SDK (dotnet)")
+	}
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "Math2.csproj"), []byte(`<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup></Project>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "Math2.cs"), []byte(`namespace Acme;
+public record Point(int X, int Y);
+public static class Math2
+{
+    public static int Add(int a, int b) => a + b;
+    public static Point Move(Point p, int dx, int dy) => p with { X = p.X + dx, Y = p.Y + dy };
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port := filepath.Join(dir, "port")
+	if code := run(t, "bridge", repo, "Math2.cs", "--kind", "c-shared", "--out", port); code != 0 {
+		t.Fatalf("bridge 退出码 = %d", code)
+	}
+	if err := os.WriteFile(filepath.Join(port, "port.go"), []byte(`package math2
+
+func Add(a int32, b int32) (int32, error) { return a + b, nil }
+
+func Move(p map[string]any, dx int32, dy int32) (map[string]any, error) {
+	return map[string]any{"X": p["X"].(int64) + int64(dx), "Y": p["Y"].(int64) + int64(dy)}, nil
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(t, "build", port, "--kind", "c-shared"); code != 0 {
+		t.Fatalf("build 退出码 = %d", code)
+	}
+	host := filepath.Join(dir, "host")
+	if err := os.MkdirAll(host, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(port, "wrapper", "csharp", "GolangAnything.cs")
+	proj := "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><LangVersion>latest</LangVersion><RollForward>Major</RollForward><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>\n  <ItemGroup>\n" +
+		"    <Compile Include=\"" + wrapper + "\" />\n    <Compile Include=\"" + filepath.Join(repo, "Math2.cs") + "\" />\n    <Compile Include=\"Program.cs\" />\n  </ItemGroup>\n</Project>\n"
+	if err := os.WriteFile(filepath.Join(host, "Host.csproj"), []byte(proj), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(host, "Program.cs"), []byte(`using System;
+var sum = Acme.Rust.Math2.Add(2, 3);
+var moved = Acme.Rust.Math2.Move(new Acme.Point(1, 2), 3, 4);
+Console.WriteLine($"{sum} {moved.X} {moved.Y}");
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib := filepath.Join(port, "libmath2.dylib")
+	if _, err := os.Stat(lib); err != nil {
+		lib = filepath.Join(port, "libmath2.so")
+	}
+	cmd := exec.Command(dotnet, "run", "--project", "Host.csproj")
+	cmd.Dir = host
+	cmd.Env = append(os.Environ(),
+		"GOLANG_ANYTHING_LIB="+lib,
+		"DOTNET_ROLL_FORWARD=Major",
+		"DOTNET_CLI_TELEMETRY_OPTOUT=1",
+		"DOTNET_NOLOGO=1",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("dotnet run: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "5 4 6" {
+		t.Fatalf("wrapper output = %q", got)
 	}
 }

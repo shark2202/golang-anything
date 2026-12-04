@@ -1,5 +1,10 @@
 # Changelog
 
+- C# 的 `bridge --kind c-shared` 现在生成 P/Invoke 宿主 wrapper
+  `wrapper/csharp/GolangAnything.cs`：原类的 public static 方法保留在 `<namespace>.Rust` 下，
+  record/POCO 原类型、默认参数、nullable、List/Dictionary 和完整异常名都保留；运行时通过
+  `GoCall`/`GoFree` 调用共享库，`GOLANG_ANYTHING_LIB` 或程序目录旁的库文件都能加载。
+  `TestCSharpCSharedWrapper` 用 dotnet 真正编译并调用 Add/Move（record 参数与返回值）。
 - `profile` 增加 Ruby：通过 `RUBYOPT=-r` 载入 TracePoint tracer，记录主线程每个
   Ruby 方法调用的 inclusive/self 时间，按 cum 排序输出；`--lang ruby` 与 `ruby ...`
   命令都可用，`notes` 说明只追踪主线程且会拖慢程序。`TestProfileRubyCommand` 覆盖。

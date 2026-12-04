@@ -16,6 +16,8 @@ func hostWrapperFiles(m model.Manifest) (map[string]string, error) {
 	switch m.Lang {
 	case model.Java:
 		return javaWrapperFiles(m)
+	case model.Csharp:
+		return csharpWrapperFiles(m)
 	case model.Ts:
 		return nodeWrapperFiles(m)
 	}

@@ -17,20 +17,24 @@ type Param struct {
 	// 只保存能直接写回的简单字面量；其他表达式留空。
 	Default  string `json:"default,omitempty"`
 	Variadic bool   `json:"variadic,omitempty"`
+	// Native 是源语言的参数类型拼写（目前 C# 用来生成宿主 wrapper 的原签名）。
+	Native string `json:"native,omitempty"`
 }
 
 // Func 是单元中一个导出的函数，已映射到类型方言。
 type Func struct {
-	Name     string  `json:"name"`     // 源名称
-	GoName   string  `json:"goName"`   // 端口声明的 Go 标识符
-	Params   []Param `json:"params"`   // 无参数时为 nil
-	Results  []Type  `json:"results"`  // 成功结果，不含尾部 error
-	Fallible bool    `json:"fallible"` // 端口返回尾部 error
-	Static   bool    `json:"static,omitempty"`
-	Receiver string  `json:"receiver,omitempty"` // Java 类或 Python 模块
-	Doc      string  `json:"doc,omitempty"`
-	Line     int     `json:"line,omitempty"`
-	Kept     string  `json:"kept,omitempty"` // 非空：留在源语言
+	Name    string  `json:"name"`    // 源名称
+	GoName  string  `json:"goName"`  // 端口声明的 Go 标识符
+	Params  []Param `json:"params"`  // 无参数时为 nil
+	Results []Type  `json:"results"` // 成功结果，不含尾部 error
+	// NativeResults 是源语言的返回类型拼写，与 Results 一一对应。
+	NativeResults []string `json:"nativeResults,omitempty"`
+	Fallible      bool     `json:"fallible"` // 端口返回尾部 error
+	Static        bool     `json:"static,omitempty"`
+	Receiver      string   `json:"receiver,omitempty"` // Java 类或 Python 模块
+	Doc           string   `json:"doc,omitempty"`
+	Line          int      `json:"line,omitempty"`
+	Kept          string   `json:"kept,omitempty"` // 非空：留在源语言
 	// Async 表示源函数是异步的。Go 端口仍是同步函数；回桥把结果放进
 	// 任务，宿主 wrapper 返回 Promise / awaitable / CompletableFuture。
 	Async bool `json:"async,omitempty"`

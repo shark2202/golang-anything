@@ -34,9 +34,11 @@ C# 插件同口径：实例方法、泛型、async、`ref`/`out`/`in`、`params`
 `PackageReference`/`ProjectReference` 编进一个临时控制台驱动（缺少的设置从
 `Directory.Build.props` 继承，没有 `Version` 的包从 `Directory.Packages.props` 取版本），
 再用反射调用导出的静态方法；省略的尾参按 C#
-默认值写回录制，因此 Go 端口收到的是原程序实际使用的那组参数。C# 只支持纯 Go 端口：
-`bridge --kind c-shared` 会明确拒绝，因为 Go 目标不生成 C# P/Invoke 宿主 wrapper；
-`enable`/`disable`/`shadow`、`package`、`--batch` 与 held-out 输入同样不适用于 C#。错误按
+默认值写回录制，因此 Go 端口收到的是原程序实际使用的那组参数。C# 既可生成纯 Go 端口，也可
+`bridge --kind c-shared` 生成 `wrapper/csharp/GolangAnything.cs`：原类的 public static 方法保留
+在 `<namespace>.Rust` 下，通过 P/Invoke 调用 GoCall/GoFree（设置 `GOLANG_ANYTHING_LIB` 或把共享库
+放在程序目录旁）。`enable`/`disable`/`shadow`、`package` 宿主安装、`--batch` 与 held-out 输入
+不适用于 C#。错误按
 .NET 的完整类型名记录（如 `System.ArgumentException`，嵌套类型用 `+`），与 rust-anything
 的 C# 插件一致。所有支持语言的录用例都带 `post`：`diff` 比较调用写出的标准输出和调用后的参数（列表、
 map 或 record 被改成另一组值），因此只返回值、却丢掉打印或原地修改的端口会被拒绝。
@@ -557,7 +559,7 @@ JSON 无法表达 NaN、Infinity、-0 或 bytes，所以值使用标记，与 ru
 - **浮点**默认精确匹配；传 `--float-tolerance` 才允许误差；NaN、Infinity 和 -0 按值比较。
 - **性能**：`bench` 的结果依函数、运行时和机器而定；不要预设 Go 一定更快或更慢，以实测为准。
 - **无法建模的值**（自定义类、集合、孤立代理项）录制为 `$repr`，`diff` 跳过。
-- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial；error-path 从源码扫描 raise/throw，并用录制失败用例作证据；前门可写 fallback journal，`obligations fallbacks` 分类并可用 `--write`/`--inputs` 处理，`app lift` 要求义务账本 standing；C# 支持 record/普通类作为 JSON 对象，但只支持纯 Go 端口，不支持 c-shared 宿主 wrapper、`--batch`、switch/shadow 与 held-out 输入；`go` 是引导式闭环，
+- **尚未实现/部分实现**：C、Kotlin、PHP、PowerShell 适配器；`obligations` 已实现账本/证据/standing/waive/attest/bind，并读取 TS/JS 与 Python 的常见命令/flag/路由/env 声明（commander/yargs、argparse/click/typer、express/FastAPI/Flask/Django）；扫描器不认识的形式会记为 unresolved 并让家族保持 partial；error-path 从源码扫描 raise/throw，并用录制失败用例作证据；前门可写 fallback journal，`obligations fallbacks` 分类并可用 `--write`/`--inputs` 处理，`app lift` 要求义务账本 standing；C# 支持 record/普通类作为 JSON 对象，以及 c-shared P/Invoke 宿主 wrapper，但不支持 `--batch`、switch/shadow、package 宿主安装与 held-out 输入；`go` 是引导式闭环，
   port.go 仍需用户/agent 编写；S2 已为 Java/Node 生成 JNA/ffi-napi 原生宿主 wrapper
   并回放（SUB1/2/3-JAVA、SUB1/2/3-NODE），S3 的 `enable`/`disable`/单元级 `shadow`
   已覆盖 Python/Java/Node c-shared 单元（SUB4/5/6 与宿主条目），S4 的 `package`
