@@ -570,3 +570,74 @@ parser.parse_args(args)
 		t.Error("sys.argv with argparse should not be a site")
 	}
 }
+
+func TestSurfaceMoreForms(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/server.ts", `import yargs from 'yargs';
+import { Controller, Get, Post } from '@nestjs/common';
+import Fastify from 'fastify';
+yargs.options({ verbose: { alias: 'v', type: 'boolean' }, output: { type: 'string' } });
+const fastify = Fastify();
+fastify.route({ method: 'GET', url: '/items/:id', handler });
+@Controller('users')
+class Users {
+  @Get(':id') one() {}
+  @Post() create() {}
+}
+`)
+	write("src/app.py", `import optparse
+from os import environ
+environment = environ.setdefault('MODE', 'dev')
+parser = optparse.OptionParser()
+parser.add_option('-n', '--name', dest='name')
+app.add_url_rule('/rule', view_func=view, methods=['GET', 'PUT'])
+@api.api_route('/multi', methods=['GET', 'DELETE'])
+def multi(): pass
+url(r'^legacy/$', view)
+`)
+	ledger, err := Build(root, model.Ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same root has Python and TS; query the ledger for both languages.
+	tsIDs := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		tsIDs[o.ID] = true
+	}
+	for _, id := range []string{
+		"flag:verbose", "flag:v", "flag:output",
+		"route:GET /items/:id",
+		"route:GET /users/:id", "route:POST /users",
+	} {
+		if !tsIDs[id] {
+			t.Errorf("TS missing %s in %v", id, tsIDs)
+		}
+	}
+	py, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pyIDs := map[string]bool{}
+	for _, o := range py.Obligations {
+		pyIDs[o.ID] = true
+	}
+	for _, id := range []string{
+		"flag:n", "flag:name", "env:MODE",
+		"route:GET /rule", "route:PUT /rule",
+		"route:GET /multi", "route:DELETE /multi",
+		"route:GET /legacy",
+	} {
+		if !pyIDs[id] {
+			t.Errorf("Python missing %s in %v", id, pyIDs)
+		}
+	}
+}
