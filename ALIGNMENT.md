@@ -75,7 +75,7 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | `gate` | `[crate_dir="."] --json --node-arg` | `[port-dir="."] --json` | ✅（不适用项） | 默认 `.` 已对齐；`--json` 输出 `{passed, checks}`，检查字段 name/passed/detail/fix 与 rust 相同；失败退出 1；`checks` 空时也是数组；`--node-arg` 接受后明确报错（gate 回放 Go 代码，不运行 Node）。 |
 | `package` | `crate_dir --name --version --out --fallback --bin --original --dry-run --json` | `package <port-dir> --target DIR [--dry-run] [--json] [--python/--java/--javac/--node/--jna/--ffi-node-modules]` | ✅（c-shared 宿主安装） | 不生成 napi/PyO3 包；把 c-shared 库/头文件和 Python ctypes、Java JNA、Node ffi-napi wrapper 安装到显式宿主项目。安装前宿主 ABI 探针，安装后用 `cases.jsonl` 回放（键顺序/空白不参与），调用点不改；缺库/坏 ABI/回放不一致非零。`--name`/`--version`/`--out`/`--fallback`/`--bin`/`--original` 不适用：目标没有包注册表布局。 |
 | `app` | 见 1.2 | `record/replay/drift/front-door/shadow/wire/lift` | 🟡 | 已实现 CLI/HTTP 黑盒闭环、effects/DB、库前门；wire 支持 handler 适配器分发、lift 报告纯 Go |
-| `mcp` | — | `mcp`（stdio） | ✅ | 28 个工具与 rust 同名、同参数（refresh 在 Go 目标上明确报不适用），外加 Go 的 doctor；每个调用映射到同一条 CLI，stdio 只写 JSON-RPC；prompts 为 port_unit/port_whole_app |
+| `mcp` | — | `mcp`（stdio） | ✅ | 31 个工具与 rust 同名、同参数、同 title/annotations（readOnly/destructive/idempotent/openWorld；refresh 在 Go 目标上明确报不适用），外加 Go 的 doctor；每个调用映射到同一条 CLI，stdio 只写 JSON-RPC（initialize 协商 2025-06-18/2025-03-26/2024-11-05）；prompts 为 port_unit/port_whole_app |
 | `setup` | `--agent --remove --dry-run --no-backup --json` | `setup --agent claude|cursor|codex ... --repo --dry-run --remove --no-backup --json` | 🟡 | `--agent` 可重复/逗号分隔，一次配置多个；覆盖前默认写 `.golang-anything.bak`，`--no-backup` 跳过；项目本地配置与 skill（`.claude/skills/golang-anything/`、`.codex/skills/golang-anything/`），不修改全局 |
 | `map` | `repo --crates --write --check --json` | `[repo="."] --crates --json --write --check` | 🟡 | `--crates` 额外扫描已实现 |
 | `doctor` | `--json` | `doctor --json` | ✅ | — |
@@ -162,7 +162,7 @@ name / semantic / adapted / not_applicable / internal / gap，名称不同但语
 | `shadow.rs`（2） | `internal/switchunit.Shadow` + `internal/app.Shadow` | 🟡 | 单元级 shadow（Python/Java/Node c-shared）：原实现回答、Go 比较、差异只记录形状；整应用 HTTP shadow：原始响应字节与客户端 Host 转发，客户端请求原始字节转发（含 chunked 分帧） |
 | `enable.rs`（8） | `internal/switchunit` | ✅（Python/Java/Node c-shared） | enable/disable 与 kill switch；禁用后 SHA-256 恢复；Java 同时恢复 helper/复制的库 |
 | `report.rs`（1）+ `card.rs`（7） | `internal/gotarget.BuildReport` | 🟡 | Markdown+SVG；无 bench 卡片 |
-| `mcp.rs`（2）+ `mcp_prompts.rs`（2） | `internal/mcp` + `internal/cli.mcpCall` | ✅ | 28 个工具同名同参数，调用走同一条 CLI；prompts 与 tools/list、tools/call 已实现 |
+| `mcp.rs`（2）+ `mcp_prompts.rs`（2） | `internal/mcp` + `internal/cli.mcpCall` | ✅ | 31 个工具同名同参数、同 title/annotations，调用走同一条 CLI；prompts 与 tools/list、tools/call 已实现 |
 | `setup.rs`（8） | `internal/setup` | 🟡 | 项目本地 MCP 配置与 workflow skill；不写全局 |
 | `package.rs`（8） | `internal/gotarget.Package` | ✅（c-shared 宿主） | 共享库/头文件 + Python ctypes、Java JNA、Node ffi-napi wrapper 安装到显式项目；安装前 ABI、安装后回放 |
 | `whole_app.rs`（7）+ `app.rs`（20）+ `app_shadow.rs`（4） | `internal/wholeapp` + `internal/app` | 🟡 | 入口/依赖/分批/决策嵌入 analyze JSON 的 `whole_app`；依赖按对照表行合并；CLI/HTTP 黑盒、shadow、frontdoor、drift；effects/DB 已实现并测试 |

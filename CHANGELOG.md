@@ -1,15 +1,28 @@
 # Changelog
 
+- MCP 工具面补齐 rust-anything 5.1.1 的 `obligations`、`obligations_check`、`obligations_fallbacks`
+  （同名同参数，分别映射到 `obligations [repo] --json`、`obligations --check --json`、
+  `obligations fallbacks ...`）；`tools/list` 的 title 与 annotations（readOnly/destructive/
+  idempotent/openWorld）与 rust 的 TOOL_META 一致；initialize 按 rust 在
+  2025-06-18/2025-03-26/2024-11-05 之间协商；工具面 31 个 + Go 的 doctor。
 - 对齐基准升到 rust-anything **5.1.1**（`5d5d3fe5`，包含 obligations registry）；CI 参考检出
   和 `ALIGNMENT_BASE.md` 同步更新，静态契约仍为 CLI/AST/schema 0 缺口。
 - obligations 的 TS/Python surface 检测器扩展：commander/yargs 的 `new Command`/`new Option`、`.command`/`.option` 字符串形式
-  （`options` 对象仍未枚举）；express 的 `route().get().post()` 链、路径数组、`app.use('/prefix', router)`
-  的 mount 前缀组合；FastAPI/Flask 的 `Blueprint`/`APIRouter` 前缀、shorthand 方法、`include`
-  前缀 site；argparse/optparse 的多个 alias、subparser、`REMAINDER`/`PARSER` site；click/typer 的 command/group/option/argument，typer 函数参数枚举为
+  （`options` 对象按键与 `alias` 枚举）；express 的 `route().get().post()` 链、路径数组（无 handler 的路由形状
+  调用是读值，不算路由）、`app.use('/prefix', router)`
+  的 mount 前缀组合；FastAPI/Flask 的 `Blueprint`/`APIRouter` 前缀（注册/包含可跨行，构造与注册先后
+  无关；前缀不是字面量时记 site）、shorthand 方法；argparse/optparse 的多个 alias、subparser、`REMAINDER`/`PARSER` site；click/typer 的 command/group/option/argument，typer 函数参数枚举为
   flag/positional；Flask `add_url_rule`、FastAPI `api_route`、Starlette `Route`/`Mount`、aiohttp
-  `add_get`/`add_route`/`web.*`、Django
-  `path`/`re_path`/`url`、`environ.setdefault`；`process.env` 解构和 `os.environ`/`getenv` 的 import 别名。
-  未命名的动态路径/命令仍是 unresolved，家族保持 partial。`TestSourceSurfaceForms` 覆盖。
+  `add_get`/`add_route`/`web.*`、Django `path` 生成 `ANY` 路由（调用可跨行）、`re_path`/`url` 的正则路径记为
+  site（不猜路径）、`include` 跨 URLconf 组合前缀（mount 路径本身不是路由；找不到、匹配多个
+  文件或成环的 include 记 site）、
+  `environ.setdefault`；`process.env`/`Bun.env`/`import.meta.env`/`Deno.env.get` 的字面量读取
+  （Vite 自身常量不计）、`process.env` 解构、env 别名记 site，以及 `os.environ`/`getenv` 的 import 别名；
+  `sys.argv` 的手工读取记 site（被 parser 消费的变量与 `argv[0]` 除外，`from sys import argv as ...` 也读）。
+  未命名的动态路径/命令仍是 unresolved，家族保持 partial。`TestSourceSurfaceForms`、
+  `TestDjangoIncludeComposition`、`TestDjangoMultilinePath`、`TestDjangoIncludeKeepsSameNamedRoutes`、
+  `TestDjangoIncludeAmbiguousModule`、`TestDjangoIncludeCycleEnds`、`TestTSSurfaceEnvSources`、
+  `TestPythonArgvSites`、`TestPythonFlaskMultilinePrefixes`、`TestTSRouteNeedsAHandler` 覆盖。
 - 新增 **Swift → Go** 支持：`internal/swiftparse` 读取顶层函数，类型映射覆盖
   `String`、整数、`Double`/`Float`、`Bool`、optional、数组和 `[String: T]` 字典；默认参数、
   泛型、async、`inout`、闭包、`Set`、`Character`、Foundation/自定义类型留在 Swift。

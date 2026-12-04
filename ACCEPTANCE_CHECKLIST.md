@@ -61,7 +61,7 @@ GitHub Actions                     Ubuntu / macOS / Windows 全绿（run 4702073
 | F24 | `fuzz` | 新种子输入、`--keep`、中断恢复、写者互斥 | ✅ | `TestFuzzKeep/KeepAll`、`TestRecordingLock*`、`TestGateRestoresInterruptedFuzzRecording` |
 | F25 | `selftest` | 42 行（Python 23 + TS 19）：caught 30 / known-gap 4 / passed 8 | ✅ | `selftest --json`；SELFTEST_MATRIX.md |
 | F26 | `log` / `new` / `spec` | 审计账本、脚手架、approve/check | ✅ | 5.1.0 对齐测试 |
-| F27 | `bench` / `profile` / `report` / `map` / `doctor` / `rules` / `clean` / `setup` / `mcp` | 各自 fixture/协议测试；setup 同时写项目本地 workflow skill；MCP 28 个工具与 rust 同名同参数 | ✅ | 本仓库测试套件；`TestSetupInstallsWorkflowSkill`、`TestMCPToolNamesMatchRustSurface`、`TestMCPCallRunsTheCLI` |
+| F27 | `bench` / `profile` / `report` / `map` / `doctor` / `rules` / `clean` / `setup` / `mcp` | 各自 fixture/协议测试；setup 同时写项目本地 workflow skill；MCP 31 个工具与 rust 同名同参数 | ✅ | 本仓库测试套件；`TestSetupInstallsWorkflowSkill`、`TestMCPToolNamesMatchRustSurface`、`TestMCPCallRunsTheCLI` |
 | F28 | Java `profile`（JFR） | 热点归属可用 | ✅ | `TestProfileJavaCommand`（本机 OpenJDK 27） |
 
 ### 1.3 整应用与替换

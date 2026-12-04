@@ -62,7 +62,7 @@ tag 若不是同一个提交，AST 函数数会不同，按 tag 跑 `ast_contrac
 
 本机的父目录 `/Users/mac/rust-anything` 已快进到 `5d5d3fe5`（保留 `.gitignore` 与
 `demo/fixtures/go-strkit-rs/bench/main.go` 两项本地改动；上游没改这两个文件），
-所以默认直接跑 `python3 -m unittest discover -s scripts` 就是 46/46。若父目录不是
+所以默认直接跑 `python3 -m unittest discover -s scripts` 就是 47/47。若父目录不是
 `5d5d3fe5`（例如仍是 5.1.0 的 `e38671a`），映射表会报 `stale table entries`——那是
 基准不匹配，不是代码失败；设置 `RUST_ANYTHING_ROOT=<干净的 e38671a 检出>` 后重跑。
 

@@ -546,7 +546,7 @@ parser.parse_args(args)
 		"command:serve", "command:run", "command:tools",
 		"flag:p", "flag:port", "flag:target", "flag:v", "flag:verbose",
 		"route:GET /v1/users/<id>", "route:POST /v1/users/<id>", "route:GET /v1/short",
-		"route:DELETE /v2/api/item", "route:GET /home",
+		"route:DELETE /v2/api/item", "route:ANY /home",
 		"env:TOKEN", "env:OTHER",
 	} {
 		if !ids2[id] {
@@ -634,11 +634,195 @@ url(r'^legacy/$', view)
 		"flag:n", "flag:name", "env:MODE",
 		"route:GET /rule", "route:PUT /rule",
 		"route:GET /multi", "route:DELETE /multi",
-		"route:GET /legacy",
 	} {
 		if !pyIDs[id] {
 			t.Errorf("Python missing %s in %v", id, pyIDs)
 		}
+	}
+	// A regex route cannot be named as a path; it is a site, not a route.
+	if pyIDs["route:GET /legacy"] {
+		t.Errorf("regex route was listed as a path: %v", pyIDs)
+	}
+	regexSite := false
+	for _, u := range py.Unresolved {
+		if u.Family == FamilyRoute && strings.Contains(u.Reason, "regular expression") {
+			regexSite = true
+		}
+	}
+	if !regexSite {
+		t.Error("regex route did not leave a route site")
+	}
+}
+
+func TestTSSurfaceEnvSources(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "env.ts"), []byte(`const token = process.env.API_TOKEN;
+const bracket = process.env["BRACKET_TOKEN"];
+const bun = Bun.env.BUN_VAR;
+const vite = import.meta.env.VITE_FLAG;
+const dev = import.meta.env.DEV;
+const deno = Deno.env.get("DENO_VAR");
+const spread = { ...process.env };
+const whole = Deno.env.toObject();
+import { env } from 'node:process';
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{
+		"env:API_TOKEN", "env:BRACKET_TOKEN", "env:BUN_VAR",
+		"env:VITE_FLAG", "env:DENO_VAR",
+	} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	// Vite's own constants are not environment variables.
+	if ids["env:DEV"] {
+		t.Errorf("Vite constant was listed as an environment variable: %v", ids)
+	}
+	sites := map[string]string{}
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyEnv {
+			sites[u.Site] = u.Reason
+		}
+	}
+	if len(sites) < 3 {
+		t.Errorf("whole-object and alias reads should leave env sites, got %v", sites)
+	}
+}
+
+func TestTSRouteNeedsAHandler(t *testing.T) {
+	root := t.TempDir()
+	code := `const cache = new Map<string, string>();
+cache.get('/cached');
+app.get('/users', handler);
+app.get('/health');
+app.get(['/a', '/b'], handler);
+app.get(['/c', '/d']);
+`
+	if err := os.WriteFile(filepath.Join(root, "app.ts"), []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{"route:GET /users", "route:GET /a", "route:GET /b"} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	// A route-shaped call with no argument after the path reads a value, not
+	// a route (a Map, an express setting).
+	for _, id := range []string{"route:GET /cached", "route:GET /health", "route:GET /c", "route:GET /d"} {
+		if ids[id] {
+			t.Errorf("call without a handler was listed as a route: %s in %v", id, ids)
+		}
+	}
+}
+
+func TestPythonArgvSites(t *testing.T) {
+	root := t.TempDir()
+	code := `import sys
+from sys import argv as cli
+parser.parse_args(sys.argv[1:])
+name = cli[1]
+count = len(sys.argv)
+prog = sys.argv[0]
+`
+	if err := os.WriteFile(filepath.Join(root, "cli.py"), []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "bare.py"), []byte("from sys import argv\nvalue = argv[1]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites := map[string]bool{}
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyCommand && strings.Contains(u.Reason, "sys.argv") {
+			sites[u.Site] = true
+		}
+	}
+	// The parser consumes its arguments and sys.argv[0] is the program name;
+	// every other read is an unenumerated argument, including through
+	// `from sys import argv` (with or without a rename).
+	if len(sites) != 3 || !sites["cli.py:4"] || !sites["cli.py:5"] || !sites["bare.py:2"] {
+		t.Errorf("want sites at cli.py:4, cli.py:5 and bare.py:2, got %v", sites)
+	}
+}
+
+func TestPythonFlaskMultilinePrefixes(t *testing.T) {
+	root := t.TempDir()
+	code := `from flask import Flask, Blueprint
+from fastapi import APIRouter
+app = Flask(__name__)
+app.include_router(
+    api,
+    prefix="/outer",
+)
+api = APIRouter(prefix="/inner")
+
+@api.get("/thing")
+def thing(): pass
+
+bp = Blueprint(
+    "bp", __name__,
+    url_prefix="/bp",
+)
+app.register_blueprint(
+    bp,
+    url_prefix="/mount",
+)
+
+@bp.route("/leaf")
+def leaf(): pass
+
+app.register_blueprint(other, url_prefix=settings.PREFIX)
+`
+	if err := os.WriteFile(filepath.Join(root, "app.py"), []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	// The registration is applied after the constructor even when it is
+	// written first, and a call split over lines is composed too.
+	for _, id := range []string{
+		"route:GET /outer/inner/thing",
+		"route:GET /mount/bp/leaf",
+	} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	foundSite := false
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyRoute && strings.Contains(u.Reason, "not a string literal") {
+			foundSite = true
+		}
+	}
+	if !foundSite {
+		t.Error("non-literal registration prefix did not leave a route site")
 	}
 }
 
@@ -761,5 +945,245 @@ Mount('/mounted', routes=[])
 	}
 	if !foundMount {
 		t.Error("Mount did not leave a route site")
+	}
+}
+
+func TestDjangoIncludeComposition(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/myapp/urls.py", `from django.urls import path, include
+urlpatterns = [
+    path('users/', users),
+    path('api/', include('myapp.api.urls')),
+    path('v2/', include('myapp.api.urls')),
+    path('missing/', include('other.urls')),
+]
+`)
+	write("src/myapp/api/urls.py", `from django.urls import path
+urlpatterns = [
+    path('items/', items),
+    path('deep/', include('myapp.api.sub.urls')),
+]
+`)
+	write("src/myapp/api/sub/urls.py", `from django.urls import path
+urlpatterns = [path('leaf/', leaf)]
+`)
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{
+		"route:ANY /users", "route:ANY /api/items", "route:ANY /v2/items",
+		"route:ANY /api/deep/leaf", "route:ANY /v2/deep/leaf",
+	} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	// An included URLconf's routes never appear at the root, and the mount
+	// path of an include is not a route of its own.
+	for _, id := range []string{
+		"route:ANY /items", "route:ANY /deep/leaf",
+		"route:ANY /api", "route:ANY /v2", "route:ANY /missing",
+	} {
+		if ids[id] {
+			t.Errorf("include was listed as a route: %s in %v", id, ids)
+		}
+	}
+	foundMissing := false
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyRoute && strings.Contains(u.Reason, "cannot find") {
+			foundMissing = true
+		}
+	}
+	if !foundMissing {
+		t.Error("unresolved include did not leave a route site")
+	}
+}
+
+func TestDjangoMultilinePath(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/urls.py", `from django.urls import path, include
+urlpatterns = [
+    path(
+        "api/",
+        include(
+            "myapp.api.urls"
+        ),
+    ),
+    path(
+        "home/",
+        home,
+    ),
+    path("v2/", include(patterns)),
+]
+`)
+	write("src/myapp/api/urls.py", `from django.urls import path
+urlpatterns = [
+    path(
+        "items/",
+        items,
+    ),
+]
+`)
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	for _, id := range []string{"route:ANY /api/items", "route:ANY /home"} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	// A mount path is not a route, even when the call is split over lines.
+	for _, id := range []string{"route:ANY /api", "route:ANY /v2"} {
+		if ids[id] {
+			t.Errorf("mount was listed as a route: %s in %v", id, ids)
+		}
+	}
+}
+
+func TestDjangoIncludeKeepsSameNamedRoutes(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/urls.py", `from django.urls import path, include
+urlpatterns = [
+    path('users/', include('users.urls')),
+    path('admin/', include('admin.urls')),
+]
+`)
+	write("src/users/urls.py", `from django.urls import path
+urlpatterns = [path('', index)]
+`)
+	write("src/admin/urls.py", `from django.urls import path
+urlpatterns = [path('', index)]
+`)
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	// Two included URLconfs declare the same path (""); both must survive the
+	// composition under their own prefixes.
+	for _, id := range []string{"route:ANY /users/", "route:ANY /admin/"} {
+		if !ids[id] {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+}
+
+func TestDjangoIncludeAmbiguousModule(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/urls.py", `from django.urls import path, include
+urlpatterns = [path('api/', include('pkg.urls'))]
+`)
+	write("a/pkg/urls.py", `from django.urls import path
+urlpatterns = [path('one/', one)]
+`)
+	write("b/pkg/urls.py", `from django.urls import path
+urlpatterns = [path('two/', two)]
+`)
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, o := range ledger.Obligations {
+		ids[o.ID] = true
+	}
+	if ids["route:ANY /api/one"] || ids["route:ANY /api/two"] {
+		t.Errorf("an ambiguous module was resolved anyway: %v", ids)
+	}
+	ambiguous := false
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyRoute && strings.Contains(u.Reason, "more than one file") {
+			ambiguous = true
+		}
+	}
+	if !ambiguous {
+		t.Error("ambiguous include module did not leave a route site")
+	}
+}
+
+func TestDjangoIncludeCycleEnds(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, text string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/a/urls.py", `from django.urls import path, include
+urlpatterns = [
+    path('a/', a_view),
+    path('b/', include('b.urls')),
+]
+`)
+	write("src/b/urls.py", `from django.urls import path, include
+urlpatterns = [
+    path('b/', b_view),
+    path('a/', include('a.urls')),
+]
+`)
+	ledger, err := Build(root, model.Python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycle := false
+	for _, u := range ledger.Unresolved {
+		if u.Family == FamilyRoute && strings.Contains(u.Reason, "cycle") {
+			cycle = true
+		}
+	}
+	if !cycle {
+		t.Error("include cycle did not leave a route site")
 	}
 }

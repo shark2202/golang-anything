@@ -13,76 +13,96 @@ import (
 )
 
 type surfaceScan struct {
-	items []Obligation
-	sites []Unresolved
+	items        []Obligation
+	sites        []Unresolved
+	django       map[string]bool
+	djangoRoutes []djangoRoute
+	includes     map[string][]djangoInclude
+}
+
+type djangoRoute struct {
+	obligation Obligation
+	file       string
+}
+
+type djangoInclude struct {
+	prefix string
+	module string
+	line   int
 }
 
 var (
-	tsEnvRe        = regexp.MustCompile(`process\.env(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])`)
-	tsEnvDestruct  = regexp.MustCompile(`(?:const|let|var)\s*\{([^}]+)\}\s*=\s*process\.env`)
-	tsCommandRe    = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*['"]([^'"]+)['"]`)
-	tsNewCommandRe = regexp.MustCompile(`new\s+Command\s*\(\s*['"]([^'"]+)['"]`)
-	tsOptionRe     = regexp.MustCompile(`\.(?:option|requiredOption|options)\s*\(\s*['"]([^'"]+)['"]`)
-	tsNewOptionRe  = regexp.MustCompile(`new\s+Option\s*\(\s*['"]([^'"]+)['"]`)
-	tsArgumentRe   = regexp.MustCompile(`\.arguments?\s*\(\s*['"]([^'"]+)['"]`)
-	tsRouteRe      = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all)\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
-	tsArrayRouteRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all)\s*\(\s*\[([^\]]+)\]`)
-	tsRouteChainRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
-	tsUseRe        = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
-	tsRouterDecl   = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express\.)?(?:Router|express\.Router)\s*\(`)
-	tsFastifyReg   = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.register\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*\{[^}]*prefix\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsKoaRouter    = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Router\s*\(\s*\{[^}]*prefix\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsKoaPrefix    = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.prefix\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsHonoBase     = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.basePath\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsHonoDecl     = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Hono\s*\(`)
-	tsRoutesMount  = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)\.routes\s*\(`)
-	tsHonoMount    = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
-	tsDynamicCmd   = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*[^'"\s]`)
-	tsDynamicOpt   = regexp.MustCompile(`\.(?:option|requiredOption)\s*\(\s*[^'"\s]`)
-	tsDynamicRoute = regexp.MustCompile(`\b[A-Za-z_$][\w$]*\.(?:get|post|put|patch|delete|all|route)\s*\(\s*[^'"` + "`" + `\[]`)
-	tsArgv         = regexp.MustCompile(`\bprocess\.argv\b`)
-	tsEnvAny       = regexp.MustCompile(`\bprocess\.env\b`)
-	tsCLIImport    = regexp.MustCompile(`(?:from\s+['"](?:commander|yargs|minimist|cac|meow)['"]|require\s*\(\s*['"](?:commander|yargs|minimist|cac|meow)['"]\s*\))`)
-	tsUnreadCLI    = regexp.MustCompile(`(?:from\s+['"](?:cac|meow|minimist)['"]|require\s*\(\s*['"](?:cac|meow|minimist)['"]\s*\))`)
-	tsOptionsObj   = regexp.MustCompile(`\.options\s*\(\s*\{`)
-	tsFastifyRoute = regexp.MustCompile(`\.route\s*\(\s*\{[^}]*method\s*:\s*['` + "`" + `"]([A-Za-z]+)['` + "`" + `"][^}]*url\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsController   = regexp.MustCompile(`@Controller\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsNestRoute    = regexp.MustCompile(`@(Get|Post|Put|Patch|Delete|All)\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
-	tsNestEmpty    = regexp.MustCompile(`@(Get|Post|Put|Patch|Delete|All)\s*\(\s*\)`)
+	tsEnvRe         = regexp.MustCompile(`(process|Bun|import\.meta)\.env(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])`)
+	tsEnvDestruct   = regexp.MustCompile(`(?:const|let|var)\s*\{([^}]+)\}\s*=\s*process\.env`)
+	tsDenoEnvGet    = regexp.MustCompile(`\bDeno\.env\.(?:get|has)\s*\(\s*['"]([^'"]+)['"]`)
+	tsEnvAlias      = regexp.MustCompile(`(?:const|let|var)\s*\{\s*env\b[^}]*\}\s*=\s*process\b|import\s*\{\s*env\b[^}]*\}\s*from\s*['"](?:node:)?process['"]`)
+	tsViteConstants = map[string]bool{"DEV": true, "PROD": true, "MODE": true, "BASE_URL": true, "SSR": true}
+	tsCommandRe     = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*['"]([^'"]+)['"]`)
+	tsNewCommandRe  = regexp.MustCompile(`new\s+Command\s*\(\s*['"]([^'"]+)['"]`)
+	tsOptionRe      = regexp.MustCompile(`\.(?:option|requiredOption|options)\s*\(\s*['"]([^'"]+)['"]`)
+	tsNewOptionRe   = regexp.MustCompile(`new\s+Option\s*\(\s*['"]([^'"]+)['"]`)
+	tsArgumentRe    = regexp.MustCompile(`\.arguments?\s*\(\s*['"]([^'"]+)['"]`)
+	tsRouteRe       = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all)\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
+	tsArrayRouteRe  = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all)\s*\(\s*\[([^\]]+)\]`)
+	tsRouteChainRe  = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]`)
+	tsUseRe         = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
+	tsRouterDecl    = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express\.)?(?:Router|express\.Router)\s*\(`)
+	tsFastifyReg    = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.register\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*\{[^}]*prefix\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsKoaRouter     = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Router\s*\(\s*\{[^}]*prefix\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsKoaPrefix     = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.prefix\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsHonoBase      = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.basePath\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsHonoDecl      = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+Hono\s*\(`)
+	tsRoutesMount   = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.use\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)\.routes\s*\(`)
+	tsHonoMount     = regexp.MustCompile(`([A-Za-z_$][\w$]*)\.route\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)['` + "`" + `"]\s*,\s*([A-Za-z_$][\w$]*)`)
+	tsDynamicCmd    = regexp.MustCompile(`\.command(?:Dir)?\s*\(\s*[^'"\s]`)
+	tsDynamicOpt    = regexp.MustCompile(`\.(?:option|requiredOption)\s*\(\s*[^'"\s]`)
+	tsDynamicRoute  = regexp.MustCompile(`\b[A-Za-z_$][\w$]*\.(?:get|post|put|patch|delete|all|route)\s*\(\s*[^'"` + "`" + `\[]`)
+	tsArgv          = regexp.MustCompile(`\bprocess\.argv\b`)
+	tsEnvAny        = regexp.MustCompile(`\b(?:process|Bun|Deno|import\.meta)\.env\b`)
+	tsCLIImport     = regexp.MustCompile(`(?:from\s+['"](?:commander|yargs|minimist|cac|meow)['"]|require\s*\(\s*['"](?:commander|yargs|minimist|cac|meow)['"]\s*\))`)
+	tsUnreadCLI     = regexp.MustCompile(`(?:from\s+['"](?:cac|meow|minimist)['"]|require\s*\(\s*['"](?:cac|meow|minimist)['"]\s*\))`)
+	tsOptionsObj    = regexp.MustCompile(`\.options\s*\(\s*\{`)
+	tsFastifyRoute  = regexp.MustCompile(`\.route\s*\(\s*\{[^}]*method\s*:\s*['` + "`" + `"]([A-Za-z]+)['` + "`" + `"][^}]*url\s*:\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsController    = regexp.MustCompile(`@Controller\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsNestRoute     = regexp.MustCompile(`@(Get|Post|Put|Patch|Delete|All)\s*\(\s*['` + "`" + `"]([^'` + "`" + `"]+)`)
+	tsNestEmpty     = regexp.MustCompile(`@(Get|Post|Put|Patch|Delete|All)\s*\(\s*\)`)
 
-	pyEnvBase    = `(?:os\.)?(?:environ(?:\.get)?\s*[\[\(]\s*|getenv\s*\(\s*)['"]([^'"]+)['"]`
-	pyFromOSRe   = regexp.MustCompile(`^from\s+os\s+import\s+(.+)$`)
-	pyAddArgRe   = regexp.MustCompile(`\.add_argument\s*\((.*)$`)
-	pyAddParser  = regexp.MustCompile(`\.add_parser\s*\(\s*['"]([^'"]+)['"]`)
-	pyClickCmd   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(?:command|group)\s*(?:\(\s*['"]([^'"]+)['"]|\()?`)
-	pyClickOpt   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(option|argument)\s*\((.*)$`)
-	pyOptparse   = regexp.MustCompile(`\.add_option\s*\((.*)$`)
-	pyTyperParam = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command.*$`)
-	pyDefLine    = regexp.MustCompile(`^\s*(?:async\s+)?def\s+[A-Za-z_][\w]*\s*\((.*)$`)
-	pyFlaskRule  = regexp.MustCompile(`add_url_rule\s*\(\s*['"]([^'"]+)['"]`)
-	pyAPIRoute   = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.api_route\s*\(\s*['"]([^'"]+)['"]`)
-	pyDjangoURL  = regexp.MustCompile(`\burl\s*\(\s*r?['"]([^'"]+)['"]`)
-	pyStarlette  = regexp.MustCompile(`\bRoute\s*\(\s*['"]([^'"]+)['"]`)
-	pyStarMount  = regexp.MustCompile(`\bMount\s*\(\s*['"]([^'"]+)['"]`)
-	pyAioAdd     = regexp.MustCompile(`\.add_(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
-	pyAioRoute   = regexp.MustCompile(`\.add_route\s*\(\s*['"]([A-Za-z]+)['"]\s*,\s*['"]([^'"]+)['"]`)
-	pyWebRoute   = regexp.MustCompile(`\bweb\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
-	pyAioRoutes  = regexp.MustCompile(`\.add_routes\s*\(`)
-	pyTyperCmd   = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command\s*\(\s*(?:name\s*=\s*)?['"]?([^'")\s,]*)`)
-	pyFlaskRoute = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.route\s*\(\s*['"]([^'"]+)['"]`)
-	pyFlaskShort = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
-	pyFastAPI    = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
-	pyDjango     = regexp.MustCompile(`\b(?:path|re_path)\s*\(\s*['"]([^'"]+)['"]`)
-	pyDjangoIncl = regexp.MustCompile(`\binclude\s*\(`)
-	pyArgv       = regexp.MustCompile(`\bsys\.argv\b`)
-	pyEnvAny     = regexp.MustCompile(`\b(?:os\.environ|os\.getenv|environ|getenv)\b`)
-	pyDynamicArg = regexp.MustCompile(`\.add_argument\s*\(\s*[^'"\s]`)
-	pyDynamicRt  = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(?:route|get|post|put|patch|delete)\s*\(\s*[^'"\s]`)
-	pyMethodsRe  = regexp.MustCompile(`methods\s*=\s*\[([^\]]+)\]`)
+	pyEnvBase           = `(?:os\.)?(?:environ(?:\.get)?\s*[\[\(]\s*|getenv\s*\(\s*)['"]([^'"]+)['"]`
+	pyFromOSRe          = regexp.MustCompile(`^from\s+os\s+import\s+(.+)$`)
+	pyAddArgRe          = regexp.MustCompile(`\.add_argument\s*\((.*)$`)
+	pyAddParser         = regexp.MustCompile(`\.add_parser\s*\(\s*['"]([^'"]+)['"]`)
+	pyClickCmd          = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(?:command|group)\s*(?:\(\s*['"]([^'"]+)['"]|\()?`)
+	pyClickOpt          = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(option|argument)\s*\((.*)$`)
+	pyOptparse          = regexp.MustCompile(`\.add_option\s*\((.*)$`)
+	pyTyperParam        = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command.*$`)
+	pyDefLine           = regexp.MustCompile(`^\s*(?:async\s+)?def\s+[A-Za-z_][\w]*\s*\((.*)$`)
+	pyFlaskRule         = regexp.MustCompile(`add_url_rule\s*\(\s*['"]([^'"]+)['"]`)
+	pyAPIRoute          = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.api_route\s*\(\s*['"]([^'"]+)['"]`)
+	pyStarlette         = regexp.MustCompile(`\bRoute\s*\(\s*['"]([^'"]+)['"]`)
+	pyStarMount         = regexp.MustCompile(`\bMount\s*\(\s*['"]([^'"]+)['"]`)
+	pyAioAdd            = regexp.MustCompile(`\.add_(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyAioRoute          = regexp.MustCompile(`\.add_route\s*\(\s*['"]([A-Za-z]+)['"]\s*,\s*['"]([^'"]+)['"]`)
+	pyWebRoute          = regexp.MustCompile(`\bweb\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyAioRoutes         = regexp.MustCompile(`\.add_routes\s*\(`)
+	pyTyperCmd          = regexp.MustCompile(`@[A-Za-z_][\w.]*\.command\s*\(\s*(?:name\s*=\s*)?['"]?([^'")\s,]*)`)
+	pyFlaskRoute        = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.route\s*\(\s*['"]([^'"]+)['"]`)
+	pyFlaskShort        = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyFastAPI           = regexp.MustCompile(`@([A-Za-z_][\w.]*)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]`)
+	pyArgv              = regexp.MustCompile(`\bsys\.argv\b`)
+	pyFromSysRe         = regexp.MustCompile(`^from\s+sys\s+import\s+(.+)$`)
+	pyArgvConsumeDirect = regexp.MustCompile(`\bparse_(?:known_)?args\s*\(\s*(?:sys\.)?argv\b`)
+	pyArgvConsumeNamed  = regexp.MustCompile(`\bparse_(?:known_)?args\s*\(\s*([A-Za-z_]\w*)\s*[,)]`)
+	pyArgvAssign        = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*=\s*(?:sys\.)?argv\b`)
+	pyArgvZero          = regexp.MustCompile(`\b(?:sys\.)?argv\s*\[\s*0\s*\]`)
+	pyImportLine        = regexp.MustCompile(`^\s*(?:from\s+[\w.]+\s+import\b|import\s+[\w.]+)`)
+	pyEnvAny            = regexp.MustCompile(`\b(?:os\.environ|os\.getenv|environ|getenv)\b`)
+	pyDynamicArg        = regexp.MustCompile(`\.add_argument\s*\(\s*[^'"\s]`)
+	pyDynamicRt         = regexp.MustCompile(`@[A-Za-z_][\w.]*\.(?:route|get|post|put|patch|delete)\s*\(\s*[^'"\s]`)
+	pyMethodsRe         = regexp.MustCompile(`methods\s*=\s*\[([^\]]+)\]`)
 )
 
 func scanSurface(root string, lang model.Lang) (surfaceScan, error) {
-	var out surfaceScan
+	out := surfaceScan{django: map[string]bool{}, includes: map[string][]djangoInclude{}}
 	exts := map[string]bool{}
 	switch lang {
 	case model.Ts:
@@ -117,6 +137,7 @@ func scanSurface(root string, lang model.Lang) (surfaceScan, error) {
 	if err != nil {
 		return out, err
 	}
+	composeDjango(&out)
 	sort.Slice(out.items, func(i, j int) bool { return out.items[i].ID < out.items[j].ID })
 	return out, nil
 }
@@ -230,14 +251,25 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 			}
 		} else if m := tsEnvRe.FindAllStringSubmatch(code, -1); m != nil {
 			for _, hit := range m {
-				name := hit[1]
+				source, name := hit[1], hit[2]
 				if name == "" {
-					name = hit[2]
+					name = hit[3]
+				}
+				// Vite defines these constants itself; they are not variables.
+				if source == "import.meta" && tsViteConstants[name] {
+					continue
 				}
 				addScanItem(out, Obligation{ID: "env:" + name, Family: FamilyEnv, Name: name, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 			}
+		} else if m := tsDenoEnvGet.FindAllStringSubmatch(code, -1); m != nil {
+			for _, hit := range m {
+				addScanItem(out, Obligation{ID: "env:" + hit[1], Family: FamilyEnv, Name: hit[1], Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
+			}
 		} else if tsEnvAny.MatchString(code) {
-			addSite(out, FamilyEnv, file, lineNo, "reads process.env in a form the scanner cannot name")
+			addSite(out, FamilyEnv, file, lineNo, "reads the environment in a form the scanner cannot name")
+		}
+		if tsEnvAlias.MatchString(code) {
+			addSite(out, FamilyEnv, file, lineNo, "destructures env from the process module; the scanner does not follow the alias")
 		}
 		if cliLib {
 			for _, hit := range tsCommandRe.FindAllStringSubmatch(code, -1) {
@@ -286,8 +318,13 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 				addSite(out, FamilyCommand, file, lineNo, "reads process.argv directly; the commands and flags are built by hand")
 			}
 		}
-		for _, hit := range tsRouteRe.FindAllStringSubmatch(code, -1) {
-			receiver, method, path := hit[1], strings.ToUpper(hit[2]), normalizeRoutePath(hit[3])
+		for _, m := range tsRouteRe.FindAllStringSubmatchIndex(code, -1) {
+			if !routeHasHandler(code, m[1]) {
+				continue
+			}
+			receiver := code[m[2]:m[3]]
+			method := strings.ToUpper(code[m[4]:m[5]])
+			path := normalizeRoutePath(code[m[6]:m[7]])
 			if method == "ALL" {
 				method = "ANY"
 			}
@@ -316,12 +353,16 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 			path := normalizeRoutePath(controllerPrefix)
 			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 		}
-		for _, hit := range tsArrayRouteRe.FindAllStringSubmatch(code, -1) {
-			receiver, method := hit[1], strings.ToUpper(hit[2])
+		for _, m := range tsArrayRouteRe.FindAllStringSubmatchIndex(code, -1) {
+			if !routeHasHandler(code, m[1]) {
+				continue
+			}
+			receiver := code[m[2]:m[3]]
+			method := strings.ToUpper(code[m[4]:m[5]])
 			if method == "ALL" {
 				method = "ANY"
 			}
-			for _, item := range strings.Split(hit[3], ",") {
+			for _, item := range strings.Split(code[m[6]:m[7]], ",") {
 				item = strings.TrimSpace(item)
 				if s, ok := unquoteLiteral(item); ok {
 					path := normalizeRoutePath(s)
@@ -362,8 +403,9 @@ func scanTS(out *surfaceScan, file string, lines []string) {
 
 func scanPython(out *surfaceScan, file string, lines []string) {
 	alias := map[string]string{"environ": "environ", "getenv": "getenv"}
-	hasParser := false
 	typerFile := false
+	argvLocal := ""
+	consumedArgv := map[string]bool{}
 	for _, line := range lines {
 		code := stripLineComment(line, "#")
 		if m := pyFromOSRe.FindStringSubmatch(strings.TrimSpace(code)); len(m) > 1 {
@@ -382,39 +424,91 @@ func scanPython(out *surfaceScan, file string, lines []string) {
 				}
 			}
 		}
-		if strings.Contains(code, "add_argument(") || strings.Contains(code, "ArgumentParser(") || strings.Contains(code, "add_parser(") ||
-			strings.Contains(code, "import click") || strings.Contains(code, "import typer") {
-			hasParser = true
+		if m := pyFromSysRe.FindStringSubmatch(strings.TrimSpace(code)); len(m) > 1 {
+			for _, item := range strings.Split(m[1], ",") {
+				parts := strings.Fields(strings.TrimSpace(item))
+				if len(parts) == 0 || parts[0] != "argv" {
+					continue
+				}
+				argvLocal = "argv"
+				if len(parts) >= 3 && parts[1] == "as" {
+					argvLocal = parts[2]
+				}
+			}
+		}
+		for _, hit := range pyArgvConsumeNamed.FindAllStringSubmatch(code, -1) {
+			consumedArgv[hit[1]] = true
 		}
 		if strings.Contains(code, "import typer") || strings.Contains(code, "from typer") {
 			typerFile = true
 		}
 	}
-	// Flask/FastAPI router prefixes by variable.
+	var argvAlias *regexp.Regexp
+	if argvLocal != "" {
+		argvAlias = regexp.MustCompile(`\b` + regexp.QuoteMeta(argvLocal) + `\b`)
+	}
+	usesArgv := func(code string) bool {
+		if pyArgv.MatchString(code) {
+			return true
+		}
+		return argvAlias != nil && argvAlias.MatchString(code)
+	}
+	// The parser receives the arguments, or only the program name is read.
+	argvIgnored := func(code string) bool {
+		if pyArgvConsumeDirect.MatchString(code) {
+			return true
+		}
+		if m := pyArgvAssign.FindStringSubmatch(code); m != nil && consumedArgv[m[1]] {
+			return true
+		}
+		rest := pyArgvZero.ReplaceAllString(code, "")
+		return rest != code && !usesArgv(rest)
+	}
+	// Flask/FastAPI router prefixes by variable. Constructors and
+	// registrations are read from a few lines at a time; the registrations are
+	// applied after every constructor, so their order in the file does not
+	// matter. A prefix that is not a string literal is a site.
 	prefixes := map[string]string{}
 	constructor := regexp.MustCompile(`([A-Za-z_][\w]*)\s*=\s*(?:Flask|FastAPI|APIRouter|Blueprint)\s*\((.*)$`)
 	blueprint := regexp.MustCompile(`register_blueprint\s*\(\s*([A-Za-z_][\w]*)[^)]*url_prefix\s*=\s*['"]([^'"]+)['"]`)
-	includeRouter := regexp.MustCompile(`include_router\s*\(\s*([A-Za-z_][\w]*)[^)]*prefix\s*=\s*['"]([^'"]+)['"]`)
+	blueprintAny := regexp.MustCompile(`register_blueprint\s*\(\s*([A-Za-z_][\w]*)[^)]*url_prefix\s*=`)
+	includeRouter := regexp.MustCompile(`include_router\s*\(\s*([A-Za-z_][\w]*)[^)]*\bprefix\s*=\s*['"]([^'"]+)['"]`)
+	includeRouterAny := regexp.MustCompile(`include_router\s*\(\s*([A-Za-z_][\w]*)[^)]*\bprefix\s*=`)
+	type registration struct {
+		router string
+		prefix string
+	}
+	var registrations []registration
 	for i, line := range lines {
 		code := stripLineComment(line, "#")
 		window := code
 		for j := i + 1; j < len(lines) && j <= i+3; j++ {
 			window += strings.TrimSpace(stripLineComment(lines[j], "#"))
 		}
-		if m := constructor.FindStringSubmatch(window); len(m) > 2 {
-			if p := kwargString(m[2], "url_prefix"); p != "" {
-				prefixes[m[1]] = p
-			} else if p := kwargString(m[2], "prefix"); p != "" {
-				prefixes[m[1]] = p
+		// A call split over lines is read at the line where it starts, once.
+		here := func(m []int) bool { return m != nil && m[0] < len(code) }
+		if m := constructor.FindStringSubmatchIndex(window); here(m) {
+			name, args := window[m[2]:m[3]], window[m[4]:m[5]]
+			if p := kwargString(args, "url_prefix"); p != "" {
+				prefixes[name] = p
+			} else if p := kwargString(args, "prefix"); p != "" {
+				prefixes[name] = p
 			}
 		}
-		if m := blueprint.FindStringSubmatch(code); len(m) > 2 {
-			prefixes[m[1]] = m[2]
+		if m := blueprint.FindStringSubmatchIndex(window); here(m) {
+			registrations = append(registrations, registration{window[m[2]:m[3]], window[m[4]:m[5]]})
+		} else if m := blueprintAny.FindStringSubmatchIndex(window); here(m) {
+			addSite(out, FamilyRoute, file, i+1, "registers a Blueprint with a prefix that is not a string literal")
 		}
-		if m := includeRouter.FindStringSubmatch(code); len(m) > 2 {
-			// include_router's prefix sits before the router's own prefix.
-			prefixes[m[1]] = joinRoute(m[2], prefixes[m[1]])
+		if m := includeRouter.FindStringSubmatchIndex(window); here(m) {
+			registrations = append(registrations, registration{window[m[2]:m[3]], window[m[4]:m[5]]})
+		} else if m := includeRouterAny.FindStringSubmatchIndex(window); here(m) {
+			addSite(out, FamilyRoute, file, i+1, "includes a router with a prefix that is not a string literal")
 		}
+	}
+	for _, reg := range registrations {
+		// The registration prefix sits before the router's own prefix.
+		prefixes[reg.router] = joinRoute(reg.prefix, prefixes[reg.router])
 	}
 	for i, line := range lines {
 		code := stripLineComment(line, "#")
@@ -627,27 +721,17 @@ func scanPython(out *surfaceScan, file string, lines []string) {
 			method := strings.ToUpper(hit[2])
 			addScanItem(out, Obligation{ID: "route:" + method + " " + path, Family: FamilyRoute, Name: method + " " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
 		}
-		for _, hit := range pyDjango.FindAllStringSubmatch(code, -1) {
-			path := normalizeRoutePath(hit[1])
-			addScanItem(out, Obligation{ID: "route:GET " + path, Family: FamilyRoute, Name: "GET " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
-		}
-		for _, hit := range pyDjangoURL.FindAllStringSubmatch(code, -1) {
-			path := normalizeRoutePath(strings.Trim(hit[1], "^$"))
-			addScanItem(out, Obligation{ID: "route:GET " + path, Family: FamilyRoute, Name: "GET " + path, Site: fmt.Sprintf("%s:%d", file, lineNo), Detail: "source"})
-		}
-		if pyDjangoIncl.MatchString(code) {
-			addSite(out, FamilyRoute, file, lineNo, "includes another URLconf; this Go target does not compose include prefixes")
-		}
 		if pyDynamicArg.MatchString(code) {
 			addSite(out, FamilyFlag, file, lineNo, "declares an argument whose name is not a string literal")
 		}
 		if pyDynamicRt.MatchString(code) {
 			addSite(out, FamilyRoute, file, lineNo, "declares a route whose path is not a string literal")
 		}
-		if pyArgv.MatchString(code) && !hasParser {
+		if !pyImportLine.MatchString(code) && usesArgv(code) && !argvIgnored(code) {
 			addSite(out, FamilyCommand, file, lineNo, "reads sys.argv directly; the commands and flags are built by hand")
 		}
 	}
+	scanDjango(out, file, lines)
 }
 
 // fastifyPluginParam finds the parameter a plugin function in the same file
@@ -690,6 +774,260 @@ func yargsOptionKeys(window string) []string {
 		}
 	}
 	return out
+}
+
+var (
+	djangoPathAny     = regexp.MustCompile(`\bpath\s*\(\s*['"]([^'"]*)['"]`)
+	djangoMountOpen   = regexp.MustCompile(`\bpath\s*\(\s*['"]([^'"]*)['"]\s*,\s*include\s*\(`)
+	djangoMountAny    = regexp.MustCompile(`\bpath\s*\(\s*['"]([^'"]*)['"]\s*,\s*include\s*\(\s*\(?\s*['"]([^'"]+)['"]`)
+	djangoRegexAny    = regexp.MustCompile(`\b(?:re_path|url)\s*\(\s*r?['"]([^'"]+)['"]`)
+	djangoIncludeCall = regexp.MustCompile(`\binclude\s*\(`)
+)
+
+// scanDjango reads path(), re_path()/url() and include() from the whole file:
+// a call may be split over several lines, and a regex route cannot be named as
+// a path (it stays a site). A path() that mounts another URLconf is not a route
+// of its own; composeDjango puts the included patterns under its prefix.
+func scanDjango(out *surfaceScan, file string, lines []string) {
+	code := make([]string, len(lines))
+	for i, line := range lines {
+		code[i] = stripLineComment(line, "#")
+	}
+	text := strings.Join(code, "\n")
+	starts := make([]int, len(code))
+	off := 0
+	for i, c := range code {
+		starts[i] = off
+		off += len(c) + 1
+	}
+	lineAt := func(pos int) int {
+		i := sort.Search(len(starts), func(i int) bool { return starts[i] > pos }) - 1
+		if i < 0 {
+			i = 0
+		}
+		return i + 1
+	}
+	// A mount is a path() whose view is include(), with or without a module
+	// literal the scanner can follow.
+	mounted := map[int]bool{}
+	for _, m := range djangoMountOpen.FindAllStringIndex(text, -1) {
+		mounted[m[0]] = true
+	}
+	mountMatches := djangoMountAny.FindAllStringSubmatchIndex(text, -1)
+	for _, m := range mountMatches {
+		prefix, module := text[m[2]:m[3]], text[m[4]:m[5]]
+		if strings.Contains(module, ".") {
+			out.includes[file] = append(out.includes[file], djangoInclude{prefix: prefix, module: module, line: lineAt(m[0])})
+		} else {
+			addSite(out, FamilyRoute, file, lineAt(m[0]), "includes another URLconf in a form the scanner cannot name")
+		}
+	}
+	paths := djangoPathAny.FindAllStringSubmatchIndex(text, -1)
+	if len(paths) > 0 || djangoRegexAny.MatchString(text) {
+		out.django[file] = true
+	}
+	for _, m := range paths {
+		if mounted[m[0]] {
+			continue
+		}
+		path := normalizeRoutePath(text[m[2]:m[3]])
+		out.djangoRoutes = append(out.djangoRoutes, djangoRoute{
+			obligation: Obligation{ID: "route:ANY " + path, Family: FamilyRoute, Name: "ANY " + path, Site: fmt.Sprintf("%s:%d", file, lineAt(m[0])), Detail: "django"},
+			file:       file,
+		})
+	}
+	// Django's regex routes match arbitrary text; the scanner would have to
+	// invent a path, so the route stays a site (as rust-anything does).
+	for _, m := range djangoRegexAny.FindAllStringIndex(text, -1) {
+		addSite(out, FamilyRoute, file, lineAt(m[0]), "Django route is a regular expression; the paths it matches cannot be named")
+	}
+	// An include() that is not inside a path() literal names nothing the
+	// scanner can follow: keep it as a site.
+	for _, m := range djangoIncludeCall.FindAllStringIndex(text, -1) {
+		covered := false
+		for _, mm := range mountMatches {
+			if mm[0] <= m[0] && m[1] <= mm[1] {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			addSite(out, FamilyRoute, file, lineAt(m[0]), "includes another URLconf in a form the scanner cannot name")
+		}
+	}
+}
+
+// composeDjango composes the prefixes of URLconfs reached through include().
+// A file included elsewhere is not a root; its routes are emitted only under
+// the include prefixes. An include the walk cannot follow (a module that names
+// no file or more than one, a cycle, a chain that does not end) is a site: no
+// prefix is guessed.
+func composeDjango(out *surfaceScan) {
+	if len(out.django) == 0 {
+		return
+	}
+	routeFiles := map[string][]int{}
+	for i, r := range out.djangoRoutes {
+		routeFiles[r.file] = append(routeFiles[r.file], i)
+	}
+	if len(routeFiles) == 0 {
+		incFiles := make([]string, 0, len(out.includes))
+		for file := range out.includes {
+			incFiles = append(incFiles, file)
+		}
+		sort.Strings(incFiles)
+		for _, file := range incFiles {
+			for _, e := range out.includes[file] {
+				addSite(out, FamilyRoute, file, e.line, "includes another URLconf that this Go target cannot find")
+			}
+		}
+		return
+	}
+	// A URLconf that only includes others has no routes of its own but still
+	// names the files they mount.
+	all := map[string]bool{}
+	for file := range routeFiles {
+		all[file] = true
+	}
+	for file := range out.includes {
+		all[file] = true
+	}
+	files := make([]string, 0, len(all))
+	for file := range all {
+		files = append(files, file)
+	}
+	sort.Strings(files)
+	// module -> file, using the file path without .py as a dotted suffix.
+	moduleOf := func(file string) string {
+		trimmed := strings.TrimSuffix(filepath.ToSlash(file), ".py")
+		trimmed = strings.TrimSuffix(trimmed, "/__init__")
+		return strings.ReplaceAll(trimmed, "/", ".")
+	}
+	// resolve names the one file a module refers to, or how many it matched.
+	// An exact module match wins; suffix matches must be unique.
+	resolve := func(module string) (string, int) {
+		want := strings.ReplaceAll(strings.TrimSuffix(module, ".py"), "/", ".")
+		var exact, suffix []string
+		for _, file := range files {
+			got := moduleOf(file)
+			switch {
+			case got == want:
+				exact = append(exact, file)
+			case strings.HasSuffix(got, "."+want):
+				suffix = append(suffix, file)
+			}
+		}
+		switch {
+		case len(exact) == 1:
+			return exact[0], 1
+		case len(exact) > 1:
+			return "", len(exact)
+		case len(suffix) == 1:
+			return suffix[0], 1
+		default:
+			return "", len(suffix)
+		}
+	}
+	targeted := map[string]bool{}
+	for _, file := range files {
+		for _, e := range out.includes[file] {
+			if child, n := resolve(e.module); n == 1 {
+				targeted[child] = true
+			}
+		}
+	}
+	var roots []string
+	for _, file := range files {
+		if !targeted[file] {
+			roots = append(roots, file)
+		}
+	}
+	// Remove the unprefixed Django routes; the walk adds them back.
+	var kept []Obligation
+	for _, o := range out.items {
+		if o.Family == FamilyRoute && o.Detail == "django" {
+			continue
+		}
+		kept = append(kept, o)
+	}
+	seen := map[string]bool{}
+	if len(roots) == 0 {
+		// Every URLconf is included by another: a cycle. Without a root no
+		// prefix can be composed; list the routes and let the sites say so.
+		for _, file := range files {
+			for _, idx := range routeFiles[file] {
+				o := out.djangoRoutes[idx].obligation
+				if !seen[o.ID] {
+					seen[o.ID] = true
+					kept = append(kept, o)
+				}
+			}
+			for _, e := range out.includes[file] {
+				addSite(out, FamilyRoute, file, e.line, "include() chain is a cycle; the prefixes cannot be composed")
+			}
+		}
+		out.items = kept
+		return
+	}
+	type visit struct {
+		file   string
+		prefix string
+		chain  []string
+	}
+	var queue []visit
+	for _, root := range roots {
+		queue = append(queue, visit{file: root})
+	}
+	visited := map[string]bool{}
+	for len(queue) > 0 {
+		v := queue[0]
+		queue = queue[1:]
+		key := v.file + "\x00" + v.prefix
+		if visited[key] {
+			continue
+		}
+		visited[key] = true
+		for _, idx := range routeFiles[v.file] {
+			o := out.djangoRoutes[idx].obligation
+			method, path := splitRoute(o.Name)
+			newPath := joinRoute(v.prefix, path)
+			o.ID = "route:" + method + " " + newPath
+			o.Name = method + " " + newPath
+			if !seen[o.ID] {
+				seen[o.ID] = true
+				kept = append(kept, o)
+			}
+		}
+		for _, e := range out.includes[v.file] {
+			child, n := resolve(e.module)
+			switch {
+			case n == 0:
+				addSite(out, FamilyRoute, v.file, e.line, "includes another URLconf that this Go target cannot find")
+				continue
+			case n > 1:
+				addSite(out, FamilyRoute, v.file, e.line, "includes another URLconf whose module matches more than one file")
+				continue
+			}
+			cycle := false
+			for _, on := range v.chain {
+				if on == child {
+					cycle = true
+					break
+				}
+			}
+			if cycle {
+				addSite(out, FamilyRoute, v.file, e.line, "include() chain is a cycle; the prefixes cannot be composed")
+				continue
+			}
+			if len(v.chain) >= 8 {
+				addSite(out, FamilyRoute, v.file, e.line, "include() chain is deeper than 8 URLconfs; the prefixes cannot be composed")
+				continue
+			}
+			chain := append(append([]string{}, v.chain...), v.file)
+			queue = append(queue, visit{file: child, prefix: joinRoute(v.prefix, e.prefix), chain: chain})
+		}
+	}
+	out.items = kept
 }
 
 func aliasPattern(alias map[string]string) string {
@@ -942,6 +1280,17 @@ func firstWord(s string) string {
 		}
 	}
 	return s
+}
+
+// routeHasHandler reports whether a route-shaped call has an argument after
+// its path. `x.get("/p")` reads a value (a Map, an express setting), not a
+// route, and neither does `x.get(["/a", "/b"])`.
+func routeHasHandler(code string, end int) bool {
+	if end > len(code) {
+		return false
+	}
+	rest := strings.TrimSpace(code[end:])
+	return rest != "" && !strings.HasPrefix(rest, ")")
 }
 
 func normalizeRoutePath(path string) string {

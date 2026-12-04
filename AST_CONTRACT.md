@@ -30,7 +30,7 @@
 | Go 字符串中的代码片段（忽略） | 15 |
 | stale 语义别名（必须为 0） | 0 |
 | Go 导出函数/方法（按包，含重名） | 349 |
-| Go 函数/方法（含未导出） | 1639 |
+| Go 函数/方法（含未导出） | 1644 |
 
 ## 模块映射
 
@@ -106,7 +106,7 @@
 | `mime` | mapped | 1 | 0 | `internal/app` | 1 | 0 | 0 | 0 | 0 | 0 | SMTP MIME 解析 |
 | `mismatch` | mapped | 13 | 4 | `internal/cases` | 0 | 8 | 0 | 0 | 5 | 0 | 值比较/聚类/redact |
 | `nested` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
-| `obligations` | adapted | 10 | 16 | `internal/obligations` | 0 | 0 | 10 | 0 | 0 | 0 | 义务账本/证据/standing/waive/attest/bind；surface 从整应用录制枚举，源码级检测器未移植 |
+| `obligations` | adapted | 10 | 16 | `internal/obligations` | 0 | 0 | 10 | 0 | 0 | 0 | 义务账本/证据/standing/waive/attest/bind；surface 以 regex 读取 TS/JS 与 Python 的常见声明，其余语言从整应用录制枚举 |
 | `obligations/closure` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | 导入闭包与未知包检测未移植；Go 从整应用录制枚举 |
 | `obligations/evidence` | adapted | 6 | 9 | `internal/obligations` | 0 | 0 | 6 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
 | `obligations/evidence/bindings` | adapted | 0 | 0 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
@@ -115,53 +115,53 @@
 | `obligations/evidence/routes` | adapted | 4 | 0 | `internal/obligations` | 0 | 0 | 4 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
 | `obligations/evidence/sources` | adapted | 3 | 0 | `internal/obligations` | 0 | 0 | 3 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
 | `obligations/evidence/unit` | adapted | 3 | 0 | `internal/obligations` | 0 | 0 | 3 | 0 | 0 | 0 | 录制用例到义务的证据链接 |
-| `obligations/facts` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | surface 检测器的文件事实层未移植；Go 从整应用录制枚举 |
+| `obligations/facts` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | surface 检测器的文件事实层未移植；Go 的 regex 扫描直接产出义务 |
 | `obligations/gaps` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | 检测缺口分类未移植 |
-| `obligations/py_file` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python 文件级 surface 检测未移植 |
-| `obligations/python` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/argparse` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/argv` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/ast` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/click` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/config` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/env` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/expand` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/hand` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/leak` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/libs` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/manifest` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/mounts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/packages` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/routes` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/scope` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/typer` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
+| `obligations/py_file` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描同一文件；tree-sitter 文件级检测未移植 |
+| `obligations/python` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/argparse` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/argv` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/ast` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/click` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/config` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/env` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/expand` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/hand` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/leak` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/libs` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/manifest` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/mounts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/packages` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/routes` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/scope` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/typer` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
 | `obligations/standing` | adapted | 5 | 11 | `internal/obligations` | 0 | 0 | 5 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
 | `obligations/standing/act` | adapted | 2 | 2 | `internal/obligations` | 0 | 0 | 2 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
 | `obligations/standing/adr` | adapted | 0 | 1 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
 | `obligations/standing/decisions` | adapted | 3 | 5 | `internal/obligations` | 0 | 0 | 3 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
-| `obligations/standing/fallbacks` | adapted | 2 | 10 | — | 0 | 0 | 2 | 0 | 0 | 0 | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
-| `obligations/standing/fallbacks/classify` | adapted | 2 | 0 | — | 0 | 0 | 2 | 0 | 0 | 0 | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
-| `obligations/standing/fallbacks/entry` | adapted | 7 | 0 | — | 0 | 0 | 7 | 0 | 0 | 0 | Go 的前门只写 fallback 计数日志，lift 直接拒绝非零；没有逐条 fallback 账本 |
+| `obligations/standing/fallbacks` | adapted | 2 | 10 | `internal/obligations` | 0 | 0 | 2 | 0 | 0 | 0 | 前门写逐条 fallback journal；`obligations fallbacks` 分类 refused/recorded/registry/outside/unreadable，可 --write/--inputs；lift 要求 standing |
+| `obligations/standing/fallbacks/classify` | adapted | 2 | 0 | `internal/obligations` | 0 | 0 | 2 | 0 | 0 | 0 | 前门写逐条 fallback journal；`obligations fallbacks` 分类 refused/recorded/registry/outside/unreadable，可 --write/--inputs；lift 要求 standing |
+| `obligations/standing/fallbacks/entry` | adapted | 7 | 0 | `internal/obligations` | 0 | 0 | 7 | 0 | 0 | 0 | 前门写逐条 fallback journal；`obligations fallbacks` 分类 refused/recorded/registry/outside/unreadable，可 --write/--inputs；lift 要求 standing |
 | `obligations/standing/wildcard` | adapted | 0 | 0 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | standing、waive/attest 决策与 ADR |
 | `obligations/surface` | adapted | 0 | 3 | `internal/obligations` | 0 | 0 | 0 | 0 | 0 | 0 | Family/Obligation/Completeness 模型 |
-| `obligations/ts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/bindings` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/cli` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/constants` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/env` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/imports` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/leak_tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/leaks` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/manual` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/mounts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/packages` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/parsed` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/routes` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/strings` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/syntax` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts_file` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | TS/JS 文件级 surface 检测未移植 |
+| `obligations/ts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/bindings` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/cli` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/constants` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/env` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/imports` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/leak_tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/leaks` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/manual` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/mounts` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/packages` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/parsed` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/routes` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/strings` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/syntax` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/tests` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts_file` | unimplemented | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go 以 regex 扫描同一文件；tree-sitter 文件级检测未移植 |
 | `package` | adapted | 4 | 6 | `internal/gotarget` | 0 | 0 | 4 | 0 | 0 | 0 | c-shared 库 + 宿主 wrapper 安装到显式项目并回放 |
 | `package/cli` | adapted | 0 | 0 | `internal/gotarget` | 0 | 0 | 0 | 0 | 0 | 0 | c-shared 库 + 宿主 wrapper 安装到显式项目并回放 |
 | `path_params` | not_applicable | 0 | 0 | — | 0 | 0 | 0 | 0 | 0 | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
@@ -600,42 +600,42 @@ Go：
 | `lang/powershell` | not_applicable | 8 | 非当前支持语言（仅 Python/Java/JS-TS） |
 | `nested` | not_applicable | 0 | Go 的各语言解析器直接处理嵌套作用域，没有独立 nested 模块 |
 | `obligations/gaps` | unimplemented | 0 | 检测缺口分类未移植 |
-| `obligations/py_file` | unimplemented | 0 | Python 文件级 surface 检测未移植 |
-| `obligations/python` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/argparse` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/argv` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/ast` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/click` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/config` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/env` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/expand` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/hand` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/leak` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/libs` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/manifest` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/mounts` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/packages` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/routes` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/scope` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/tests` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/python/typer` | unimplemented | 0 | Python surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/bindings` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/cli` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/constants` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/env` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/imports` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/leak_tests` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/leaks` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/manual` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/mounts` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/packages` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/parsed` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/routes` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/strings` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/syntax` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts/tests` | unimplemented | 0 | TS/JS surface 检测器未移植；surface 目前从整应用录制枚举 |
-| `obligations/ts_file` | unimplemented | 0 | TS/JS 文件级 surface 检测未移植 |
+| `obligations/py_file` | unimplemented | 0 | Go 以 regex 扫描同一文件；tree-sitter 文件级检测未移植 |
+| `obligations/python` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/argparse` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/argv` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/ast` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/click` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/config` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/env` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/expand` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/hand` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/leak` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/libs` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/manifest` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/mounts` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/packages` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/routes` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/scope` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/tests` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/python/typer` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/bindings` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/cli` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/constants` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/env` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/imports` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/leak_tests` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/leaks` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/manual` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/mounts` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/packages` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/parsed` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/routes` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/strings` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/syntax` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts/tests` | unimplemented | 0 | Go 以 regex 扫描 common forms（surface.go）；tree-sitter 检测器未移植 |
+| `obligations/ts_file` | unimplemented | 0 | Go 以 regex 扫描同一文件；tree-sitter 文件级检测未移植 |
 | `path_params` | not_applicable | 0 | Go analyze 按源文件夹解析路径参数，没有独立 path_params 模块 |
 
 ## 按函数不适用（目标模型不需要）

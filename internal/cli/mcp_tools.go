@@ -16,6 +16,11 @@ func mcpCall(name string, a map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// obligations_check 的结论是 standing，不是错误：open registry 是正常答案
+	// （rust-anything 的同名工具也把 standing 作为结果返回）。
+	if name == "obligations_check" {
+		return mcpCaptureRunAllowed(argv, 1)
+	}
 	return mcpCaptureRun(argv)
 }
 
@@ -355,6 +360,38 @@ func mcpArgv(name string, a map[string]any) ([]string, error) {
 		if mbool(a, "no_check") {
 			argv = append(argv, "--no-check")
 		}
+	case "obligations":
+		repo, err := required("repo")
+		if err != nil {
+			return nil, err
+		}
+		argv = []string{"obligations", repo, "--json"}
+		argv = addStr(argv, a, "lang", "--lang")
+		if mbool(a, "evidence") {
+			argv = append(argv, "--evidence")
+		}
+	case "obligations_check":
+		repo, err := required("repo")
+		if err != nil {
+			return nil, err
+		}
+		argv = []string{"obligations", repo, "--check", "--json"}
+	case "obligations_fallbacks":
+		repo, err := required("repo")
+		if err != nil {
+			return nil, err
+		}
+		journals := mlist(a, "journals")
+		if len(journals) == 0 {
+			return nil, errors.New("obligations_fallbacks：缺少 journals")
+		}
+		argv = []string{"obligations", "fallbacks"}
+		argv = append(argv, journals...)
+		argv = append(argv, "--repo", repo, "--json")
+		if mbool(a, "write") {
+			argv = append(argv, "--write")
+		}
+		argv = addStr(argv, a, "inputs", "--inputs")
 	case "app_lift":
 		repo, err := required("repo")
 		if err != nil {
@@ -393,6 +430,11 @@ func mcpArgv(name string, a map[string]any) ([]string, error) {
 
 // mcpCaptureRun 执行 Run 并捕获 stdout/stderr；MCP 的 JSON-RPC 只在返回后写。
 func mcpCaptureRun(argv []string) (string, error) {
+	return mcpCaptureRunAllowed(argv)
+}
+
+// mcpCaptureRunAllowed 把列出的退出码也当作正常结果（obligations 的 standing）。
+func mcpCaptureRunAllowed(argv []string, allowed ...int) (string, error) {
 	oldOut, oldErr := os.Stdout, os.Stderr
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -411,10 +453,18 @@ func mcpCaptureRun(argv []string) (string, error) {
 	_ = w.Close()
 	out := strings.TrimSpace(<-outCh)
 	if code != 0 {
-		if out == "" {
-			out = fmt.Sprintf("%s exited %d", strings.Join(argv, " "), code)
+		ok := false
+		for _, a := range allowed {
+			if code == a {
+				ok = true
+			}
 		}
-		return "", errors.New(out)
+		if !ok {
+			if out == "" {
+				out = fmt.Sprintf("%s exited %d", strings.Join(argv, " "), code)
+			}
+			return "", errors.New(out)
+		}
 	}
 	return out, nil
 }

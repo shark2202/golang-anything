@@ -25,6 +25,20 @@ type rpcRequest struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
+// protocolVersion 与 rust-anything 的 MCP server 相同；initialize 协商客户端版本。
+const protocolVersion = "2025-06-18"
+
+var supportedProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+func negotiateProtocolVersion(requested string) string {
+	for _, v := range supportedProtocolVersions {
+		if v == requested {
+			return v
+		}
+	}
+	return protocolVersion
+}
+
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
@@ -73,8 +87,12 @@ func ServeIO(in io.Reader, out io.Writer, version string, handlers ...Handler) e
 		}
 		switch req.Method {
 		case "initialize":
+			var params struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			}
+			_ = json.Unmarshal(req.Params, &params)
 			write(out, req.ID, map[string]any{
-				"protocolVersion": "2024-11-05",
+				"protocolVersion": negotiateProtocolVersion(params.ProtocolVersion),
 				"capabilities": map[string]any{
 					"tools":   map[string]any{},
 					"prompts": map[string]any{},
@@ -124,12 +142,68 @@ func ServeIO(in io.Reader, out io.Writer, version string, handlers ...Handler) e
 	return sc.Err()
 }
 
+// toolMeta 是 tools/list 的 title/annotations，与 rust-anything 的 TOOL_META 一致：
+// readOnly、destructive、idempotent、openWorld。doctor 是 Go 扩展。
+type toolMeta struct {
+	title       string
+	readOnly    bool
+	destructive bool
+	idempotent  bool
+	openWorld   bool
+}
+
+var toolMetas = map[string]toolMeta{
+	"analyze":               {"Analyze repository", true, false, true, false},
+	"bridge":                {"Scaffold unit crate", false, false, false, false},
+	"refresh":               {"Regenerate bindings", false, false, true, false},
+	"record":                {"Record original behavior", false, false, false, true},
+	"build":                 {"Build crate", false, false, true, true},
+	"diff":                  {"Diff port against recording", false, false, true, true},
+	"profile":               {"Profile workload", false, false, true, true},
+	"go":                    {"Port the hot path end to end", false, true, false, true},
+	"enable":                {"Switch a unit on", false, true, true, false},
+	"disable":               {"Switch a unit off", false, true, true, false},
+	"report":                {"Write a report card", false, false, true, true},
+	"bench":                 {"Benchmark port", false, false, true, true},
+	"fuzz":                  {"Fuzz port against original", false, false, false, true},
+	"shadow":                {"Generate shadow module", false, false, false, true},
+	"gate":                  {"Check definition of done", false, false, true, true},
+	"selftest":              {"Check that diff and gate catch planted bugs", false, false, true, true},
+	"map":                   {"Map the port", true, false, true, false},
+	"rules":                 {"Port rules", false, false, true, false},
+	"log":                   {"Read the audit log", true, false, true, false},
+	"package":               {"Lay out packages", false, false, true, false},
+	"app_record":            {"Record whole app", false, false, false, true},
+	"app_replay":            {"Replay app cases", false, false, true, true},
+	"app_front_door":        {"Scaffold Go front door", false, false, false, true},
+	"app_wire":              {"Wire unit into app", false, false, true, true},
+	"obligations":           {"List what the original offers", true, false, true, false},
+	"obligations_check":     {"Check what blocks the lift", true, false, true, false},
+	"obligations_fallbacks": {"Sort the front door's fallbacks", false, false, false, false},
+	"app_lift":              {"Lift to pure Go app", false, true, false, true},
+	"app_drift":             {"Check app drift", false, false, true, true},
+	"new":                   {"Start a new app", false, false, false, false},
+	"spec_check":            {"Check app against spec", false, false, true, true},
+	"doctor":                {"Check the toolchain", true, false, true, false},
+}
+
 func tools() []any {
 	def := func(name, desc string, props map[string]any, required []string) map[string]any {
-		return map[string]any{
+		tool := map[string]any{
 			"name": name, "description": desc,
 			"inputSchema": map[string]any{"type": "object", "properties": props, "required": append([]string{}, required...)},
 		}
+		if m, ok := toolMetas[name]; ok {
+			tool["title"] = m.title
+			tool["annotations"] = map[string]any{
+				"title":           m.title,
+				"readOnlyHint":    m.readOnly,
+				"destructiveHint": m.destructive,
+				"idempotentHint":  m.idempotent,
+				"openWorldHint":   m.openWorld,
+			}
+		}
+		return tool
 	}
 	str := func() map[string]any { return map[string]any{"type": "string"} }
 	num := func() map[string]any { return map[string]any{"type": "number"} }
@@ -226,6 +300,12 @@ func tools() []any {
 		def("app_wire", "把一个单元接到前门", props(
 			"repo", str(), "unit", str(), "command", strings(), "route", strings(),
 			"skip_gate", boolean(), "no_check", boolean()), []string{"repo", "unit"}),
+		def("obligations", "列出原程序的义务账本（export/command/flag/route/env/error-path）；evidence 时返回录制证据", props(
+			"repo", str(), "lang", enum("ts", "python", "go", "ruby", "java", "kotlin", "php", "csharp", "powershell", "swift"), "evidence", boolean()), []string{"repo"}),
+		def("obligations_check", "说明 app lift 之前还缺什么：无证据的义务、未 attest 的家族、未解释的 fallback", props(
+			"repo", str()), []string{"repo"}),
+		def("obligations_fallbacks", "读取前门 fallback journal 并按 refused/recorded/registry/outside/unreadable 分类；write 存盘，inputs 写 app record 输入文件", props(
+			"repo", str(), "journals", strings(), "write", boolean(), "inputs", str()), []string{"repo", "journals"}),
 		def("app_lift", "把整应用 lift 成纯 Go", props("repo", str()), []string{"repo"}),
 		def("app_drift", "检查原程序/构建/文档示例漂移", props(
 			"repo", str(), "build", strings(), "timeout", integer()), []string{"repo"}),
