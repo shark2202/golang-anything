@@ -49,6 +49,7 @@ jobs:
       - name: JSON output schemas
         run: go test ./internal/schema -count=1 -v
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: sh scripts/test-install.sh
       - run: python3 scripts/cli_flows.py --check
       - run: python3 scripts/consistency_html.py --check
       - run: python3 scripts/cli_parity.py --check

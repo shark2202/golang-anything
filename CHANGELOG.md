@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0 — 2026-12-05
+
+- 新增 `install.sh`（Linux/macOS）：从 GitHub Releases 下载固定名产物
+  `golang-anything_<os>_<arch>.tar.gz`，用同一 release 的 `SHA256SUMS` 校验后安装到
+  `$HOME/.local/bin`（可 `--dir`/`--version`/`--dry-run`）；`scripts/test-install.sh`
+  在 CI 里用本地伪造的 release 验证安装成功与篡改校验和被拒绝。goreleaser 产物改为固定名
+  （`/releases/latest/download/<name>` 可用）并加 `-trimpath`；release workflow 校验
+  tag 与 `internal/version` 一致，版本升到 0.18.0。
 - MCP 工具面补齐 rust-anything 5.1.1 的 `obligations`、`obligations_check`、`obligations_fallbacks`
   （同名同参数，分别映射到 `obligations [repo] --json`、`obligations --check --json`、
   `obligations fallbacks ...`）；`tools/list` 的 title 与 annotations（readOnly/destructive/
@@ -200,8 +208,6 @@
 - `bridge --batch` 与 rust 一样写成 `function:param` 并生成批处理类；旧的“一次
   bridge 多个单元”改名为 Go 扩展 `--units`（`--end-state` 同时可用）。
 
-## 未发布
-
 - 采用已批准的 permissive 依赖，并用差异测试锁住输出：
   - `pyproject.toml` 与 Gradle `libs.versions.toml` 改由 `github.com/BurntSushi/toml`
     解码；严格解码失败的清单回退到原来的手写读取器，新增测试逐项比对两者。
@@ -346,8 +352,6 @@
   写法，pom `${properties}`/`${project.groupId}` 替换。新增 walk/全局 exclude、Java 源码
   扫描、静态测试收集、`CopyTree`/快照、正则判定、manifest 与 whole-app 测试；更新
   README/STATUS/ALIGNMENT。
-
-## 未发布
 
 - analyze 剩余差异（item 2）：新增 `internal/walk`，遍历读取 `.gitignore`/`.ignore`/`.git/info/exclude`（嵌套、
   negation、目录规则、`**`、字符类、仓库根到扫描目录的上层规则，不读仓库根以上），跳过

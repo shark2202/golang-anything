@@ -17,6 +17,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+      # 发布的二进制报告 internal/version 的版本；tag 与之不符时不要发布。
+      - name: Check the tag matches internal/version
+        run: |
+          version=$(sed -n 's/.*Version = "\(.*\)"/\1/p' internal/version/version.go)
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match v$version in internal/version/version.go" >&2
+            exit 1
+          fi
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"

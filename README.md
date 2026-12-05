@@ -121,6 +121,19 @@ Go 目标没有 Android/JNI 绑定：`build`/`record`/`diff`/`gate` 会接受
 
 完整使用手册见 [MANUAL.html](MANUAL.html)。
 
+## 安装
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shark2202/golang-anything/main/install.sh | sh
+```
+
+默认安装到 `$HOME/.local/bin`；`--dir DIR`（或 `GOLANG_ANYTHING_INSTALL_DIR`）换目录，
+`--version v0.18.0` 指定版本，`--dry-run` 只打印下载地址。脚本从 GitHub Releases 下载
+`golang-anything_<os>_<arch>.tar.gz`，用同一 release 的 `SHA256SUMS` 校验后再安装。
+也可以直接从 Releases 下载对应平台包；Windows 用户下载 `.zip`。
+
+模块路径目前是 `golang-anything`，因此不支持 `go install github.com/...`；从源码构建见下。
+
 ## 构建
 
 ```sh

@@ -11,10 +11,15 @@ builds:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
+    flags:
+      - -trimpath
     ldflags:
       - -s -w
 archives:
+  # 固定的产物名（不含版本）让 `/releases/latest/download/<name>` 可用；
+  # 指定版本的下载地址仍然工作（/releases/download/vX.Y.Z/<name>）。
   - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
         formats: [zip]
